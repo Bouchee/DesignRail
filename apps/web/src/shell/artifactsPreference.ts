@@ -42,7 +42,7 @@ function parseTreeExpanded(raw: string | null): Record<string, readonly string[]
 }
 
 function parseView(raw: string | null): ArtifactsView | null {
-	return raw === "list" || raw === "tree" || raw === "smart" ? raw : null;
+	return raw === "outputs" || raw === "list" || raw === "tree" || raw === "smart" ? raw : null;
 }
 
 export function initArtifactsPersistence(

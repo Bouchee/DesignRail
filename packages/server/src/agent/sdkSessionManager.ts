@@ -64,6 +64,7 @@ import {
 	SUBAGENT_COMPLETION_CUSTOM_TYPE,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
+import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import { stripAnsi } from "@thinkrail/shared/stripAnsi";
 import { truncateHead } from "@thinkrail/shared/toolOutput";
 import { createSpecTools, SPEC_RULE } from "@thinkrail/spec-graph";
@@ -156,7 +157,7 @@ import {
 	schemeSkill,
 } from "./schemeTools";
 import { type StructuredToolResult, structuredToolResult } from "./sdkToolResult";
-import { workspaceTools } from "./sdkTools";
+import { createPresentFilesTool, workspaceTools } from "./sdkTools";
 import {
 	type ApprovalRequest,
 	type ChildRunRecord,
@@ -477,8 +478,11 @@ function mustGet(sessionId: string): Entry {
 	if (!entry) throw new Error(`Unknown session: ${sessionId}`);
 	return entry;
 }
-const ARTIFACTS_RULE =
-	"Keep documents, plans, reports, mockups and other deliverables in .raildesign/context/. Update the same artifact path when revising it; do not delete or move deliverables out of this folder yourself. Keep completed task-specs with status: done instead of deleting them. Regular project edits still belong at their assigned project paths.";
+const ARTIFACTS_RULE = [
+	`Use ${WORKSPACE_CONTEXT_DIR}/ by default for documents, plans, reports, mockups and other deliverables. Publish the finished files the user should open from this folder with present_files before your final reply. Leave scratch work, helpers, and supporting assets unpublished.`,
+	"If the user explicitly chooses another persistent destination inside the assigned worktree, write to that destination and link the actual files in your final reply. When that destination is outside the artifacts folder, do not publish those files to Outputs or copy them into the artifacts folder. Ask for an in-worktree destination if the request is outside your assigned worktree. Do not route deliverables to an unrelated temporary directory.",
+	`Keep revised deliverables at the same path. Do not delete or move deliverables out of ${WORKSPACE_CONTEXT_DIR}/ yourself. Keep completed task-specs with status: done. Regular project edits and files delivered by the requirements or scheme workflows keep their assigned paths and delivery rules.`,
+].join("\n");
 
 function assertActive(entry: Entry, run: ActiveRun): void {
 	const child = entry.store.record.childRun;
@@ -2935,6 +2939,7 @@ async function buildSessionAgent(
 		signal: run.controller.signal,
 		assertActive: active,
 	};
+	const workspaceFiles = createWorkspaceFiles(toolGrant.workspaceId, toolGrant.cwd, active);
 	const host = createWorkflowHost({ ...toolGrant, assertActive: assertOwner }, skillOptions);
 	const allowedWorkflows = () =>
 		!definition && repository && !sandboxEnabled && skillOptions.admission().resourceTrusted;
@@ -3091,6 +3096,17 @@ async function buildSessionAgent(
 			...applicationTools,
 			...(run.memory && sandboxSession ? [run.memory.readTool(sandboxSession, active)] : []),
 			...workspaceTools(toolGrant, sandboxSession),
+			createPresentFilesTool(
+				{
+					...toolGrant,
+					assertActive: () => {
+						assertOwner();
+						workspaceFiles.assertCurrent();
+					},
+				},
+				entry.store.record.sessionId,
+				imageOwner(entry),
+			),
 			...registrySdkTools(
 				{
 					cwd: entry.store.record.cwd,
@@ -3108,11 +3124,7 @@ async function buildSessionAgent(
 							return result;
 						},
 					},
-					workspaceFiles: createWorkspaceFiles(
-						entry.store.record.workspaceId,
-						entry.store.record.cwd,
-						active,
-					),
+					workspaceFiles,
 					assertActive: active,
 					toolResponse: (callId) => {
 						const answer = Object.values(entry.store.record.toolResponses).find(

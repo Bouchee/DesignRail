@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, applyDiff, tool, Usage } from "@openai/agents";
+import { Agent, applyDiff, RunContext, tool, Usage } from "@openai/agents";
 import { UnixLocalSandboxClient, UnixLocalSandboxSession } from "@openai/agents/sandbox/local";
 import {
 	assistantMessage,
@@ -25,8 +25,10 @@ import {
 } from "@openai/agents/testing";
 import type { ExtUiRequest, ExtUiResponse, SessionEventPayload } from "@thinkrail/contracts";
 import { TODO_NUDGE_PREFIX } from "@thinkrail/contracts";
+import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import { TodoStore } from "@thinkrail/todos/core";
 import { z } from "zod";
+import { listArtifacts, removeWorkspaceArtifacts } from "../artifacts";
 import * as fsModule from "../fs";
 import { gitDiffFile } from "../git";
 import {
@@ -80,7 +82,12 @@ import {
 	updateQueuedMessage,
 } from "./sdkSessionManager";
 import * as sdkToolsModule from "./sdkTools";
-import { applyWorkspacePatch, type ToolGrant, workspaceTools } from "./sdkTools";
+import {
+	applyWorkspacePatch,
+	createPresentFilesTool,
+	type ToolGrant,
+	workspaceTools,
+} from "./sdkTools";
 import { readSessionRecord, sessionRecordPath, writeSessionRecord } from "./sessionStore";
 import { setWebAccessKey } from "./webAccess";
 import { setContinueToolHost, setWorkspaceToolsHost } from "./workspaceActions";
@@ -121,6 +128,7 @@ afterEach(() => {
 	setWorkspaceToolsHost(undefined);
 	setContinueToolHost(undefined);
 	disposeAllSessions();
+	removeWorkspaceArtifacts("workspace");
 	setTrashImplementationForTests(undefined);
 	configureAgentModelFactory();
 	setExtUiPublisher(() => {});
@@ -323,6 +331,112 @@ test("SDK web tools keep renderer metadata in restored transcripts and readable 
 	expect(restored.messages.filter((item) => item.role === "toolResult")).toEqual(results);
 	expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
 	model.assertComplete();
+});
+
+test("SDK publication persists the canonical card and honors a separate explicit output path", async () => {
+	const publishable = `${WORKSPACE_CONTEXT_DIR}/finished.md`;
+	const custom = "deliveries/chosen.md";
+	mkdirSync(join(worktree, WORKSPACE_CONTEXT_DIR), { recursive: true });
+	writeFileSync(join(worktree, publishable), "Default deliverable\n");
+	saveProjects([
+		{ id: "project", slug: "project", name: "Project", path: worktree, lastOpened: 1 },
+	]);
+	const model = new ScriptedModel([
+		modelResponder(({ request }) => {
+			expect(request.systemInstructions).toContain(`Use ${WORKSPACE_CONTEXT_DIR}/ by default`);
+			expect(request.systemInstructions).toContain("link the actual files in your final reply");
+			expect(request.systemInstructions).toContain(
+				"do not publish those files to Outputs or copy them",
+			);
+			expect(request.tools.map((tool) => tool.name)).toContain("present_files");
+			return [
+				functionCall(
+					"apply_patch",
+					{ path: custom, diff: "+Custom deliverable", original: null },
+					{ callId: "write-custom" },
+				),
+			];
+		}),
+		modelResponse([
+			functionCall("present_files", { filepaths: [publishable, custom] }, { callId: "refused" }),
+		]),
+		modelResponder(() => {
+			expect(listArtifacts("workspace").artifacts.some((artifact) => artifact.published)).toBe(
+				false,
+			);
+			return [functionCall("present_files", { filepaths: [publishable] }, { callId: "publish" })];
+		}),
+		modelResponse([assistantMessage(`[Custom deliverable](${custom})`)]),
+	]);
+	configureAgentModelFactory(() => model);
+	setExtUiPublisher((request) => {
+		if (request.kind === "confirm") resolveExtUi(approvalResponse(request, true));
+	});
+	const frames: SessionEventPayload[] = [];
+	setSessionPublisher((frame) => frames.push(frame));
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	await promptSession(
+		sessionId,
+		`Save the requested report at ${custom}. Publish my other report.`,
+	);
+	model.assertComplete();
+	expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
+	expect(readFileSync(join(worktree, custom), "utf8")).toBe("Custom deliverable");
+	expect(existsSync(join(worktree, WORKSPACE_CONTEXT_DIR, custom))).toBe(false);
+	expect(listArtifacts("workspace").artifacts).toEqual([
+		expect.objectContaining({ path: publishable, sessionId, reason: "published", published: true }),
+	]);
+	expect(frames.map((frame) => frame.event)).toContainEqual(
+		expect.objectContaining({
+			type: "tool_execution_end",
+			toolCallId: "publish",
+			toolName: "present_files",
+			result: expect.objectContaining({ details: { files: [publishable] } }),
+		}),
+	);
+	await removeSession(sessionId);
+	const restored = await getSessionMessages(sessionId, "workspace", worktree);
+	const results = restored.messages.filter(
+		(item) => item.role === "toolResult" && item.toolName === "present_files",
+	);
+	expect(results).toEqual([
+		expect.objectContaining({ toolCallId: "refused", isError: true }),
+		expect.objectContaining({
+			toolCallId: "publish",
+			isError: false,
+			details: { files: [publishable] },
+		}),
+	]);
+});
+
+test("SDK publication refuses revoked grants and aborted calls before changing the index", async () => {
+	const path = `${WORKSPACE_CONTEXT_DIR}/private.md`;
+	mkdirSync(join(worktree, WORKSPACE_CONTEXT_DIR), { recursive: true });
+	writeFileSync(join(worktree, path), "Private\n");
+	saveProjects([
+		{ id: "project", slug: "project", name: "Project", path: worktree, lastOpened: 1 },
+	]);
+	const controller = new AbortController();
+	let active = false;
+	const publish = createPresentFilesTool(
+		{
+			workspaceId: "workspace",
+			cwd: worktree,
+			signal: controller.signal,
+			assertActive() {
+				if (!active) throw new Error("grant revoked");
+			},
+		},
+		"session",
+		"session",
+	);
+	const context = new RunContext();
+	const args = JSON.stringify({ filepaths: [path] });
+	await expect(publish.invoke(context, args)).rejects.toThrow("grant revoked");
+	active = true;
+	controller.abort();
+	await expect(publish.invoke(context, args)).rejects.toThrow();
+	expect(existsSync(join(root, "data/artifacts/workspace/index.json"))).toBe(false);
 });
 
 test("a disabled web extension is absent from the SDK graph and cannot execute", async () => {

@@ -1,7 +1,7 @@
 import { focusAndReveal } from "@thinkrail/ui/focus";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { READ_ONLY_TEXT_SELECTOR } from "../lib";
-import { showFiles } from "./chordActions";
+import { showFiles, showOutputFile } from "./chordActions";
 import { keyboardClaimed } from "./extensionCommands";
 import { FOCUS_CLAIM_SELECTOR, fieldExitTarget, mainAreaTarget, REGION_SELECTOR } from "./regions";
 import { isInLayer } from "./shortcutLayers";
@@ -106,7 +106,8 @@ export function installEscapeLeavesField(): () => void {
 		if (!landing) {
 			if (!leavesFile(event, target, keyboardClaimed())) return;
 			event.preventDefault();
-			showFiles("all", { activeRow: true });
+			const output = target.closest<HTMLElement>(FILE_PANE_SELECTOR)?.dataset.readingOutput;
+			if (!output || !showOutputFile(output)) showFiles("all", { activeRow: true });
 			return;
 		}
 		event.preventDefault();

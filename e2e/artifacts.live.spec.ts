@@ -1,13 +1,14 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { ToolCall, Workspace, WsResult } from "@thinkrail/contracts";
+import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import { expandAllRoutineGroups, openWorkspaceChat, revealWorkbenchTool } from "./fixtures/app";
 import { resolveE2eModel } from "./fixtures/sdkAgent";
 import { toolCalls } from "./fixtures/skillCompaction";
 import { E2eWire } from "./fixtures/wire";
 
-const PATH = ".raildesign/context/sdk-artifacts-proof.md";
+const PATH = `${WORKSPACE_CONTEXT_DIR}/sdk-artifacts-proof.md`;
 const V1 = "ARTIFACTS_V1\n";
 const V2 = "ARTIFACTS_V2\n";
 const CREATE = { path: PATH, original: null, diff: "+ARTIFACTS_V1\n+\n" };
@@ -40,6 +41,7 @@ async function sendTurn(
 	marker: string,
 	instructions: unknown[],
 	allow: (input: Record<string, unknown>, name: string) => boolean,
+	finish = `${marker}_DONE`,
 ) {
 	const previous = await wire.request("session.getMessages", {
 		workspaceId: workspace.id,
@@ -51,7 +53,7 @@ async function sendTurn(
 	await page
 		.getByTestId("chat-input")
 		.fill(
-			`${marker}. Execute exactly these tools in order, without any additional tools. All file edits are explicitly requested and their exact original text is supplied. The tool field names the tool and is not a tool argument. Finish with ${marker}_DONE.\n${JSON.stringify(instructions)}`,
+			`${marker}. Execute exactly these tools in order, without any additional tools. All file edits are explicitly requested and their exact original text is supplied. The tool field names the tool and is not a tool argument. Finish with ${finish}.\n${JSON.stringify(instructions)}`,
 		);
 	await page.getByTestId("chat-send").click();
 	await expect
@@ -99,6 +101,8 @@ async function sendTurn(
 					state.completion.completionId === completionId
 				)
 					return "pending";
+				if (state.completion.outcome !== "succeeded")
+					throw new Error(`Artifact turn ended with ${state.completion.outcome}`);
 				return state.completion.outcome;
 			},
 			{ timeout: 150000, intervals: [250, 500] },
@@ -271,6 +275,7 @@ test(
 				)
 				.toBe("deleted");
 			await revealWorkbenchTool(page, "artifacts");
+			await page.getByTestId("artifacts-view").click();
 			await page.getByTestId("artifacts-view-list").click();
 			await expect(artifactRow(page, PATH)).toHaveAttribute("data-state", "deleted");
 			await artifactRow(page, PATH).getByTestId("artifact-restore").click();
@@ -342,3 +347,82 @@ test(
 		}
 	},
 );
+
+test("SDK publishes an indexed output and links an explicit worktree destination without a copy", {
+	tag: "@agent",
+}, async ({ page }) => {
+	test.setTimeout(210_000);
+	const workspace = await openWorkspaceChat(page);
+	const wire = await E2eWire.connect();
+	const sessionId = (await wire.request("session.list", { workspaceId: workspace.id }))[0]
+		?.sessionId;
+	if (!sessionId) {
+		wire.close();
+		throw new Error("Missing fresh SDK output session");
+	}
+	const published = `${WORKSPACE_CONTEXT_DIR}/published-sdk-output.md`;
+	const draft = `${WORKSPACE_CONTEXT_DIR}/output-draft.md`;
+	const destination = "reports/explicit-sdk-destination.md";
+	const patches = [
+		{ path: draft, original: null, diff: "+SDK_OUTPUT_DRAFT\n+\n" },
+		{ path: published, original: null, diff: "+SDK_OUTPUT_PUBLISHED\n+\n" },
+		{ path: destination, original: null, diff: "+SDK_OUTPUT_EXPLICIT\n+\n" },
+	];
+	try {
+		await wire.request("project.setTrust", {
+			id: workspace.projectId,
+			trusted: true,
+			resources: true,
+		});
+		const turn = await sendTurn(
+			page,
+			wire,
+			workspace,
+			sessionId,
+			"SDK_PUBLISH_OUTPUT",
+			[
+				...patches.map((patch) => ({ tool: "apply_patch", ...patch })),
+				{ tool: "present_files", filepaths: [published] },
+			],
+			(input, name) => name === "apply_patch" && patches.some((patch) => exact(input, patch)),
+			`SDK_PUBLISH_OUTPUT_DONE and this Markdown link exactly: [Explicit report](${destination})`,
+		);
+		checkCalls(turn.calls, ["apply_patch", "apply_patch", "apply_patch", "present_files"]);
+		const { artifacts } = await wire.request("artifacts.list", { workspaceId: workspace.id });
+		const indexed = artifacts.filter((artifact) => artifact.published);
+		expect(indexed.map((artifact) => artifact.path)).toEqual([published]);
+		expect(indexed[0]).toMatchObject({ state: "live", sessionId });
+		expect(indexed[0]?.rounds).toHaveLength(1);
+		for (const patch of patches)
+			expect(existsSync(join(workspace.worktreePath, patch.path))).toBe(true);
+		expect(
+			(await wire.request("fs.readFile", { workspaceId: workspace.id, path: destination })).content,
+		).toBe("SDK_OUTPUT_EXPLICIT\n");
+		expect(
+			readdirSync(join(workspace.worktreePath, WORKSPACE_CONTEXT_DIR), {
+				recursive: true,
+				encoding: "utf8",
+			}).some((entry) => entry.endsWith("explicit-sdk-destination.md")),
+		).toBe(false);
+		const card = page.getByTestId("tool-present-file");
+		await expect(card).toHaveCount(1);
+		await expect(card).toHaveAttribute("data-path", published);
+		const explicitLink = page.locator(`[data-testid="chat-file-link"][data-path="${destination}"]`);
+		await expect(explicitLink).toBeVisible();
+		await revealWorkbenchTool(page, "artifacts");
+		await expect(page.getByTestId("artifacts-view")).toHaveAttribute("data-view", "outputs");
+		const rows = page.getByTestId("artifact-output-file");
+		await expect(rows).toHaveCount(1);
+		await expect(rows).toHaveAttribute("data-path", published);
+		await explicitLink.click();
+		await expect(page.getByTestId("markdown-preview")).toContainText("SDK_OUTPUT_EXPLICIT");
+		await rows.getByTestId("artifact-open").click();
+		await expect(page.getByTestId("markdown-preview")).toContainText("SDK_OUTPUT_PUBLISHED");
+	} finally {
+		try {
+			await wire.request("session.abort", { sessionId });
+		} finally {
+			wire.close();
+		}
+	}
+});

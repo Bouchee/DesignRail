@@ -34,7 +34,7 @@ import {
 	WORKSPACE_CONTEXT_DIR,
 	WORKSPACE_TODOS_DIR,
 } from "@thinkrail/shared/paths";
-import { resolveWorktreeFile } from "../fs";
+import { resolveWorktreeFile, workspaceRelativePath } from "../fs";
 import { logger } from "../log";
 import { dataDir, isChatWorkspace, loadProjects, loadWorkspaces } from "../persistence";
 import { trashFile } from "../trash";
@@ -82,6 +82,7 @@ interface ArtifactRecord {
 	keptCopy?: true;
 	presented?: Presented;
 	picked?: true;
+	published?: true;
 	rounds?: ArtifactRound[];
 }
 
@@ -235,6 +236,7 @@ function parseArtifact(value: unknown): ArtifactRecord | null {
 			? { presented: value.presented }
 			: {}),
 		...(value.picked === true ? { picked: true as const } : {}),
+		...(value.published === true ? { published: true as const } : {}),
 		...parseRounds(value.rounds),
 	};
 }
@@ -549,24 +551,28 @@ function applyStat(record: ArtifactRecord, file: ScannedFile): void {
 	record.changedAt = Math.round(file.mtimeMs);
 }
 
-function attribute(record: ArtifactRecord, writer: ReturnType<typeof writerOf>): void {
-	if (!writer) return;
+function attribute(record: ArtifactRecord, writer: ReturnType<typeof writerOf>): boolean {
+	if (!writer) return false;
+	const changed = record.sessionId !== writer.sessionId;
 	record.sessionId = writer.sessionId;
 	const { round } = writer;
-	if (!round) return;
+	if (!round) return changed;
 	const rounds = record.rounds ?? [];
 	if (
 		rounds.some((item) => item.sessionId === round.sessionId && item.startedAt === round.startedAt)
 	)
-		return;
+		return changed;
 	record.rounds = [...rounds, round].slice(-MAX_ROUNDS);
+	return true;
 }
 
-function reconcile(workspace: Workspace): boolean {
+function reconcileState(
+	workspace: Workspace,
+	state: WorkspaceArtifacts,
+	{ files, complete }: ReturnType<typeof scanContext>,
+): boolean {
 	const workspaceId = workspace.id;
 	const root = workspace.worktreePath;
-	const state = copyState(load(workspaceId));
-	const { files, complete } = scanContext(root);
 	const unseen = new Map(files);
 	const missing: ArtifactRecord[] = [];
 	let changed = false;
@@ -635,6 +641,7 @@ function reconcile(workspace: Workspace): boolean {
 			...(prior?.sessionId ? { sessionId: prior.sessionId } : {}),
 			...(prior?.presented ? { presented: prior.presented } : {}),
 			...(prior?.picked ? { picked: prior.picked } : {}),
+			...(prior?.published ? { published: prior.published } : {}),
 			...(prior?.rounds ? { rounds: prior.rounds } : {}),
 		};
 		attribute(record, writerOf(workspaceId, file.path));
@@ -643,8 +650,66 @@ function reconcile(workspace: Workspace): boolean {
 		changed = true;
 	}
 
-	if (changed) save(workspaceId, state);
 	return changed;
+}
+
+function reconcile(workspace: Workspace): boolean {
+	const state = copyState(load(workspace.id));
+	const changed = reconcileState(workspace, state, scanContext(workspace.worktreePath));
+	if (changed) save(workspace.id, state);
+	return changed;
+}
+
+export function publishArtifactFiles(
+	workspaceId: string,
+	producerId: string,
+	ownerSessionId: string,
+	requested: readonly string[],
+): string[] {
+	const workspace = requireWorkspace(workspaceId);
+	const root = workspace.worktreePath;
+	const realRoot = realpathSync(root);
+	const scan = scanContext(root);
+	const paths = new Set<string>();
+	const refused: string[] = [];
+	for (const raw of requested) {
+		const direct = workspaceRelativePath(root, raw);
+		const path = direct ?? (isAbsolute(raw) ? workspaceRelativePath(realRoot, raw) : null);
+		const file = path ? scan.files.get(path) : undefined;
+		if (file) {
+			const abs = join(root, file.path);
+			if (
+				lstatSync(abs, { throwIfNoEntry: false })?.isFile() &&
+				realpathSync(abs) === join(realRoot, file.path)
+			) {
+				paths.add(file.path);
+				continue;
+			}
+		}
+		refused.push(raw);
+	}
+	if (refused.length > 0 || paths.size === 0)
+		throw new Error(
+			`Nothing was published. Only regular files listed under ${WORKSPACE_CONTEXT_DIR}/ can be published. Rejected paths: ${JSON.stringify(refused)}. If the user chose another destination in the worktree, keep the file there and link its actual path instead of copying it to Outputs.`,
+		);
+	const state = copyState(load(workspaceId));
+	const reconciled = reconcileState(workspace, state, scan);
+	const rounds = roundStarts.get(workspaceId);
+	const round = rounds?.get(producerId) ?? rounds?.get(ownerSessionId);
+	const marked = markRecords(state, paths, (record) => {
+		const attributed = attribute(record, {
+			sessionId: ownerSessionId,
+			...(round ? { round } : {}),
+		});
+		const changed = !record.published || attributed;
+		record.published = true;
+		return changed;
+	});
+	if (reconciled || marked) {
+		save(workspaceId, state);
+		publish(workspaceId);
+	}
+	return [...paths];
 }
 
 export function reconcileArtifacts(workspaceId: string): boolean {
@@ -716,6 +781,7 @@ function toWire(record: ArtifactRecord): WorkspaceArtifact {
 		...(record.sessionId ? { sessionId: record.sessionId } : {}),
 		role,
 		reason,
+		...(record.published ? { published: record.published } : {}),
 		...(record.rounds ? { rounds: record.rounds } : {}),
 	};
 }

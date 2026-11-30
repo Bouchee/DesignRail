@@ -5,6 +5,7 @@ export {
 	noteArtifactPathsChanged,
 	observeArtifactSessionEvent,
 	prepareArtifactsDestination,
+	publishArtifactFiles,
 	reconcileArtifacts,
 	removeWorkspaceArtifacts,
 	restoreArtifact,

@@ -171,15 +171,22 @@ export interface RoundArtifact extends DividerArtifact {
 	rounds: readonly number[];
 }
 
+type RoundArtifactFilter = "published" | "results" | "all";
+
 export function sessionRoundArtifacts(
 	snapshot: WorkspaceArtifactsSnapshot | undefined,
 	sessionId: string,
-	resultsOnly: boolean,
+	filter: RoundArtifactFilter,
 ): RoundArtifact[] {
 	if (!snapshot) return [];
 	const prefix = `${snapshot.dir}/`;
 	return snapshot.artifacts.flatMap((artifact) => {
-		if (artifact.state !== "live" || (resultsOnly && artifact.role !== "result")) return [];
+		if (
+			artifact.state !== "live" ||
+			(filter === "published" && !artifact.published) ||
+			(filter === "results" && artifact.role !== "result")
+		)
+			return [];
 		const rounds = (artifact.rounds ?? [])
 			.filter((round) => round.sessionId === sessionId)
 			.map((round) => round.startedAt);

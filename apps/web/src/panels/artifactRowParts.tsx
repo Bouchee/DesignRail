@@ -9,7 +9,6 @@ import {
 	RiDeleteBinLine,
 	RiEditLine,
 	RiFileLine,
-	RiFolderOpenLine,
 	RiImageLine,
 	RiListCheck3,
 	RiPagesLine,
@@ -27,11 +26,12 @@ import {
 import { type KeyboardEvent, type ReactElement, useRef, useState } from "react";
 import { copyText, joinWorkspacePath } from "../lib";
 import { selectChatTitle, selectWorkspaceById, supportsArtifacts, useAppStore } from "../store";
-import { mentionArtifact, revealArtifact, selectArtifactMentionTarget } from "./artifactActions";
+import { mentionArtifact, selectArtifactMentionTarget } from "./artifactActions";
 import type { ArtifactRow } from "./artifactsModel";
 import { pasteInto } from "./fileTreeActions";
 import { OpenInBrowserMenuItem } from "./OpenInBrowserButton";
 import { openChatInTab } from "./openChat";
+import { RevealInFileManagerMenuItem, RevealInFilesMenuItem } from "./RevealMenuItems";
 import { treeRowControlProps, treeRowKey, useTreeKeys } from "./treeNavigation";
 
 export type RequestRemoval = (path: string, kept: boolean) => void;
@@ -153,13 +153,12 @@ export function ArtifactEntryMenu({
 							<RiAtLine />
 							{t("panels.artifacts.mention")}
 						</ContextMenuItem>
-						<ContextMenuItem
-							data-testid="artifact-reveal"
-							onSelect={() => revealArtifact(workspaceId, path)}
-						>
-							<RiFolderOpenLine />
-							{t("panels.artifacts.reveal")}
-						</ContextMenuItem>
+						<RevealInFileManagerMenuItem
+							workspaceId={workspaceId}
+							path={path}
+							testId="artifact-reveal-os"
+						/>
+						<RevealInFilesMenuItem workspaceId={workspaceId} path={path} testId="artifact-reveal" />
 						{folder ? null : (
 							<OpenInBrowserMenuItem
 								workspaceId={workspaceId}

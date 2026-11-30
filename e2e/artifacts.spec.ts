@@ -1,18 +1,41 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import type { WorkspaceArtifactsSnapshot, WsParams } from "@thinkrail/contracts";
 import {
 	closeSettingsDialog,
 	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
 	loadPersistedWorkspaces,
 	openFixtureProject,
+	openPersistedChat,
 	openWorkspaceChat,
 	revealWorkbenchTool,
 } from "./fixtures/app";
-import { E2E_DATA_DIR } from "./fixtures/paths";
+import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { seedWorkspaceSession } from "./fixtures/sessions";
 
 const CONTEXT = ".raildesign/context";
+
+type View = "outputs" | "smart" | "list" | "tree";
+
+async function expectView(page: Page, view: View): Promise<void> {
+	await expect(page.getByTestId("artifacts-view")).toHaveAttribute("data-view", view);
+}
+
+async function chooseView(page: Page, view: View): Promise<void> {
+	await page.getByTestId("artifacts-view").click();
+	await page.getByTestId(`artifacts-view-${view}`).click();
+	await expectView(page, view);
+}
 
 function artifact(page: Page, path: string) {
 	return page.locator(`[data-testid="artifact-row"][data-path="${CONTEXT}/${path}"]`);
@@ -24,11 +47,55 @@ function writeArtifact(root: string, path: string, content: string): void {
 	writeFileSync(file, content);
 }
 
+async function publishedArtifactsOnWire(page: Page, published: ReadonlySet<string>) {
+	const reveals: WsParams<"fs.reveal">[] = [];
+	await page.routeWebSocket(/\/ws(?:\?|$)/, (browser) => {
+		const host = browser.connectToServer();
+		const listRequests = new Set<string>();
+		browser.onMessage((message) => {
+			if (typeof message === "string") {
+				const frame = JSON.parse(message) as {
+					id?: string;
+					method?: string;
+					params?: WsParams<"fs.reveal">;
+				};
+				if (frame.id && frame.method === "artifacts.list") listRequests.add(frame.id);
+				if (frame.id && frame.method === "fs.reveal" && frame.params) {
+					reveals.push(frame.params);
+					browser.send(JSON.stringify({ id: frame.id, ok: true, result: { ok: true } }));
+					return;
+				}
+			}
+			host.send(message);
+		});
+		host.onMessage((message) => {
+			if (typeof message === "string") {
+				const frame = JSON.parse(message) as {
+					id?: string;
+					ok?: boolean;
+					result?: WorkspaceArtifactsSnapshot;
+				};
+				if (frame.id && listRequests.delete(frame.id) && frame.ok && frame.result) {
+					const artifacts = frame.result.artifacts.map((entry) =>
+						published.has(entry.path)
+							? { ...entry, published: true, role: "result", reason: "published" }
+							: entry,
+					);
+					browser.send(JSON.stringify({ ...frame, result: { ...frame.result, artifacts } }));
+					return;
+				}
+			}
+			browser.send(message);
+		});
+	});
+	return reveals;
+}
+
 async function showArtifacts(page: Page, view: "list" | "remembered" = "list"): Promise<void> {
 	await revealWorkbenchTool(page, "artifacts");
 	await page.getByTestId("artifacts-filter-all").click();
 	await expect(page.getByTestId("artifacts-filter-all")).toHaveAttribute("data-active", "true");
-	if (view === "list") await page.getByTestId("artifacts-view-list").click();
+	if (view === "list") await chooseView(page, "list");
 }
 
 function folder(page: Page, path: string) {
@@ -53,7 +120,7 @@ test("the Artifacts tab keeps what the agent left: a deleted file stays restorab
 	writeArtifact(root, "report.md", "# Report\n");
 	writeArtifact(root, "mockups/a.html", "<h1>a</h1>\n");
 	await revealWorkbenchTool(page, "artifacts");
-	await page.getByTestId("artifacts-view-list").click();
+	await chooseView(page, "list");
 
 	await expect(page.getByTestId("artifacts-filter-chat")).toHaveAttribute("data-active", "true");
 	await expect(page.getByTestId("artifact-row")).toHaveCount(0);
@@ -110,9 +177,9 @@ test("the Tree view groups artifacts into folders, marks new and deleted ones on
 	writeArtifact(root, "gallery/analyzers/shot.png", "png\n");
 	await showArtifacts(page);
 	await expect(artifact(page, "report.md")).toBeVisible();
-	await expect(page.getByTestId("artifacts-view-list")).toHaveAttribute("data-active", "true");
+	await expectView(page, "list");
 
-	await page.getByTestId("artifacts-view-tree").click();
+	await chooseView(page, "tree");
 	await expect(page.getByTestId("artifact-folder")).toHaveCount(2);
 	await expect(folderRow(page, "gallery/analyzers")).toContainText("gallery/analyzers");
 	await expect(folderRow(page, "mockups").getByTestId("artifact-folder-files")).toHaveText("3");
@@ -149,13 +216,13 @@ test("the Tree view groups artifacts into folders, marks new and deleted ones on
 
 	await page.reload();
 	await showArtifacts(page, "remembered");
-	await expect(page.getByTestId("artifacts-view-tree")).toHaveAttribute("data-active", "true");
+	await expectView(page, "tree");
 	await expect(artifact(page, "mockups/features/a.html")).toBeVisible();
 	await page.getByTestId("artifacts-collapse-all").click();
 	await expect(artifact(page, "mockups/features/a.html")).toHaveCount(0);
 	await expect(page.getByTestId("artifacts-collapse-all")).toHaveCount(0);
 
-	await page.getByTestId("artifacts-view-list").click();
+	await chooseView(page, "list");
 	await expect(page.getByTestId("artifact-folder")).toHaveCount(0);
 	await expect(artifact(page, "mockups/features/a.html")).toBeVisible();
 });
@@ -169,7 +236,7 @@ test("a folder in the Tree offers no Delete and renames from the keyboard, its a
 	writeArtifact(root, "mockups/onboarding/c.html", "<h1>c</h1>\n");
 	writeArtifact(root, "mockups/features/a.html", "<h1>a</h1>\n");
 	await showArtifacts(page);
-	await page.getByTestId("artifacts-view-tree").click();
+	await chooseView(page, "tree");
 	await folderRow(page, "mockups").click();
 
 	await folderRow(page, "mockups/onboarding").click({ button: "right" });
@@ -192,7 +259,7 @@ test("a folder in the Tree offers no Delete and renames from the keyboard, its a
 	expect(readFileSync(join(root, CONTEXT, "mockups/welcome/c.html"), "utf8")).toBe("<h1>c</h1>\n");
 });
 
-test("a narrow Artifacts toolbar folds its actions, then its views, into a More menu", async ({
+test("a narrow Artifacts toolbar folds its actions into More and keeps the view switcher", async ({
 	page,
 }) => {
 	await page.setViewportSize({ width: 900, height: 800 });
@@ -200,23 +267,114 @@ test("a narrow Artifacts toolbar folds its actions, then its views, into a More 
 	const workspace = await createWorkspaceViaDialog(page);
 	writeArtifact(workspace.worktreePath, "mockups/a.html", "<h1>a</h1>\n");
 	await showArtifacts(page, "remembered");
-	const toolbar = page.getByRole("toolbar", { name: "Artifacts" });
-	await expect(toolbar).toHaveAttribute("data-fold", "2");
-	await expect(page.getByTestId("artifacts-view-tree")).toHaveCount(0);
-	await expect(page.getByTestId("artifacts-toggle-ignored")).toHaveCount(0);
-
-	await page.getByTestId("artifacts-more").click();
-	await page.getByTestId("artifacts-more-view-tree").click();
+	await chooseView(page, "tree");
 	await folderRow(page, "mockups").click();
 	await expect(artifact(page, "mockups/a.html")).toBeVisible();
+	const toolbar = page.getByRole("toolbar", { name: "Artifacts" });
+	await expect(toolbar).toHaveAttribute("data-fold", "1");
+	await expect(page.getByTestId("artifacts-view")).toBeVisible();
+	await expect(page.getByTestId("artifacts-collapse-all")).toHaveCount(0);
 	await page.getByTestId("artifacts-more").click();
 	await page.getByTestId("artifacts-more-collapse-all").click();
 	await expect(artifact(page, "mockups/a.html")).toHaveCount(0);
 
 	await page.setViewportSize({ width: 1600, height: 800 });
+	await folderRow(page, "mockups").click();
 	await expect(toolbar).toHaveAttribute("data-fold", "0");
-	await expect(page.getByTestId("artifacts-view-tree")).toHaveAttribute("data-active", "true");
+	await expectView(page, "tree");
+	await expect(page.getByTestId("artifacts-collapse-all")).toBeVisible();
 	await expect(page.getByTestId("artifacts-more")).toHaveCount(0);
+});
+
+test("Outputs shows only published files, with reading focus and both reveal actions", async ({
+	page,
+}) => {
+	const published = new Set<string>();
+	const reveals = await publishedArtifactsOnWire(page, published);
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	const root = workspace.worktreePath;
+	writeArtifact(root, "scratch.md", "# Draft\n");
+	await showArtifacts(page, "remembered");
+	await expectView(page, "outputs");
+	await expect(page.getByTestId("artifacts-outputs-empty")).toBeVisible();
+	await page.getByTestId("artifacts-outputs-show-all").click();
+	await expectView(page, "list");
+	await expect(artifact(page, "scratch.md")).toBeVisible();
+
+	const file = "round 2/工程 报告.md";
+	const path = `${CONTEXT}/${file}`;
+	published.add(path);
+	writeArtifact(root, file, "# Published report\n");
+	await expect(artifact(page, file)).toBeVisible();
+	await chooseView(page, "outputs");
+	const entries = page.getByTestId("artifact-output-file");
+	await expect(entries).toHaveCount(1);
+	await expect(entries).toHaveAttribute("data-path", path);
+	await expect(entries).toContainText("round 2");
+	const open = entries.getByTestId("artifact-open");
+	await open.click();
+	await expect(open).toBeFocused();
+	await open.press("Enter");
+	const cursor = page.getByTestId("markdown-preview").getByTestId("review-cursor");
+	await expect(cursor).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(open).toBeFocused();
+
+	await open.click({ button: "right" });
+	await expect(page.getByTestId("artifact-reveal")).toBeVisible();
+	await page.getByTestId("artifact-reveal-os").click();
+	await expect.poll(() => reveals).toEqual([{ workspaceId: workspace.id, path }]);
+	await open.click({ button: "right" });
+	await page.getByTestId("artifact-reveal").click();
+	const fileRow = page.getByTestId("file-node").filter({ hasText: "工程 报告.md" });
+	await expect(fileRow).toBeVisible();
+	await fileRow.press("Enter");
+	await expect(cursor).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(fileRow).toBeFocused();
+});
+
+test("a persisted present_files receipt opens the published file from chat", async ({ page }) => {
+	await openFixtureProject(page);
+	const root = realpathSync(E2E_FIXTURE_REPO);
+	writeArtifact(root, "release/report.md", "# Release report\n");
+	const path = `${CONTEXT}/release/report.md`;
+	const at = Date.now() - 60_000;
+	seedWorkspaceSession(root, {
+		name: "published report",
+		messages: [
+			{ role: "user", text: "Make and share the report.", timestamp: at },
+			{
+				role: "assistant",
+				content: [
+					{
+						type: "toolCall",
+						id: "present-report",
+						name: "present_files",
+						arguments: { filepaths: ["release/report.md"] },
+					},
+				],
+				stopReason: "toolUse",
+				timestamp: at + 1,
+			},
+			{
+				role: "toolResult",
+				toolCallId: "present-report",
+				toolName: "present_files",
+				content: [{ type: "text", text: "Published the report." }],
+				details: { files: [path] },
+				isError: false,
+				timestamp: at + 2,
+			},
+		],
+	});
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, "published report");
+	const card = page.getByTestId("tool-present-file");
+	await expect(card).toHaveAttribute("data-path", path);
+	await card.click();
+	await expect(page.getByTestId("markdown-preview")).toContainText("Release report");
 });
 
 test("Smart groups what the agent made by folder with its working files folded under it, until Settings turns it off", async ({
@@ -231,7 +389,7 @@ test("Smart groups what the agent made by folder with its working files folded u
 	writeArtifact(root, "mockups/onboarding/_scratch/v1.png", "png\n");
 	writeArtifact(root, "loose/shot.png", "png\n");
 	await showArtifacts(page, "remembered");
-	await expect(page.getByTestId("artifacts-view-smart")).toHaveAttribute("data-active", "true");
+	await chooseView(page, "smart");
 
 	const smartGroup = (folder: string) =>
 		page.locator(`[data-testid="artifact-smart-group"][data-folder="${folder}"]`);
@@ -261,8 +419,10 @@ test("Smart groups what the agent made by folder with its working files folded u
 	await page.getByTestId("settings-nav-artifacts").click();
 	await page.getByTestId("artifacts-smart-toggle").click();
 	await closeSettingsDialog(page);
+	await expectView(page, "list");
+	await page.getByTestId("artifacts-view").click();
 	await expect(page.getByTestId("artifacts-view-smart")).toHaveCount(0);
-	await expect(page.getByTestId("artifacts-view-list")).toHaveAttribute("data-active", "true");
+	await page.keyboard.press("Escape");
 	await expect(artifact(page, "mockups/onboarding/gen.mjs")).toBeVisible();
 });
 
@@ -273,6 +433,7 @@ test("a new artifact lights the rail until the tab is opened, and a cut file pas
 	const workspace = await createWorkspaceViaDialog(page);
 	const root = workspace.worktreePath;
 	await revealWorkbenchTool(page, "artifacts");
+	await chooseView(page, "list");
 	await expect(page.getByTestId("artifacts-empty")).toBeVisible();
 	await revealWorkbenchTool(page, "files");
 
@@ -341,20 +502,21 @@ test("F6 into the Artifacts group lands on its first row, not on its chat filter
 	page,
 }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
+	await publishedArtifactsOnWire(page, new Set([`${CONTEXT}/notes.md`]));
 	await openFixtureProject(page);
 	await enterDefaultWorkspace(page);
 	const root = loadPersistedWorkspaces().find((workspace) => workspace.kind === "default");
 	if (!root) throw new Error("no Default workspace was persisted");
 	writeArtifact(root.worktreePath, "notes.md", "notes\n");
 	await revealWorkbenchTool(page, "artifacts");
-	const firstGroup = page.getByTestId("artifact-smart-group-row").first();
-	await expect(firstGroup).toBeVisible();
+	const firstRow = page.getByTestId("artifact-output-file").getByTestId("artifact-open").first();
+	await expect(firstRow).toBeVisible();
 	const body = page.locator('[data-tool-body="artifacts"]');
 	for (let press = 0; press < 12; press++) {
 		if (await body.evaluate((element) => element.contains(document.activeElement))) break;
 		await page.keyboard.press("F6");
 	}
-	await expect(firstGroup).toBeFocused();
+	await expect(firstRow).toBeFocused();
 });
 
 test("deleting an artifact from the keyboard focuses the next artifact", async ({ page }) => {

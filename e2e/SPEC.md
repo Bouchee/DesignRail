@@ -849,4 +849,10 @@ Actual parent, child and stop-all process termination is covered by SDK tests wi
 
 Artifacts coverage uses ordinary workspace files and public list/restore/file APIs. The no-agent suite covers kept restore, user deletion/rename/cut, arrival markers and local preferences, Mention preserving draft/selection, and keyboard landing/recovery. artifacts.live.spec uses a fresh SDK UI chat with two explicit turns, exact approvals and new completion IDs: real apply_patch v1→v2, two saved visualizations, ignored output and explicit latest-byte Restore. No private Pi history or kept-store fixture supplies execution evidence; browser reload is not host restart acceptance.
 
+The focused SDK publication case checks the recorded chat and round, a clickable publication card,
+and an Outputs list containing the published file. A user-specified destination elsewhere in the
+worktree is opened from its chat link and verified at the requested path. The Context listing is
+checked for duplicate copies. Files, Specs, and Artifacts browser tests capture the `fs.reveal` request
+and its workspace identity without starting an OS file manager.
+
 HTML mockup browser cases verify interactive previews and diff frames, local paths, sandbox network denial, and static desktop fallback through native-bridge detection.

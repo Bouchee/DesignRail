@@ -11,9 +11,12 @@ system trash. File-tree menus and file or Diff tabs also offer Copy path.
 Chat prose defaults to 80 columns and file views to 120. Wide code, tables, diagrams and tool results
 can grow past the prose column within the pane. Saved width choices keep their values.
 Images in chat history and tool results load on demand, with a Retry action when unavailable.
-Artifacts shows workspace deliverables in Smart, list, or folder tree views with their writing chat and keeps the latest copy after an
-external deletion; opening a deleted artifact restores it first. Diagrams and comparisons also save as
-Markdown artifacts. Final results also appear with the chat round that produced them. Files and Artifacts share Cut/Paste, rename and move; ignored build outputs are listed without kept copies.
+Artifacts opens on Outputs, the finished files the agent explicitly publishes in chat. Smart, List, and
+Tree show workspace artifacts with their writing chat. Opening a deleted artifact restores its latest
+kept copy. The default delivery location is `.raildesign/context`. When you request a different path
+within the worktree, the agent keeps the file there and links it in chat. Files, Specs, and Artifacts
+can reveal existing entries in the host's file manager. Files and Artifacts share Cut/Paste, rename, and
+move. Ignored build outputs are listed without kept copies.
 An accent line marks the focused workbench region; keyboard arrivals briefly show a frame.
 F6 first highlights the current region, then cycles regions while the frame is visible; Mod+L focuses
 the chat input, Mod+0 Projects, Mod+1–9 a center group, and Ctrl+Backquote the terminal. The command

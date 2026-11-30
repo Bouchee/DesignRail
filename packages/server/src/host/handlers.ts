@@ -91,7 +91,12 @@ import { getProviderStatus } from "../auth";
 import { providerFromRemoteUrl } from "../branch-review";
 import { forgetWorkspaceChanges, revertChange, undoChange } from "../changes";
 import { selectDirectory } from "../dialog";
-import { listAvailableEditors, openEditor, revealInFileManager } from "../editors";
+import {
+	listAvailableEditors,
+	openEditor,
+	revealInFileManager,
+	revealItemInFileManager,
+} from "../editors";
 import { hostEnvironmentStatus, updateHostEnvironment } from "../environment";
 import { listExtensionCatalog } from "../extensions";
 import { fontsDir, listInstalledFonts, readUserFonts } from "../fonts";
@@ -102,6 +107,7 @@ import {
 	readDir,
 	readFile,
 	renameWorktreeEntry,
+	resolveWorktreeFile,
 } from "../fs";
 import {
 	commitsAheadOf,
@@ -853,6 +859,13 @@ const handlers: WsHandlers = {
 			notifyWorkspacePathsChanged(p.destinationWorkspaceId, moved.written);
 			return { path: moved.path };
 		});
+	},
+	"fs.reveal": (params) => {
+		const { workspaceId, path } = z
+			.object({ workspaceId: z.string().min(1), path: z.string().min(1) })
+			.parse(params);
+		revealItemInFileManager(resolveWorktreeFile(workspaceId, path));
+		return { ok: true };
 	},
 	"artifacts.list": (params) => {
 		const p = z.object({ workspaceId: z.string().min(1) }).parse(params);

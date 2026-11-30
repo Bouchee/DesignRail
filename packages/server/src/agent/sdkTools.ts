@@ -17,8 +17,10 @@ import {
 	tool,
 } from "@openai/agents";
 import type { UnixLocalSandboxSession } from "@openai/agents/sandbox/local";
+import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import { truncateHead } from "@thinkrail/shared/toolOutput";
 import { z } from "zod";
+import { publishArtifactFiles } from "../artifacts";
 import { classifyBytes, decodeText, readFile, resolveWorktreeFile } from "../fs";
 import { runBounded } from "../subprocess";
 import { modelKeyEnvironmentNames } from "./modelConfiguration";
@@ -195,6 +197,35 @@ export function applyWorkspacePatch(
 		rmSync(temporary, { force: true });
 	}
 	return `Updated ${input.path}`;
+}
+
+export function createPresentFilesTool(
+	grant: ToolGrant,
+	producerId: string,
+	ownerSessionId: string,
+) {
+	return tool({
+		errorFunction: null,
+		name: "present_files",
+		description: `Publish finished deliverables under ${WORKSPACE_CONTEXT_DIR}/ to the user's Outputs and link them in chat. For an explicitly requested destination elsewhere in the assigned worktree, link the actual file directly instead.`,
+		parameters: z.object({
+			filepaths: z
+				.array(z.string().min(1).max(4096))
+				.min(1)
+				.max(50)
+				.describe("Existing worktree-relative file paths, most important first."),
+		}),
+		execute({ filepaths }, _context, details) {
+			grant.assertActive();
+			grant.signal.throwIfAborted();
+			details?.signal?.throwIfAborted();
+			const files = publishArtifactFiles(grant.workspaceId, producerId, ownerSessionId, filepaths);
+			return {
+				content: [{ type: "text", text: `Published to the user's Outputs: ${files.join(", ")}.` }],
+				details: { files },
+			};
+		},
+	});
 }
 
 export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandboxSession) {

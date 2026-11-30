@@ -11,6 +11,7 @@ import {
 	artifactsWatermark,
 	hostLacksArtifacts,
 	selectActiveFilePath,
+	selectArtifactOutputsOffered,
 	selectArtifactsSmartOffered,
 	selectArtifactsView,
 	supportsArtifacts,
@@ -43,7 +44,13 @@ import {
 } from "./artifactsModel";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { deleteEntry, pasteInto, renameEntry } from "./fileTreeActions";
-import { KEYBOARD_OPEN, type OpenTabOptions, openFileInTab, treeOpenFocus } from "./openTabs";
+import {
+	KEYBOARD_OPEN,
+	type OpenTabOptions,
+	OUTPUTS_READING_OPEN,
+	openFileInTab,
+	treeOpenFocus,
+} from "./openTabs";
 import { TreeRow } from "./TreeRow";
 import { Tree, treeRowControlProps, useTreeItem } from "./treeNavigation";
 import { useWorkspaceRead } from "./useWorkspaceRead";
@@ -74,6 +81,7 @@ export function ArtifactsPanel({
 		(s) => supportsArtifacts(s.protocolVersion) && s.fileClipboard !== null,
 	);
 	const view = useAppStore(selectArtifactsView);
+	const outputsOffered = useAppStore(selectArtifactOutputsOffered);
 	const smartOffered = useAppStore(selectArtifactsSmartOffered);
 	const expandedPaths = useAppStore((s) => s.artifactsTreeExpandedByWorkspace[workspaceId]);
 	const activePath = useAppStore((s) => selectActiveFilePath(s, workspaceId));
@@ -90,12 +98,13 @@ export function ArtifactsPanel({
 	}, [snapshot, workspaceId, highlightSince, showIgnored]);
 
 	const sessionId = allChats ? null : mentionTarget;
+	const publishedOnly = view === "outputs";
 	const rows = useMemo(
 		() =>
 			snapshot && highlightSince !== null
-				? artifactRows(snapshot, { sessionId, highlightSince, showIgnored, specs })
+				? artifactRows(snapshot, { sessionId, highlightSince, showIgnored, specs, publishedOnly })
 				: null,
-		[snapshot, sessionId, highlightSince, showIgnored, specs],
+		[snapshot, sessionId, highlightSince, showIgnored, specs, publishedOnly],
 	);
 	const tree = useMemo(
 		() =>
@@ -118,7 +127,13 @@ export function ArtifactsPanel({
 		void openFileInTab(workspaceId, path, "keep", undefined, KEYBOARD_OPEN);
 	const openArtifactKept = (path: string) => {
 		const artifact = snapshot?.artifacts.find((entry) => entry.path === path);
-		if (artifact) void openArtifact(workspaceId, artifact, "keep", KEYBOARD_OPEN);
+		if (artifact)
+			void openArtifact(
+				workspaceId,
+				artifact,
+				"keep",
+				publishedOnly ? OUTPUTS_READING_OPEN : KEYBOARD_OPEN,
+			);
 	};
 
 	if (unsupported) {
@@ -136,6 +151,9 @@ export function ArtifactsPanel({
 				chatFilterDisabled={mentionTarget === null}
 				onAllChats={setAllChats}
 				views={[
+					...(outputsOffered
+						? [{ id: "outputs" as const, label: t("panels.artifacts.viewOutputs") }]
+						: []),
 					{ id: "list", label: t("panels.artifacts.viewList") },
 					{ id: "tree", label: t("panels.artifacts.viewTree") },
 					...(smartOffered
@@ -146,9 +164,13 @@ export function ArtifactsPanel({
 				onView={(next) => useAppStore.getState().setArtifactsView(next)}
 				canCollapse={canCollapse}
 				onCollapseAll={() => useAppStore.getState().collapseAllArtifacts(workspaceId)}
-				showIgnored={snapshot?.outputs ? showIgnored : null}
+				showIgnored={!publishedOnly && snapshot?.outputs ? showIgnored : null}
 				onToggleIgnored={() => useAppStore.getState().setArtifactsShowIgnored(!showIgnored)}
-				onPaste={canPaste && snapshot ? () => void pasteInto(workspaceId, snapshot.dir) : null}
+				onPaste={
+					!publishedOnly && canPaste && snapshot
+						? () => void pasteInto(workspaceId, snapshot.dir)
+						: null
+				}
 			/>
 			<QuietScrollArea
 				data-focus-default
@@ -181,21 +203,34 @@ export function ArtifactsPanel({
 					)
 				) : rows.artifacts.length === 0 && !rows.outputs?.length ? (
 					<>
-						<EmptyArtifacts onlyThisChat={sessionId !== null} />
+						{publishedOnly ? (
+							<EmptyPublishedOutputs
+								hasFiles={Boolean(snapshot?.artifacts.length || snapshot?.outputs?.length)}
+								onShowFiles={() => useAppStore.getState().setArtifactsView("list")}
+							/>
+						) : (
+							<EmptyArtifacts onlyThisChat={sessionId !== null} />
+						)}
 						<OtherChats count={rows.otherChats} onShow={() => setAllChats(true)} />
 					</>
 				) : (
 					<div className="flex flex-col gap-8 motion-safe:animate-reveal">
 						{rows.artifacts.length > 0 ? (
 							<Section
-								testid="artifacts-section"
-								focusList="artifacts"
+								testid={publishedOnly ? "artifacts-published-section" : "artifacts-section"}
+								focusList={publishedOnly ? "artifacts-published" : "artifacts"}
 								title={
-									smart
-										? t("panels.artifacts.sectionSmart")
-										: t("panels.artifacts.sectionArtifacts")
+									publishedOnly
+										? t("panels.artifacts.viewOutputs")
+										: smart
+											? t("panels.artifacts.sectionSmart")
+											: t("panels.artifacts.sectionArtifacts")
 								}
-								label={t("panels.artifacts.artifactsTree")}
+								label={t(
+									publishedOnly
+										? "panels.artifacts.publishedTree"
+										: "panels.artifacts.artifactsTree",
+								)}
 								count={smart ? smart.results : rows.artifacts.length}
 								onOpenKept={openArtifactKept}
 							>
@@ -226,6 +261,7 @@ export function ArtifactsPanel({
 											row={row}
 											workspaceId={workspaceId}
 											active={activePath === row.artifact.path}
+											publishedView={publishedOnly}
 											onRemove={requestRemoval}
 										/>
 									))
@@ -304,6 +340,35 @@ function EmptyArtifacts({ onlyThisChat }: { onlyThisChat: boolean }) {
 	);
 }
 
+function EmptyPublishedOutputs({
+	hasFiles,
+	onShowFiles,
+}: {
+	hasFiles: boolean;
+	onShowFiles: () => void;
+}) {
+	const t = useT();
+	return (
+		<div
+			data-testid="artifacts-outputs-empty"
+			className="flex flex-col items-center gap-8 px-16 py-24 text-center"
+		>
+			<p className="tr-text-ui text-text-default">{t("panels.artifacts.outputsEmpty")}</p>
+			<p className="tr-text-metadata text-text-muted">{t("panels.artifacts.outputsEmptyHint")}</p>
+			{hasFiles ? (
+				<Button
+					variant="ghost"
+					size="m"
+					data-testid="artifacts-outputs-show-all"
+					onClick={onShowFiles}
+				>
+					{t("panels.artifacts.outputsShowFiles")}
+				</Button>
+			) : null}
+		</div>
+	);
+}
+
 function Section({
 	testid,
 	focusList,
@@ -346,11 +411,13 @@ function ArtifactRowView({
 	row,
 	workspaceId,
 	active,
+	publishedView,
 	onRemove,
 }: {
 	row: ArtifactRow;
 	workspaceId: string;
 	active: boolean;
+	publishedView: boolean;
 	onRemove: RequestRemoval;
 }) {
 	const t = useT();
@@ -378,7 +445,7 @@ function ArtifactRowView({
 	return (
 		<li
 			role="none"
-			data-testid="artifact-row"
+			data-testid={publishedView ? "artifact-output-file" : "artifact-row"}
 			data-path={artifact.path}
 			data-focus-row={artifact.path}
 			data-state={artifact.state}
@@ -397,7 +464,11 @@ function ArtifactRowView({
 				{(menuOpen, onRowKeyDown) => (
 					<div
 						role="none"
-						title={artifactTimeLabel(t, artifact.changedAt)}
+						title={
+							publishedView
+								? `${artifact.path} · ${artifactTimeLabel(t, artifact.changedAt)}`
+								: artifactTimeLabel(t, artifact.changedAt)
+						}
 						className={cn(
 							"flex w-full min-w-0 items-start gap-8 rounded-sm px-4 py-4",
 							menuOpen || active ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
@@ -423,7 +494,14 @@ function ArtifactRowView({
 										{...treeItem}
 										data-testid="artifact-open"
 										data-focus-row-primary
-										onClick={firstClickOnly((event) => open("preview", treeOpenFocus(event)))}
+										onClick={firstClickOnly((event) =>
+											open(
+												"preview",
+												publishedView && event.detail === 0
+													? OUTPUTS_READING_OPEN
+													: treeOpenFocus(event),
+											),
+										)}
 										onDoubleClick={() => open("keep")}
 										onKeyDown={onRowKeyDown}
 										className={cn(

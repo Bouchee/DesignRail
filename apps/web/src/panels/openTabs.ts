@@ -33,7 +33,7 @@ function baseName(path: string): string {
 interface ReadFlight {
 	intent: TabIntent;
 	claimPreview: boolean;
-	focus: TabOpenFocus | undefined;
+	options: OpenTabOptions;
 	navigation: CenterNavigationStamp | null;
 	requestedAt: number;
 	done: Promise<void>;
@@ -41,9 +41,11 @@ interface ReadFlight {
 
 export interface OpenTabOptions {
 	focus?: TabOpenFocus;
+	readingOrigin?: "outputs";
 }
 
 export const KEYBOARD_OPEN: OpenTabOptions = { focus: "content" };
+export const OUTPUTS_READING_OPEN: OpenTabOptions = { focus: "content", readingOrigin: "outputs" };
 
 export function treeOpenFocus(event: { detail: number }): OpenTabOptions {
 	return { focus: event.detail === 0 ? "content" : "none" };
@@ -51,6 +53,13 @@ export function treeOpenFocus(event: { detail: number }): OpenTabOptions {
 
 function withFocus<T extends object>(options: T, focus: TabOpenFocus | undefined): T {
 	return focus ? { ...options, focus } : options;
+}
+
+function withReadingOrigin(tab: EditorTab, { readingOrigin }: OpenTabOptions): EditorTab {
+	if (tab.kind !== "file" || tab.readingOrigin === readingOrigin) return tab;
+	if (readingOrigin) return { ...tab, readingOrigin };
+	const { readingOrigin: _previous, ...file } = tab;
+	return file;
 }
 
 const inFlight = new Map<string, ReadFlight>();
@@ -68,7 +77,7 @@ async function openReadTab<T>(
 	build: (payload: T, loadedTick: number) => EditorTab,
 	requestedNavigation?: CenterNavigationStamp | null,
 	claimPreview = false,
-	focus?: TabOpenFocus,
+	openOptions: OpenTabOptions = {},
 ): Promise<void> {
 	const navigation =
 		requestedNavigation === undefined
@@ -81,7 +90,7 @@ async function openReadTab<T>(
 	if (pending) {
 		if (intent === "preview" || claimPreview) pending.claimPreview = true;
 		if (intent === "keep") pending.intent = "keep";
-		pending.focus = focus;
+		pending.options = openOptions;
 		pending.navigation = navigation;
 		pending.requestedAt = navTick(workspaceId);
 		return pending.done;
@@ -98,16 +107,21 @@ async function openReadTab<T>(
 			(!navigation || isCenterNavigationCurrent(store, workspaceId, navigation));
 		const options = withFocus(
 			layoutOpenOptionsForNavigation(store, workspaceId, navigation),
-			focus,
+			openOptions.focus,
 		);
-		store.openTab(cached, intent, true, claim ? { ...options, claimPreview: true } : options);
+		store.openTab(
+			withReadingOrigin(cached, openOptions),
+			intent,
+			true,
+			claim ? { ...options, claimPreview: true } : options,
+		);
 		return;
 	}
 	const loadedTick = selectWorkspaceTick(useAppStore.getState(), workspaceId);
 	const flight: ReadFlight = {
 		intent,
 		claimPreview: intent === "preview" || claimPreview,
-		focus,
+		options: openOptions,
 		navigation,
 		requestedAt: navTick(workspaceId),
 		done: Promise.resolve(),
@@ -141,12 +155,12 @@ async function installRead<T>(
 		const tab = installedCache ?? build(payload, loadedTick);
 		const options = withFocus(
 			layoutOpenOptionsForNavigation(currentState, workspaceId, flight.navigation),
-			flight.focus,
+			flight.options.focus,
 		);
 		useAppStore
 			.getState()
 			.openTab(
-				tab,
+				withReadingOrigin(tab, flight.options),
 				flight.intent,
 				true,
 				flight.intent === "keep" && flight.claimPreview && !overtaken
@@ -164,7 +178,7 @@ export function openFileInTab(
 	reported: string,
 	intent: TabIntent,
 	requestedNavigation?: CenterNavigationStamp | null,
-	{ focus }: OpenTabOptions = {},
+	options: OpenTabOptions = {},
 ): Promise<void> {
 	const path = projectRelativePath(
 		reported,
@@ -189,7 +203,7 @@ export function openFileInTab(
 		}),
 		requestedNavigation,
 		false,
-		focus,
+		options,
 	);
 }
 

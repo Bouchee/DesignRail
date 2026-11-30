@@ -32,6 +32,7 @@ export interface ArtifactRowOptions {
 	highlightSince: number;
 	showIgnored: boolean;
 	specs: readonly SpecGraphNode[] | undefined;
+	publishedOnly?: boolean;
 }
 
 function splitPath(dir: string, path: string): { name: string; folder: string } {
@@ -53,7 +54,10 @@ export function artifactRows(
 	);
 	const mine = (sessionId: string | undefined) =>
 		options.sessionId === null || sessionId === options.sessionId;
-	const artifacts = snapshot.artifacts
+	const eligible = options.publishedOnly
+		? snapshot.artifacts.filter((artifact) => artifact.published && artifact.state === "live")
+		: snapshot.artifacts;
+	const artifacts = eligible
 		.filter((artifact) => mine(artifact.sessionId))
 		.map((artifact) => ({
 			artifact,
@@ -61,16 +65,13 @@ export function artifactRows(
 			taskSpecStatus: taskSpecs.has(artifact.path) ? (taskSpecs.get(artifact.path) ?? "") : null,
 			fresh: artifact.firstSeenAt > options.highlightSince,
 		}));
-	const shownOutputs = snapshot.outputs === null || !options.showIgnored ? null : snapshot.outputs;
+	const shownOutputs = options.showIgnored && !options.publishedOnly ? snapshot.outputs : null;
 	const outputs =
 		shownOutputs
 			?.filter((output) => mine(output.sessionId))
 			.map((output) => ({ output, fresh: output.changedAt > options.highlightSince })) ?? null;
 	const otherChats =
-		snapshot.artifacts.length -
-		artifacts.length +
-		(shownOutputs?.length ?? 0) -
-		(outputs?.length ?? 0);
+		eligible.length - artifacts.length + (shownOutputs?.length ?? 0) - (outputs?.length ?? 0);
 	return { artifacts, outputs, otherChats };
 }
 

@@ -398,13 +398,16 @@ the palette ranks with — kept here so host-side search can rank with the same 
   name }` → `{ path }`, in place, refused with `ENTRY_EXISTS` when another entry holds the name) and
   `fs.move` (`fs.copy`'s params → `{ path }`, the Cut-and-Paste move, same or another workspace, refused
   with `ENTRY_EXISTS` instead of renaming, for a folder into itself, and with `MOVE_ACROSS_DEVICES` when
-  source and destination are on different file systems),
-  the **Artifacts** tool's wire from the same version: `artifacts.list` (`{ workspaceId }` →
+  source and destination are on different file systems), plus `fs.reveal` from
+  **`FS_REVEAL_PROTOCOL_VERSION`** (v131): `{ workspaceId, path }` → ack selects the existing entry in
+  the host's OS file manager. A remote browser does not display the host's file manager.
+  the **Artifacts** tool's wire from **`ARTIFACTS_PROTOCOL_VERSION`** (v125): `artifacts.list` (`{ workspaceId }` →
   **`WorkspaceArtifactsSnapshot`**: `dir` (the artifacts folder, `.raildesign/context`), `artifacts`
   (**`WorkspaceArtifact`**: worktree-relative `path`, `state: "live" | "deleted"` — deleted means gone from
   disk but restorable from the host's kept copy — `size`, `changedAt` (a deleted row's deletion
   generation: every new deletion of the same path has a newer value), `firstSeenAt`, the writing chat's
-  optional `sessionId`) and `outputs` (**`WorkspaceIgnoredOutput`** rows — an ignored file or folder an
+  optional `sessionId`, and `published: true` when the SDK explicitly published the entry, from
+  **`ARTIFACT_OUTPUTS_PROTOCOL_VERSION`** v131) and `outputs` (**`WorkspaceIgnoredOutput`** rows — an ignored file or folder an
   agent run produced, with its live `files` count and `filesTruncated` — or `null` where there is no git),
   `artifacts.restore` / `artifacts.discard` (`{ workspaceId, path }` → ack; a deleted row only, otherwise
   `ARTIFACT_UNKNOWN`; restore refuses a path that exists again with `ENTRY_EXISTS`; discard sends the kept

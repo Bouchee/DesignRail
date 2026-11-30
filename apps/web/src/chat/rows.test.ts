@@ -736,6 +736,7 @@ test("a round's artifacts are the ones a run of this chat created or changed wit
 				changedAt: 1,
 				firstSeenAt: 1,
 				role: "result",
+				published: true,
 				rounds: [
 					{ sessionId: "s1", startedAt: 1_500 },
 					{ sessionId: "s1", startedAt: 20_500 },
@@ -778,17 +779,18 @@ test("a round's artifacts are the ones a run of this chat created or changed wit
 		user("u3", 20_000),
 		assistantWithPaths("a3", [], 22_000),
 	];
-	const results = sessionRoundArtifacts(snapshot, "s1", true);
+	const results = sessionRoundArtifacts(snapshot, "s1", "results");
 	expect(turnDivider(turns, 1, undefined, [], undefined, results)?.artifacts).toEqual([
 		{ path: ".raildesign/context/mockups/a.html", label: "mockups/a.html" },
 	]);
 	expect(turnDivider(turns, 3, undefined, [], undefined, results)?.artifacts).toEqual([]);
 	expect(turnDivider(turns, 5, undefined, [], undefined, results)?.artifacts).toHaveLength(1);
-	const everything = sessionRoundArtifacts(snapshot, "s1", false);
+	const everything = sessionRoundArtifacts(snapshot, "s1", "all");
 	expect(
 		turnDivider(turns, 1, undefined, [], undefined, everything)?.artifacts.map((a) => a.label),
 	).toEqual(["mockups/_scratch/a.png", "mockups/a.html"]);
-	expect(sessionRoundArtifacts(undefined, "s1", true)).toEqual([]);
+	expect(sessionRoundArtifacts(snapshot, "s1", "published")).toEqual(results);
+	expect(sessionRoundArtifacts(undefined, "s1", "results")).toEqual([]);
 });
 
 describe("stabilizeRows identity", () => {

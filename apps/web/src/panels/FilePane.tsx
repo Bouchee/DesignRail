@@ -77,7 +77,11 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	};
 
 	return (
-		<div data-file-pane className="flex h-full min-h-0 flex-col">
+		<div
+			data-file-pane
+			data-reading-output={tab.readingOrigin === "outputs" ? tab.path : undefined}
+			className="flex h-full min-h-0 flex-col"
+		>
 			{showToolbar ? (
 				<div
 					data-testid="resource-view-toggle"

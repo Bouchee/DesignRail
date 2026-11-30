@@ -34,7 +34,7 @@ export function createWorkspaceFiles(
 	workspaceId: string,
 	cwd: string,
 	assertActive: () => void,
-): WorkspaceFiles {
+): WorkspaceFiles & { assertCurrent(): void } {
 	const root = realpathSync(cwd);
 	const identity = statSync(root, { bigint: true });
 	const assertCurrent = () => {
@@ -55,6 +55,7 @@ export function createWorkspaceFiles(
 			throw new Error("The artifact workspace is no longer available");
 	};
 	return {
+		assertCurrent,
 		check: checkWorkspaceFile,
 		scratchDir: MOCKUP_DIR,
 		artifactsDir: `${WORKSPACE_CONTEXT_DIR}/`,

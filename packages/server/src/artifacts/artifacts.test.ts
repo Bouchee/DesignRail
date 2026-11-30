@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import {
+	closeSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
@@ -25,6 +27,7 @@ import {
 	listArtifacts,
 	noteArtifactPathsChanged,
 	observeArtifactSessionEvent,
+	publishArtifactFiles,
 	reconcileArtifacts,
 	removeWorkspaceArtifacts,
 	resetArtifactsForTests,
@@ -970,6 +973,82 @@ test("what a tool showed and what the user picked become results; working files 
 		role: "working",
 		reason: "working-folder",
 	});
+});
+
+test("explicit publication persists the newest bytes, order and the producer's parent round", async () => {
+	const report = `${CONTEXT}/分析结果.md`;
+	const data = `${CONTEXT}/data/final.csv`;
+	const draft = `${CONTEXT}/draft.md`;
+	await observeArtifactSessionEvent("w1", "parent", { type: "agent_start" });
+	await observeArtifactSessionEvent("w1", "parent", { type: "round_start", at: 7 });
+	await observeArtifactSessionEvent("w1", "child", { type: "agent_start" }, "parent");
+	await observeArtifactSessionEvent("w1", "parent", { type: "round_start", at: 8 });
+	await observeArtifactSessionEvent("w1", "other", { type: "agent_start" });
+	write(report, "original");
+	write(data, "a,b");
+	write(draft, "draft");
+	const requested = [join(root, data), report, data];
+	expect(publishArtifactFiles("w1", "child", "parent", requested)).toEqual([data, report]);
+	expect(published).toEqual(["w1"]);
+	expect(publishArtifactFiles("w1", "child", "parent", requested)).toEqual([data, report]);
+	expect(published).toEqual(["w1"]);
+	const rows = await byPath();
+	expect(rows.get(draft)).toMatchObject({ reason: "document" });
+	expect(rows.get(draft)?.published).toBeUndefined();
+	for (const path of [report, data])
+		expect(rows.get(path)).toMatchObject({
+			published: true,
+			role: "result",
+			reason: "published",
+			sessionId: "parent",
+			rounds: [{ sessionId: "parent", startedAt: 7 }],
+		});
+
+	write(`${CONTEXT}/replacement.md`, "latest revision");
+	renameSync(join(root, CONTEXT, "replacement.md"), join(root, report));
+	expect((await byPath()).get(report)).toMatchObject({ published: true });
+	rmSync(join(root, report));
+	resetArtifactsForTests();
+	expect((await byPath()).get(report)).toMatchObject({ state: "deleted", published: true });
+	restoreArtifact("w1", report);
+	expect(readFileSync(join(root, report), "utf8")).toBe("latest revision");
+	expect((await byPath()).get(report)).toMatchObject({ state: "live", published: true });
+});
+
+test("publication rejects entire batches containing paths outside the bounded artifact index", () => {
+	const valid = `${CONTEXT}/valid.md`;
+	write(valid, "report");
+	write("deliveries/custom.md", "custom report");
+	write(`${CONTEXT}/dist/generated.md`, "build output");
+	write(`${CONTEXT}/todos/private.json`, "{}");
+	symlinkSync(join(root, valid), join(root, CONTEXT, "linked.md"));
+	symlinkSync(join(root, "deliveries"), join(root, CONTEXT, "aliased"), "junction");
+	for (const invalid of [
+		"../outside.md",
+		"deliveries/custom.md",
+		`${CONTEXT}/dist/generated.md`,
+		`${CONTEXT}/todos/private.json`,
+		`${CONTEXT}/linked.md`,
+		`${CONTEXT}/aliased/custom.md`,
+		`${CONTEXT}/missing.md`,
+		`${CONTEXT}/.gitignore`,
+		`${CONTEXT}/dist`,
+	]) {
+		expect(() => publishArtifactFiles("w1", "s1", "s1", [valid, invalid])).toThrow(
+			"Nothing was published",
+		);
+	}
+	const queued = join(root, CONTEXT, "nested");
+	mkdirSync(queued);
+	for (let n = 0; n < 5_000; n++) closeSync(openSync(join(root, CONTEXT, `item-${n}`), "w"));
+	write(`${CONTEXT}/nested/beyond-bound.md`, "report");
+	expect(() =>
+		publishArtifactFiles("w1", "s1", "s1", [`${CONTEXT}/nested/beyond-bound.md`]),
+	).toThrow("Nothing was published");
+	expect(existsSync(join(artifactsStoreRoot(), "w1", "index.json"))).toBe(false);
+	expect(published).toEqual([]);
+	expect(readFileSync(join(root, "deliveries", "custom.md"), "utf8")).toBe("custom report");
+	expect(existsSync(join(root, CONTEXT, "deliveries", "custom.md"))).toBe(false);
 });
 
 test("paths linked in the run's last reply become results, not those of earlier messages", async () => {

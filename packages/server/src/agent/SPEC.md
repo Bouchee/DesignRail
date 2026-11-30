@@ -4,7 +4,7 @@ type: submodule-design
 status: active
 title: agent — SDK execution and application sessions
 parent: module-server
-depends-on: [module-contracts]
+depends-on: [module-contracts, submodule-server-artifacts]
 tags: [agents-sdk]
 ---
 
@@ -841,6 +841,8 @@ MCP resource listing, template listing and reads share current MCP connections, 
 configuration fingerprints. They use public SDK resource APIs and the existing output store; they do
 not start another transport owner. Stale grants or removed access prevent subsequent resource calls.
 
-Artifacts use canonical application session events, attributed through the existing child parentSessionId. The SDK instructions put deliverables in the workspace context, retaining the same path for updates; atomic apply_patch remains unchanged. No second runtime or Pi guard is installed. Checkpoint context stays exactly `{ workspaceId }`. Visualize receives a run-scoped host file capability, not a serialized service.
+Artifacts use canonical application session events, attributed through the existing child parentSessionId. The SDK instructions use the workspace context as the default deliverable location and keep the same path for updates. If a user requests another persistent path inside the assigned worktree, approved file tools use that location and the final reply links the actual file. Artifacts outside the context folder stay at the chosen path. Formal requirements and scheme delivery still use their verified workflow receipts.
+
+`present_files` is an SDK FunctionTool for explicit Outputs publication. Its run-scoped capability checks the active owner, current worktree identity and abort state before the artifact index validates and commits the full batch. It emits a structured `{ files: string[] }` result only after the commit. The paths are normalized worktree-relative names for chat cards, retained in the application transcript and projected through the canonical tool-end event. Checkpoint context remains `{ workspaceId }`. The same workspace capability supplies Visualize’s file access.
 
 getSessionOwnerId(sessionId) exposes the current attached session's openable parent ID for host-owned artifact attribution. Runtime services remain closures; checkpoint context remains exactly {workspaceId}.

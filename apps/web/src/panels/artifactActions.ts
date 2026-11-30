@@ -28,13 +28,6 @@ export function mentionArtifact(workspaceId: string, path: string): void {
 	if (owned) guardComposerFocus(owned);
 }
 
-export function revealArtifact(workspaceId: string, path: string): void {
-	const store = useAppStore.getState();
-	store.setFilesMode("all");
-	store.revealInFiles(workspaceId, path);
-	store.requestToolView(workspaceId, "files");
-}
-
 async function restoreArtifact(workspaceId: string, path: string): Promise<boolean> {
 	try {
 		await getTransport().request("artifacts.restore", { workspaceId, path });

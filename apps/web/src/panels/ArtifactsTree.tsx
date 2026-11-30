@@ -40,6 +40,8 @@ function PickedBadge() {
 
 function reasonLabel(t: Translator, reason: ArtifactRoleReason): string {
 	switch (reason) {
+		case "published":
+			return t("panels.artifacts.reason.published");
 		case "picked":
 			return t("panels.artifacts.reason.picked");
 		case "shown":

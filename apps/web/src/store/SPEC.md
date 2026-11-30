@@ -824,7 +824,9 @@ host's `artifacts.list` snapshot), **`artifactsTickByWorkspace`** (`noteArtifact
 (`markArtifactsSeen`, a watermark that only moves forward; the first snapshot of a workspace seeds it), all
 dropped in `applyWorkspaceRemoved`, plus the app-wide **`artifactsShowIgnored`** toggle; the seen watermarks
 and the toggle hydrate from per-client preferences (`hydrateArtifactsPreferences`). The same
-preferences store `artifactsView` and `artifactsTreeExpandedByWorkspace`. Removing a workspace
+preferences store `artifactsView` and `artifactsTreeExpandedByWorkspace`. `selectArtifactsView`
+defaults to Outputs once the host advertises publication support and retains explicit List, Tree or
+available Smart choices. Removing a workspace
 drops its tree expansion state.
 Artifacts Mention carries optional `pasteText` on the existing composerFocusRequest. The same identity guards paste and focus until ChatView consumes it; cancellation removes both. Composer.pasteText inserts at the textarea selection, preserving the rest of the draft. No host editor command is restored.
 **`selectActiveFilePath`** is the path of the active file or diff tab, else `null`.

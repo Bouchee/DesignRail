@@ -25,7 +25,7 @@ client the same answer.
   and `kept/<uuid>` — plus the in-memory per-workspace running set, run starts, last replies, explicit
   writers and run window.
 - **Public surface (barrel):** `listArtifacts`, `reconcileArtifacts`, `restoreArtifact`, `discardArtifact`,
-  `withUserRemoval`, `prepareArtifactsDestination`, `observeArtifactSessionEvent`, `ArtifactSessionEvent`,
+  `withUserRemoval`, `prepareArtifactsDestination`, `publishArtifactFiles`, `observeArtifactSessionEvent`, `ArtifactSessionEvent`,
   `noteArtifactPathsChanged`, `setArtifactsPublisher`, `removeWorkspaceArtifacts`.
 - **Allowed deps:** `persistence` (`dataDir`, workspace records), `fs` (contained restore paths), `git` (`gitAsync` for the ignored-root
   listing), `trash` (a discarded kept copy goes to the OS trash), `log`; `contracts`, `shared/paths`,
@@ -131,7 +131,8 @@ Every listed artifact carries a **role**, `result` or `working`, and the **reaso
 the list is served (`roles.ts`, never stored, so a rule change needs no migration). One host answer
 serves the Smart view, the chat divider and any other consumer.
 
-1. **Signals first.** `picked` — the person chose it among a tool's previews. `shown` — a successful tool
+1. **Signals first.** `published` — the agent explicitly published the artifact from the authorized SDK tool.
+   `picked` — the person chose it among a tool's previews. `shown` — a successful tool
    call put it in front of them: the host maps the declarations extensions make through
    `artifactTools` ([[submodule-server-extensions]]) into the `presented` / `picked` paths of a
    `tool_execution_end` event. `linked` — the round's last assistant message names it, read when the next
@@ -198,3 +199,11 @@ showed or the user picked. Attribution is bounded to sixteen rounds per file. A 
 its openable parent's admitted round when it starts. A foreground SDK child shares the parent's
 execution window and uses the parent round at the start of its explicit write. Writer hints keep this
 round until the effect ends. Metadata changes commit through the same atomic artifact index.
+
+Explicit Outputs publication resolves every input against one bounded context scan and accepts only eligible
+regular files reached without links. It rejects the entire group before mutating metadata if any path is invalid
+or beyond the scan bound. Existing worktree-relative paths and absolute paths inside the same worktree refer to
+the same row. One index commit stores the publication flag and attributes the publication to the producer’s
+openable parent and captured round. Duplicates and exact retries in the same round do not create new rows or
+markers. The publication flag follows the indexed file and its kept copy on revision and restore. User-directed
+files elsewhere in the assigned worktree are linked at their actual path through chat and are outside this index.

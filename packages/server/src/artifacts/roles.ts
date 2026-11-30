@@ -3,6 +3,7 @@ import type { ArtifactRole, ArtifactRoleReason } from "@thinkrail/contracts";
 export type Presented = "shown" | "linked";
 
 export interface ArtifactSignals {
+	published?: true;
 	presented?: Presented;
 	picked?: true;
 }
@@ -43,6 +44,7 @@ export function artifactRole(
 	pathInArtifacts: string,
 	signals: ArtifactSignals,
 ): { role: ArtifactRole; reason: ArtifactRoleReason } {
+	if (signals.published) return { role: "result", reason: "published" };
 	if (signals.picked) return { role: "result", reason: "picked" };
 	if (signals.presented) return { role: "result", reason: signals.presented };
 	const segments = pathInArtifacts.split("/");

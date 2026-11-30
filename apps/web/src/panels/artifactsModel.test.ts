@@ -86,6 +86,24 @@ test("rows carry the name, the folder inside the artifacts folder and a task-spe
 	]);
 });
 
+test("Outputs filters to live published artifacts before counting other chats", () => {
+	const published: WorkspaceArtifactsSnapshot = {
+		...snapshot,
+		artifacts: snapshot.artifacts.map((entry) =>
+			entry.sessionId ? { ...entry, published: true } : entry,
+		),
+	};
+	const options = { highlightSince: 0, showIgnored: true, publishedOnly: true, specs: undefined };
+	expect(artifactRows(published, { ...options, sessionId: "s2" })).toEqual({
+		artifacts: [],
+		outputs: null,
+		otherChats: 1,
+	});
+	expect(
+		artifactRows(published, { ...options, sessionId: null }).artifacts.map((entry) => entry.name),
+	).toEqual(["a.html"]);
+});
+
 test("the chat filter keeps that chat's rows and the toggle hides ignored outputs", () => {
 	const rows = artifactRows(snapshot, {
 		sessionId: "s2",

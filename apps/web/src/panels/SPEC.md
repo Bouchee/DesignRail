@@ -9,9 +9,10 @@ references: [central-integration]
 tags: [ui]
 ---
 
-The Artifacts toolbar switches between a newest-first list and a compact folder tree.
-Both views use the same host snapshot and filters. The view and per-workspace folder expansion
-are local preferences. Both views preserve file attribution, restore and file actions.
+The Artifacts toolbar's view menu switches among Outputs, List, Tree and Smart.
+Outputs is the default on a host that supports publication. The view and per-workspace folder
+expansion are local preferences. All views share the host snapshot and keep the file actions
+appropriate to their rows.
 
 ## DesignRail execution controls
 
@@ -1957,7 +1958,12 @@ own section. The kebab menu (`plan-menu`, a
   workspace (chats included) so the rail can show new arrivals while the tool is hidden; it re-reads on the
   host's `workspace.artifactsChanged` nudge and on reconnect (`selectArtifactsTick`, passed to
   `useWorkspaceRead` instead of the fs tick, because the host already reconciles on file changes and an fs
-  tick per agent edit would re-list for nothing). The panel is two sections, newest first: **Artifacts**
+  tick per agent edit would re-list for nothing). **Outputs** lists the live files explicitly published to
+  the index, newest first. With no published files, the empty view offers List when the workspace has
+  ordinary artifact or ignored files. Outputs shares the existing chat filters and row actions. Enter
+  reads a published file in the center, Escape returns to its Outputs row, and a pointer click previews
+  without taking focus from the row. A new open from Files uses the Files return path.
+  List, Tree and Smart show two sections, newest first: **Artifacts**
   (files under `.raildesign/context/`; a two-line row: the name, then the folder inside the artifacts
   folder — or `Task spec · <status>` joined from the spec snapshot by path — and a chip naming the writing
   chat that opens it; no relative age, since the order already says what is newest — the exact change time
@@ -1985,7 +1991,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   through `fs.move`), Rename (inline, `fs.rename`), Restore for a deleted row, and Delete — `fs.delete` for a
   live file, `artifacts.discard` for a kept copy, both behind a confirmation. Each section is its own sidebar
   tree (see *Sidebar trees*; the heading stays outside it) and emits the shell's
-  focus-recovery markup (lists `artifacts` and `artifacts-outputs[:<folder>]`, the path as row id, the name
+  focus-recovery markup (lists `artifacts`, `artifacts-published` and `artifacts-outputs[:<folder>]`, the path as row id, the name
   as the row's landing control), so a delete, restore or rename moves focus to the row or its neighbour
   instead of `<body>`. **New** means newer than this
   client's per-workspace seen watermark (`artifactsSeenByWorkspace`, the newest `firstSeenAt` / output
@@ -1995,6 +2001,10 @@ menu has closed, because a closing menu returns focus to its row; disabled
   their changes neither advance the watermark nor light the dot. The watermarks and the ignored toggle persist
   per client (`shell/artifactsPreference.ts`). "Update the DesignRail host" shows only once a welcome reports
   a host older than v125; between sockets the panel keeps its last snapshot.
+- **Reveal in the system file manager** is available for existing file and folder rows in Files and Specs,
+  and live Artifacts and Outputs rows on a v131 host. The same menu action uses the visible row's
+  workspace and path in `fs.reveal` and opens the file manager on the host. Artifacts also keeps Reveal
+  in Files to locate a row within the workbench.
 - **Chat deep-links remain arrangement-agnostic.** A shell-owned **`LayoutIntent`** names the singleton tool;
   the shell resolves its current side/group, reveals it in place, and selects it locally. `changesRequest`
   and `specRequest` add the one path to focus/open without naming a layout destination. A divider chip that

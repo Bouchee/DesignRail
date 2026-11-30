@@ -265,3 +265,6 @@ The composition root maps canonical SessionEvent start/settled/tool boundaries t
 artifacts.list/restore/discard require live open workspace ownership; restore/discard and fs.rename use the existing workspace change lock. Cross-workspace fs.move locks both IDs in sorted order, emits source subtree/destination invalidations and marks successful user removal. Workspace/chat record deletion precedes kept-store cleanup. New mutation parameters are validated before side effects.
 
 The artifact event mapper projects canonical session messages and tool results into the workspace artifact index. Child tools retain an openable parent chat owner.
+
+`fs.reveal` resolves an existing entry in the named worktree before opening the host's file manager.
+The workspace's containment rules apply to the full symlink chain. This request leaves the worktree unchanged.

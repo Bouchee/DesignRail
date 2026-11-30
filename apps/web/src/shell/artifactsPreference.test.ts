@@ -62,6 +62,11 @@ test("stored choices hydrate the store and later changes are written back", () =
 	expect(adapter.values.get("artifacts-show-ignored")).toBe("true");
 });
 
+test("an explicit Outputs view survives preference hydration", () => {
+	stop = initArtifactsPersistence(memoryAdapter({ "artifacts-view": "outputs" }));
+	expect(useAppStore.getState().artifactsView).toBe("outputs");
+});
+
 test("the view and each workspace's open folders are remembered", () => {
 	const adapter = memoryAdapter({
 		"artifacts-view": "tree",

@@ -6,6 +6,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -551,6 +552,43 @@ test("file mutation handlers invalidate watcher-ignored paths after success", as
 	]);
 	expect(existsSync(directory)).toBe(false);
 });
+
+test("fs.reveal checks the requested workspace, path containment, and existence before launch", async () => {
+	const other = join(dataDir, "other");
+	mkdirSync(other);
+	writeFileSync(join(other, "图 纸.md"), "other workspace");
+	saveWorkspaces([
+		{ id: "wa", projectId: "p1", name: "a", branch: "a", baseBranch: "main", worktreePath: repo },
+		{ id: "wb", projectId: "p1", name: "b", branch: "b", baseBranch: "main", worktreePath: other },
+	]);
+	await expect(
+		handleRequest("fs.reveal", { workspaceId: "missing", path: "README.md" }, CTX),
+	).rejects.toThrow(/Unknown workspace/);
+	await expect(
+		handleRequest("fs.reveal", { workspaceId: "wa", path: "../other/图 纸.md" }, CTX),
+	).rejects.toThrow(/escapes the worktree/);
+	await expect(
+		handleRequest("fs.reveal", { workspaceId: "wa", path: "图 纸.md" }, CTX),
+	).rejects.toThrow(/Not found/);
+	await expect(
+		handleRequest("fs.reveal", { workspaceId: "wa", path: ".git/HEAD" }, CTX),
+	).rejects.toThrow(/not readable/);
+});
+
+test.skipIf(process.platform === "win32")(
+	"fs.reveal rejects links that point outside the worktree",
+	async () => {
+		const other = join(dataDir, "outside.md");
+		writeFileSync(other, "outside this worktree");
+		symlinkSync(other, join(repo, "shortcut.md"));
+		saveWorkspaces([
+			{ id: "wa", projectId: "p1", name: "a", branch: "a", baseBranch: "main", worktreePath: repo },
+		]);
+		await expect(
+			handleRequest("fs.reveal", { workspaceId: "wa", path: "shortcut.md" }, CTX),
+		).rejects.toThrow(/escapes the worktree/);
+	},
+);
 
 test("clone handlers resolve the destination and return an opened local project", async () => {
 	const input = {

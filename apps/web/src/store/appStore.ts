@@ -170,6 +170,7 @@ export interface FileTab {
 	viewState?: unknown;
 	loadedTick?: number;
 	reveal?: FileReveal;
+	readingOrigin?: "outputs";
 }
 export interface FileReveal {
 	line: number;
@@ -183,7 +184,7 @@ export interface FileClipboard {
 	cut?: true;
 }
 
-export type ArtifactsView = "list" | "tree" | "smart";
+export type ArtifactsView = "outputs" | "list" | "tree" | "smart";
 
 export interface ArtifactsPreferences {
 	seen: Record<string, number>;

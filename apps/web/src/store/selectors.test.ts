@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	MODEL_PICKER_PROTOCOL_VERSION,
 	type Project,
 	SEARCH_PROTOCOL_VERSION,
@@ -23,6 +24,8 @@ import {
 	selectActiveWorkspace,
 	selectActiveWorkspaceProjectId,
 	selectAgentReviewCommentCount,
+	selectArtifactOutputsOffered,
+	selectArtifactsView,
 	selectAttentionCenterResourceCacheKey,
 	selectAttentionCenterResourceReady,
 	selectAttentionCenterTab,
@@ -59,6 +62,18 @@ import {
 	specPathMatcher,
 	workspaceName,
 } from "./selectors";
+
+test("a host with published Outputs defaults to that view and preserves explicit artifact views", () => {
+	const protocolVersion = ARTIFACT_OUTPUTS_PROTOCOL_VERSION;
+	const state = { artifactsView: null, artifactsSmart: true, protocolVersion };
+	expect(selectArtifactsView(state)).toBe("outputs");
+	expect(selectArtifactOutputsOffered({ protocolVersion: protocolVersion - 1 })).toBe(false);
+	expect(selectArtifactsView({ ...state, protocolVersion: protocolVersion - 1 })).toBe("smart");
+	expect(selectArtifactsView({ ...state, artifactsView: "tree" })).toBe("tree");
+	expect(selectArtifactsView({ ...state, artifactsView: "smart", artifactsSmart: false })).toBe(
+		"list",
+	);
+});
 
 const projectOne: Project = { id: "p1", name: "One", path: "/one", slug: "one", lastOpened: 1 };
 const projectTwo: Project = { id: "p2", name: "Two", path: "/two", slug: "two", lastOpened: 2 };

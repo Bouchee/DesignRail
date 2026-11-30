@@ -339,6 +339,7 @@ export type WorkspaceArtifactState = "live" | "deleted";
 export type ArtifactRole = "result" | "working";
 
 export type ArtifactRoleReason =
+	| "published"
 	| "picked"
 	| "shown"
 	| "linked"
@@ -362,6 +363,7 @@ export interface WorkspaceArtifact {
 	sessionId?: string;
 	role?: ArtifactRole;
 	reason?: ArtifactRoleReason;
+	published?: true;
 	rounds?: ArtifactRound[];
 }
 

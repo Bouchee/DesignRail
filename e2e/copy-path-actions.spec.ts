@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
+import { recordFileManagerReveals } from "./fixtures/fsReveal";
 
 async function workspaceWithoutChatTab(page: Page) {
 	await openFixtureProject(page);
@@ -63,6 +64,30 @@ test("the Context Menu key opens a focused Files row's copy actions", async ({ p
 	await page.keyboard.press("Shift+F10");
 	await page.getByTestId("file-copy-relative-path").click();
 	await expectClipboard(page, "README.md");
+	await expect(page.getByTestId("editor-tab")).toHaveCount(0);
+});
+
+test("Files reveals a file and the deepest folder of a compact row through the Host", async ({
+	page,
+}) => {
+	const reveals = await recordFileManagerReveals(page);
+	const workspace = await workspaceWithoutChatTab(page);
+	const folder = "compact/图 纸";
+	const file = "交 付.md";
+	mkdirSync(join(workspace.worktreePath, folder), { recursive: true });
+	writeFileSync(join(workspace.worktreePath, folder, "leaf.txt"), "leaf");
+	writeFileSync(join(workspace.worktreePath, file), "# Deliverable");
+	await revealWorkbenchTool(page, "files");
+	await page.getByTestId("file-node").filter({ hasText: file }).click({ button: "right" });
+	await page.getByTestId("file-tree-reveal-os").click();
+	await page.getByTestId("file-node").filter({ hasText: folder }).click({ button: "right" });
+	await page.getByTestId("file-tree-reveal-os").click();
+	await expect
+		.poll(() => reveals)
+		.toEqual([
+			{ workspaceId: workspace.id, path: file },
+			{ workspaceId: workspace.id, path: folder },
+		]);
 	await expect(page.getByTestId("editor-tab")).toHaveCount(0);
 });
 

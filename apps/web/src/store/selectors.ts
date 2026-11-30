@@ -1,4 +1,5 @@
 import {
+	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
 	ARTIFACTS_PROTOCOL_VERSION,
 	type BackgroundCommandSummary,
@@ -1332,14 +1333,22 @@ export function selectArtifactsSmartOffered(state: {
 	return state.artifactsSmart && supportsArtifactRoles(state.protocolVersion);
 }
 
+export function selectArtifactOutputsOffered(state: { protocolVersion: number | null }): boolean {
+	return (
+		state.protocolVersion !== null && state.protocolVersion >= ARTIFACT_OUTPUTS_PROTOCOL_VERSION
+	);
+}
+
 export function selectArtifactsView(state: {
 	artifactsView: ArtifactsView | null;
 	artifactsSmart: boolean;
 	protocolVersion: number | null;
 }): ArtifactsView {
 	const smart = selectArtifactsSmartOffered(state);
+	const outputs = selectArtifactOutputsOffered(state);
 	if (state.artifactsView === "smart") return smart ? "smart" : "list";
-	return state.artifactsView ?? (smart ? "smart" : "list");
+	if (state.artifactsView && state.artifactsView !== "outputs") return state.artifactsView;
+	return outputs ? "outputs" : smart ? "smart" : "list";
 }
 
 export function supportsArtifacts(protocolVersion: number | null): boolean {

@@ -3,6 +3,7 @@ import { projectRelativePath } from "@/lib";
 import { DefaultToolRenderer, registerToolRenderer } from "../toolRegistry";
 import { BashCard } from "./BashCard";
 import { EditCard } from "./EditCard";
+import { PresentedFiles } from "./PresentedFiles";
 import { ReadCard } from "./ReadCard";
 import { RequestReviewCard, requestReviewSummary } from "./RequestReviewCard";
 import { ResolveCommentCard } from "./ResolveCommentCard";
@@ -30,6 +31,7 @@ registerToolRenderer("write", WriteCard, {
 	width: "content",
 });
 registerToolRenderer("apply_patch", DefaultToolRenderer, { width: "content" });
+registerToolRenderer("present_files", PresentedFiles, { chrome: "bare" });
 
 for (const toolName of [
 	"spec_search",

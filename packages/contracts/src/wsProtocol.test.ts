@@ -12,6 +12,7 @@ import {
 } from "./domain";
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
+	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
 	ARTIFACTS_PROTOCOL_VERSION,
 	ASK_DISCUSS_PROTOCOL_VERSION,
@@ -33,6 +34,7 @@ import {
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	FS_MUTATIONS_PROTOCOL_VERSION,
+	FS_REVEAL_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
 	IMAGE_REFS_PROTOCOL_VERSION,
@@ -294,6 +296,14 @@ test("workspace artifacts, rename and move are pinned to v125", () => {
 test("artifact roles and round markers are pinned to v128", () => {
 	expect(ARTIFACT_ROLES_PROTOCOL_VERSION).toBe(128);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ARTIFACT_ROLES_PROTOCOL_VERSION);
+});
+
+test("explicit artifact outputs and revealing a worktree entry are pinned to v131", () => {
+	expect(ARTIFACT_OUTPUTS_PROTOCOL_VERSION).toBe(131);
+	expect(FS_REVEAL_PROTOCOL_VERSION).toBe(131);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ARTIFACT_OUTPUTS_PROTOCOL_VERSION);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_REVEAL_PROTOCOL_VERSION);
+	expect(WS_METHODS.fsReveal).toBe("fs.reveal");
 });
 
 test("the browser view route is pinned to v127", () => {

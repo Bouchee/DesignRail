@@ -2,6 +2,7 @@ import { FOCUS_GROUP_BINDINGS, type KeybindingId } from "../keybindings";
 import { openChatInTab } from "../panels/openChat";
 import {
 	selectActiveFilePath,
+	selectArtifactOutputsOffered,
 	selectChatAttended,
 	selectHistoryTarget,
 	useAppStore,
@@ -108,6 +109,27 @@ export function showFiles(mode: "all" | "changed", { activeRow = false } = {}): 
 		(body) => body.querySelector(`[data-files-mode="${mode}"]`) !== null,
 		activePath !== null ? ACTIVE_FILE_ROW : undefined,
 	);
+}
+
+export function showOutputFile(path: string): boolean {
+	const state = useAppStore.getState();
+	const workspaceId = state.activeWorkspaceId;
+	if (
+		!workspaceId ||
+		!selectArtifactOutputsOffered(state) ||
+		!state.artifactsByWorkspace[workspaceId]?.artifacts.some(
+			(artifact) => artifact.path === path && artifact.published && artifact.state === "live",
+		)
+	)
+		return false;
+	state.setArtifactsView("outputs");
+	state.requestToolView(workspaceId, "artifacts", { focus: false });
+	focusToolBody(
+		"artifacts",
+		(body) => body.querySelector('[data-focus-list="artifacts-published"]') !== null,
+		`[data-focus-row="${CSS.escape(path)}"] [data-focus-row-primary]`,
+	);
+	return true;
 }
 
 export function focusTerminal(): void {

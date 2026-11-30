@@ -28,7 +28,7 @@ import { tupleKey } from "@/lib";
 import {
 	EMPTY_RUNTIME,
 	isNavigationChange,
-	selectArtifactsSmartOffered,
+	selectArtifactsView,
 	selectChatAttended,
 	selectChatsContainer,
 	selectReadyCompletionAck,
@@ -314,10 +314,12 @@ const ChatTranscript = forwardRef<
 		[sessionId, workspaceTurns],
 	);
 	const artifactsSnapshot = useAppStore((state) => state.artifactsByWorkspace[workspaceId]);
-	const smartArtifacts = useAppStore(selectArtifactsSmartOffered);
+	const artifactsView = useAppStore(selectArtifactsView);
+	const artifactFilter =
+		artifactsView === "outputs" ? "published" : artifactsView === "smart" ? "results" : "all";
 	const roundArtifacts = useMemo(
-		() => sessionRoundArtifacts(artifactsSnapshot, sessionId, smartArtifacts),
-		[artifactsSnapshot, sessionId, smartArtifacts],
+		() => sessionRoundArtifacts(artifactsSnapshot, sessionId, artifactFilter),
+		[artifactsSnapshot, sessionId, artifactFilter],
 	);
 	const derivedRows = useMemo(
 		() =>

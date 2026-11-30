@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject } from "./fixtures/app";
+import { recordFileManagerReveals } from "./fixtures/fsReveal";
 
 async function proxyOneSpecGraphFailure(page: Page) {
 	let armed = false;
@@ -187,4 +188,36 @@ test("a failed automatic Specs update keeps the previous tree until Retry succee
 	await expect(root).toBeVisible();
 	await expect(added).toBeVisible();
 	expect(failure.wasInjected()).toBe(true);
+});
+
+test("the Specs context menu reveals the selected spec through the Host and in Files", async ({
+	page,
+}) => {
+	const reveals = await recordFileManagerReveals(page);
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	const child = page.locator('[data-testid="spec-node"][data-spec-id="sample-module"]');
+	await child.focus();
+	await page.keyboard.press("Shift+F10");
+	const menu = page.getByTestId("spec-actions");
+	const label =
+		process.platform === "darwin"
+			? "Reveal in Finder"
+			: process.platform === "win32"
+				? "Show in Explorer"
+				: "Reveal in file manager";
+	await expect(menu.getByTestId("spec-reveal-os")).toHaveText(label);
+	await expect(menu.getByTestId("spec-copy-path")).toBeVisible();
+	await expect(menu.getByTestId("spec-copy-relative-path")).toBeVisible();
+	await menu.getByTestId("spec-reveal-os").click();
+	await expect
+		.poll(() => reveals)
+		.toEqual([{ workspaceId: workspace.id, path: "module-a/SPEC.md" }]);
+
+	await child.click({ button: "right" });
+	await menu.getByTestId("spec-reveal").click();
+	await expect(page.getByTestId("tab-files")).toHaveAttribute("data-active", "true");
+	await expect(
+		page.locator('[data-testid="file-node"][data-path="module-a/SPEC.md"]'),
+	).toBeVisible();
 });
