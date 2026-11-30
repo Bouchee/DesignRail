@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import type { Workspace } from "@thinkrail/contracts";
 import { removeTree } from "@thinkrail/shared/removeTree";
 import { git, gitQuiet, gitText } from "./git";
@@ -128,8 +128,8 @@ function resetChats(): void {
 	renameSync(staged, file);
 }
 
-export async function stagePlainFolder(page: Page): Promise<string> {
-	await disposeHostResources(page);
+export async function stagePlainFolder(): Promise<string> {
+	await disposeHostResources();
 	resetState();
 	rmSync(E2E_PLAIN_DIR, { recursive: true, force: true });
 	mkdirSync(E2E_PLAIN_DIR, { recursive: true });
@@ -146,10 +146,10 @@ export function loadPersistedWorkspaces(): Workspace[] {
 	}
 }
 
-async function disposeHostResources(page: Page): Promise<void> {
-	const health = await page.request.get("/health");
-	const hostUrl = new URL(health.url());
-	await health.dispose();
+async function disposeHostResources(): Promise<void> {
+	const { baseURL } = test.info().project.use;
+	if (!baseURL) throw new Error("The fixture reset needs the project's host baseURL");
+	const hostUrl = new URL(baseURL);
 	const port = Number(hostUrl.port) || (hostUrl.protocol === "https:" ? 443 : 80);
 	const wire = await E2eWire.connect(port);
 	try {
@@ -174,13 +174,13 @@ export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 	return created;
 }
 
-export async function resetApp(page: Page): Promise<void> {
-	await disposeHostResources(page);
+export async function resetApp(): Promise<void> {
+	await disposeHostResources();
 	resetState();
 }
 
 export async function openAppFresh(page: Page): Promise<void> {
-	await resetApp(page);
+	await resetApp();
 	await page.goto("/");
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 }

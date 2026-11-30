@@ -505,7 +505,9 @@ wire, since the host may have loaded config first. The dedicated onboarding scen
 changes. Telemetry, survey, Central and GitHub-star prompting have been removed; no fixture writes
 consent, invitation or quota state for those deleted services. Before a fixture reset deletes session
 storage, it disposes each owned session ID through the public wire so unfinished execution settles and
-closes catalogued terminals before removing their workspace/cwd. `scripts/e2eResourceCleanup.test.ts`
+closes catalogued terminals before removing their workspace/cwd. The cleanup wire gets its port from
+the Playwright project's `baseURL`. An HTTP port probe could reuse a worker's idle connection as the
+host closes it. `scripts/e2eResourceCleanup.test.ts`
 uses three real owned PTYs to verify release with no agent sessions or remaining workspace files and
 checks that rejected cleanup preserves the workspace state.
 Cleanup does not parse a transcript just to release it, and cannot turn a malformed renderer fixture

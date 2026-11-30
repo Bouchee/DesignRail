@@ -6,7 +6,7 @@ test("first-run setup opens the SDK endpoint form without telemetry or upstream 
 	page,
 	baseURL,
 }) => {
-	await resetApp(page);
+	await resetApp();
 	if (!baseURL) throw new Error("The isolated host URL is required");
 	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
 	try {
