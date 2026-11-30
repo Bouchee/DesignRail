@@ -134,7 +134,8 @@ get no further environment retries.
 
 A platform's native behavior is proven only on that platform. Windows remains a PR gate because its
 executable, environment, path, and trash behavior differs materially from POSIX hosts. Its subprocess unit
-gate also exercises native descendant-console behavior, which the Linux unit run cannot prove. Its
+gate also exercises native descendant-console behavior, which the Linux unit run cannot prove. The
+Windows keyboard source guard runs separately to exercise its path handling on that platform. Its
 desktop window-chrome unit gate binds the `user32.dll` frame symbols the frameless title bar relies on,
 round-trips the window icon through a real window, and stamps an AppUserModelID onto real shortcuts
 ([[module-desktop]]). Neither gate needs the
