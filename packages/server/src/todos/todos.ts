@@ -20,6 +20,7 @@ import { getWorkspace, isChatWorkspace } from "../workspaces";
 import { enqueueTodoMutation, settleChangeArtifacts, unattributedChanges } from "./artifacts";
 import { dropItemBaseline, readBaselines, removeSessionBaselines } from "./baselines";
 import {
+	AUTO_CYCLES_TERMINAL,
 	clearAutoCycles,
 	clearReviewPending,
 	commitReviewTransition,
@@ -31,6 +32,7 @@ import {
 	readReviewRecords,
 	removeSessionReviews,
 	restoreReviewRecord,
+	setAutoCycles,
 	type TodoReviewRecord,
 } from "./reviews";
 
@@ -474,14 +476,22 @@ export function todoReviewRecord(params: {
 	];
 }
 
-/** Auto fix→re-review cycles spent on an item, durable independent of the review record (survives
- * the path-list fallback's `dropReviewRecord` — see `todos/artifacts.ts`, `reviews.ts`). */
+/** Delivered automatic fixes or the terminal marker. The count survives dropping the verdict. */
 export function todoReviewAutoCycles(params: {
 	workspaceId: string;
 	sessionId: string;
 	id: string;
 }): number | undefined {
 	return readAutoCycles(getWorkspace(params.workspaceId).worktreePath, params.sessionId, params.id);
+}
+
+export function terminateTodoAutoFix(params: {
+	workspaceId: string;
+	sessionId: string;
+	id: string;
+}): void {
+	const root = getWorkspace(params.workspaceId).worktreePath;
+	setAutoCycles(root, params.sessionId, params.id, AUTO_CYCLES_TERMINAL);
 }
 
 export function renderReviewPackage(

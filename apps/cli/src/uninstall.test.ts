@@ -1,6 +1,17 @@
-import { describe, expect, test } from "bun:test";
-import { posix, win32 } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, parse, posix, resolve, win32 } from "node:path";
+import {
+	assertSafeDataRemoval,
 	parseUninstallArgs,
 	parseYesNo,
 	RC_BLOCK_BEGIN,
@@ -47,6 +58,145 @@ describe("parseYesNo", () => {
 		expect(parseYesNo(" YES ", false)).toBe(true);
 		expect(parseYesNo("N", true)).toBe(false);
 		expect(parseYesNo("no", true)).toBe(false);
+	});
+});
+
+describe("uninstall app state", () => {
+	let fixtureRoot: string;
+	let fixtureHome: string;
+	let fixtureBinary: string;
+	let fixturePi: string;
+	let fixtureState: string;
+
+	beforeEach(() => {
+		fixtureRoot = mkdtempSync(join(tmpdir(), "designrail-uninstall-test-"));
+		fixtureHome = join(fixtureRoot, "users", "FixtureHome");
+		fixturePi = join(fixtureHome, ".pi");
+		fixtureState = join(fixtureHome, "private state ");
+		fixtureBinary = join(
+			fixtureHome,
+			".local",
+			"bin",
+			process.platform === "win32" ? "DesignRail.exe" : "DesignRail",
+		);
+		mkdirSync(fixturePi, { recursive: true });
+		mkdirSync(fixtureState);
+		mkdirSync(dirname(fixtureBinary), { recursive: true });
+		writeFileSync(fixtureBinary, "fake installed executable");
+		writeFileSync(join(fixturePi, "sessions"), "Pi fixture");
+		writeFileSync(join(fixtureState, "projects.json"), "DesignRail fixture");
+	});
+
+	afterEach(() => rmSync(fixtureRoot, { recursive: true, force: true }));
+
+	function uninstallFixture(target: string, option: "--remove-data" | "--keep-data") {
+		const code = `import { homedir } from "node:os";
+import { basename, resolve } from "node:path";
+import { runUninstall } from ${JSON.stringify(join(import.meta.dir, "uninstall.ts"))};
+if (resolve(homedir()) !== resolve(process.env.DESIGNRAIL_TEST_HOME) || /^DesignRail(?:\\.exe)?$/i.test(basename(process.execPath))) {
+  throw new Error("Uninstall test did not receive an isolated home and Bun executable");
+}
+process.exitCode = await runUninstall(process.argv.slice(1), process.env);`;
+		return Bun.spawnSync([process.execPath, "--eval", code, "--", "--yes", option], {
+			cwd: fixtureRoot,
+			env: {
+				...process.env,
+				DESIGNRAIL_TEST_HOME: fixtureHome,
+				HOME: fixtureHome,
+				USERPROFILE: fixtureHome,
+				ZDOTDIR: fixtureHome,
+				XDG_CACHE_HOME: join(fixtureRoot, "cache"),
+				THINKRAIL_DATA_DIR: target,
+			},
+		});
+	}
+
+	test("rejects filesystem roots without attempting deletion", () => {
+		expect(() => assertSafeDataRemoval(parse(resolve(fixtureRoot)).root, fixtureHome)).toThrow(
+			"Refusing to delete app state",
+		);
+	});
+
+	test.each(["~", "~/..", "~/.pi", "~/.pi/sessions"])(
+		"refuses app state removal at %s before touching a disposable install",
+		(target) => {
+			const result = uninstallFixture(target, "--remove-data");
+			expect(result.stderr.toString()).toContain("Refusing to delete app state");
+			expect(result.exitCode).toBe(1);
+			expect(existsSync(fixtureBinary)).toBe(true);
+			expect(existsSync(join(fixturePi, "sessions"))).toBe(true);
+		},
+	);
+
+	test.skipIf(process.platform === "win32")(
+		"checks symlink targets, including missing suffixes",
+		() => {
+			const alias = join(fixtureRoot, "user-alias");
+			symlinkSync(dirname(fixtureHome), alias, "dir");
+			const aliasedHome = join(alias, "FixtureHome");
+			for (const target of [
+				alias,
+				aliasedHome,
+				join(aliasedHome, ".pi"),
+				join(aliasedHome, ".pi", "missing"),
+			]) {
+				expect(() => assertSafeDataRemoval(target, fixtureHome)).toThrow(
+					"Refusing to delete app state",
+				);
+			}
+			expect(() =>
+				assertSafeDataRemoval(join(aliasedHome, "new state"), fixtureHome),
+			).not.toThrow();
+			const result = uninstallFixture(aliasedHome, "--remove-data");
+			expect(result.stderr.toString()).toContain("Refusing to delete app state");
+			expect(result.exitCode).toBe(1);
+			expect(existsSync(fixtureBinary)).toBe(true);
+		},
+	);
+
+	test.skipIf(process.platform === "win32")(
+		"protects Pi's relocated state and its ancestors",
+		() => {
+			const legacy = join(fixtureRoot, "legacy");
+			const actualPi = join(legacy, "pi");
+			mkdirSync(legacy);
+			renameSync(fixturePi, actualPi);
+			symlinkSync(actualPi, fixturePi, "dir");
+			for (const target of [legacy, actualPi, join(actualPi, "missing")]) {
+				expect(() => assertSafeDataRemoval(target, fixtureHome)).toThrow(
+					"Refusing to delete app state",
+				);
+			}
+			expect(() => assertSafeDataRemoval(fixtureState, fixtureHome)).not.toThrow();
+		},
+	);
+
+	test.skipIf(process.platform === "win32")(
+		"reports when uninstall removes a state directory link and keeps its target",
+		() => {
+			const link = join(fixtureHome, "state link");
+			symlinkSync(fixtureState, link, "dir");
+			const result = uninstallFixture(link, "--remove-data");
+			expect(result.stderr.toString()).toBe("");
+			expect(result.exitCode).toBe(0);
+			expect(existsSync(link)).toBe(false);
+			expect(existsSync(join(fixtureState, "projects.json"))).toBe(true);
+			expect(result.stdout.toString()).toContain("Directory link removed. Its target remains.");
+			expect(result.stdout.toString()).not.toContain("The workspace worktrees are gone");
+		},
+	);
+
+	test.each([
+		["--keep-data", true],
+		["--remove-data", false],
+	] as const)("handles %s for a configured state directory", (flag, keepData) => {
+		const result = uninstallFixture("~/private state ", flag);
+		expect(result.stderr.toString()).toBe("");
+		expect(result.exitCode).toBe(0);
+		expect(existsSync(fixtureBinary)).toBe(false);
+		expect(existsSync(fixtureState)).toBe(keepData);
+		expect(existsSync(join(fixtureState, "projects.json"))).toBe(keepData);
+		expect(existsSync(join(fixturePi, "sessions"))).toBe(true);
 	});
 });
 

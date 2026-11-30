@@ -33,7 +33,7 @@ bun run dev
 locally unstamped builds expose no application updater: update a checkout with Git and rebuild it.
 Running `DesignRail update` from source installs a published binary; it does not pull, install
 dependencies, or rebuild the checkout. On-disk app state (projects, workspaces, worktrees) lives under
-`~/.thinkrail`.
+`~/.raildesign` by default. Set `THINKRAIL_DATA_DIR` to use a separate state directory for a checkout.
 
 To run the launchers:
 

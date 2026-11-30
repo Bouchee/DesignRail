@@ -14,6 +14,7 @@ import {
 	isLineWidth,
 	isLocalePreference,
 	isQuestionPanelHeight,
+	isReviewAutoFixRounds,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isSystemThemePair,
@@ -23,6 +24,7 @@ import {
 	LINE_WIDTH_COLUMNS,
 	QUESTION_PANEL_HEIGHT_PERCENT,
 	RECENT_MODELS_LIMIT,
+	REVIEW_AUTO_FIX_ROUNDS,
 	sameModel,
 	type WireModel,
 } from "@thinkrail/contracts";
@@ -60,6 +62,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	reviewModel: true,
 	reviewEffort: true,
 	reviewAutoFix: true,
+	reviewAutoFixRounds: true,
 	agentReviewEnabled: true,
 	subagentsEnabled: true,
 	disabledSubagents: true,
@@ -292,6 +295,14 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		!isAutoSummaryThresholdPercent(runtimeUpdate.autoSummaryThresholdPercent)
 	) {
 		throw new Error("autoSummaryThresholdPercent must be 50, 75, or 90");
+	}
+	if (
+		runtimeUpdate.reviewAutoFixRounds !== undefined &&
+		!isReviewAutoFixRounds(runtimeUpdate.reviewAutoFixRounds)
+	) {
+		throw new Error(
+			`reviewAutoFixRounds must be a whole number from ${REVIEW_AUTO_FIX_ROUNDS.min} to ${REVIEW_AUTO_FIX_ROUNDS.max}`,
+		);
 	}
 	if (
 		runtimeUpdate.subagentMaxConcurrent !== undefined &&

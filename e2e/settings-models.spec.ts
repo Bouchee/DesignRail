@@ -1,4 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import { REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
 import { openWorkspaceChat } from "./fixtures/app";
 import { installChannelHold } from "./fixtures/channelHold";
 import { E2eWire } from "./fixtures/wire";
@@ -10,7 +11,7 @@ async function openModels(page: Page) {
 	await expect(page.getByTestId("settings-auto-summary")).toBeVisible();
 }
 
-test("model settings expose the accepted default without unavailable agent controls", async ({
+test("model settings retain the accepted default and expose the Plan review controls", async ({
 	page,
 }) => {
 	await openWorkspaceChat(page);
@@ -18,8 +19,116 @@ test("model settings expose the accepted default without unavailable agent contr
 	await page.getByTestId("settings-nav-models").click();
 	await expect(page.getByTestId("settings-models")).toBeVisible();
 	await expect(page.getByTestId("default-model-row")).toContainText("deepseek-v4.1-flash");
-	await expect(page.getByTestId("models-review-group")).toHaveCount(0);
+	await expect(page.getByTestId("models-review-group").locator("[data-setting-row]")).toHaveCount(
+		2,
+	);
 	await expect(page.getByTestId("settings-cache-warming")).toHaveCount(0);
+});
+
+test("the Plan review controls and search entries require a host with fix-round support", async ({
+	page,
+}) => {
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const server = browser.connectToServer();
+		server.onMessage((message) => {
+			const frame = JSON.parse(String(message)) as {
+				channel?: string;
+				data: { protocolVersion: number };
+			};
+			if (frame.channel === WS_CHANNELS.serverWelcome) {
+				frame.data.protocolVersion = REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION - 1;
+				browser.send(JSON.stringify(frame));
+			} else browser.send(message);
+		});
+	});
+	await page.goto("/");
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await openModels(page);
+	await expect(page.getByTestId("models-review-group")).toHaveCount(0);
+	await page.getByTestId("settings-search").fill("Automatic fix");
+	await expect(page.getByText("No settings match “Automatic fix”.")).toBeVisible();
+	await expect(
+		page.locator('[data-result-id="auto-fix"], [data-result-id="auto-fix-rounds"]'),
+	).toHaveCount(0);
+});
+
+test("Plan review rounds follow the switch, save from the keyboard and survive reconnect", async ({
+	page,
+}) => {
+	let browserSocket: WebSocketRoute | undefined;
+	let welcomes = 0;
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		browserSocket = browser;
+		const server = browser.connectToServer();
+		server.onMessage((message) => {
+			const frame = JSON.parse(String(message)) as { channel?: string };
+			if (frame.channel === WS_CHANNELS.serverWelcome) welcomes++;
+			browser.send(message);
+		});
+	});
+	await page.goto("/");
+	const connection = page.getByTestId("connection-status");
+	await expect(connection).toHaveAttribute("data-status", "connected");
+	const wire = await E2eWire.connect();
+	const defaults = { reviewAutoFix: false, reviewAutoFixRounds: 1 };
+	try {
+		await wire.request("settings.update", { config: defaults });
+		await openModels(page);
+		const toggle = page.getByTestId("review-autofix-toggle");
+		const row = page.getByTestId("review-autofix-rounds-row");
+		const input = page.getByTestId("review-autofix-rounds-input");
+		const reset = page.getByTestId("settings-reset-auto-fix-rounds");
+		await expect(toggle).toHaveAttribute("aria-checked", "false");
+		await expect(input).toHaveValue("1");
+		await expect(input).toBeDisabled();
+		await toggle.click();
+		await expect(input).toBeEnabled();
+
+		const search = page.getByTestId("settings-search");
+		const result = page.locator('[data-result-id="auto-fix-rounds"]');
+		await search.fill("Automatic fix rounds");
+		await result.press("Enter");
+		await expect(row).toBeFocused();
+		await row.press("Enter");
+		await expect(input).toBeFocused();
+		await input.fill("11");
+		await input.press("Enter");
+		await expect(input).toHaveAttribute("aria-invalid", "true");
+		await expect(reset).toHaveCount(0);
+		await input.fill("5");
+		await input.press("Enter");
+		await expect(row).toBeFocused();
+		await expect(reset).toBeVisible();
+		await page.keyboard.press("Escape");
+		await expect(result).toBeFocused();
+		await page.keyboard.press("Escape");
+		await expect(search).toHaveValue("");
+		await toggle.click();
+		await expect(input).toBeDisabled();
+		await expect(input).toHaveValue("5");
+
+		const priorWelcomes = welcomes;
+		if (!browserSocket) throw new Error("Fixture browser socket did not open");
+		await browserSocket.close();
+		await expect.poll(() => welcomes).toBeGreaterThan(priorWelcomes);
+		await expect(connection).toHaveAttribute("data-status", "connected");
+		await openModels(page);
+		await expect(input).toHaveValue("5");
+		await expect(input).toBeDisabled();
+		await page.reload();
+		await expect(connection).toHaveAttribute("data-status", "connected");
+		await openModels(page);
+		await expect(input).toHaveValue("5");
+		await expect(input).toBeDisabled();
+		await toggle.click();
+		await expect(input).toBeEnabled();
+		await reset.click();
+		await expect(input).toHaveValue("1");
+		await expect(reset).toHaveCount(0);
+	} finally {
+		await wire.request("settings.update", { config: defaults });
+		wire.close();
+	}
 });
 
 test("summary timing converges on broadcast across windows and survives reopen and reload", async ({

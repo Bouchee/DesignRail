@@ -25,6 +25,7 @@ import {
 	isLineWidth,
 	isLocalePreference,
 	isQuestionPanelHeight,
+	isReviewAutoFixRounds,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
@@ -44,7 +45,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function dataDir(): string {
-	return resolve(process.env.THINKRAIL_DATA_DIR ?? join(homedir(), ".raildesign"));
+	const override = process.env.THINKRAIL_DATA_DIR;
+	if (!override?.trim()) return resolve(homedir(), ".raildesign");
+	if (override === "~") return resolve(homedir());
+	if (override.startsWith("~/") || (process.platform === "win32" && override.startsWith("~\\"))) {
+		return resolve(join(homedir(), override.slice(2)));
+	}
+	return resolve(override);
 }
 
 /** Where chats without a project keep their folders; never a repository root for `project.open`. */
@@ -693,6 +700,9 @@ export function loadConfig(): AppConfig {
 				: DEFAULT_CONFIG.voiceInputEnabled,
 		reviewAutoFix:
 			typeof value.reviewAutoFix === "boolean" ? value.reviewAutoFix : DEFAULT_CONFIG.reviewAutoFix,
+		reviewAutoFixRounds: isReviewAutoFixRounds(value.reviewAutoFixRounds)
+			? value.reviewAutoFixRounds
+			: DEFAULT_CONFIG.reviewAutoFixRounds,
 		agentReviewEnabled:
 			typeof value.agentReviewEnabled === "boolean"
 				? value.agentReviewEnabled

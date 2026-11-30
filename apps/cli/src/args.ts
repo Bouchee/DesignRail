@@ -28,15 +28,14 @@ export const USAGE = `Usage: DesignRail [options] [project-dir]
 
 Boots the DesignRail engine host in-process and opens the browser to the app.
 The \`update\` subcommand re-downloads + installs the latest build for your channel;
-\`uninstall\` removes DesignRail from this machine (your ~/.raildesign app state is kept
-unless you ask for it to go). Both take \`--help\`.
+\`uninstall\` removes DesignRail from this machine. Your app state (THINKRAIL_DATA_DIR or
+~/.raildesign) is kept unless you ask for it to go. Both subcommands take \`--help\`.
 
 Options:
   --port <n>     Listen port (default ${DEFAULT_PORT}; falls back to a free port if taken).
   --host <h>     Bind host (default ${DEFAULT_HOST}).
   --no-open      Don't open the browser (e.g. headless / remote host).
-  --verbose      Debug-level logging (terminal + the rotated log files under
-                 ~/.raildesign/logs).
+  --verbose      Debug-level logging (terminal + rotated logs in the app state directory).
   -v, --version  Print the version and exit.
   -h, --help     Show this help.
 
@@ -46,6 +45,7 @@ Arguments:
 Env:
   THINKRAIL_PORT / THINKRAIL_HOST   Defaults for --port / --host.
   THINKRAIL_STATIC_DIR                 Override the built web app served by the host.
+  THINKRAIL_DATA_DIR                   App state directory (default ~/.raildesign).
   THINKRAIL_LOG_LEVEL                  Log level: debug|info|warn|error (default info; read by the host).`;
 
 function readFlagValue(arg: string, next: string | undefined): { value: string; consumed: number } {

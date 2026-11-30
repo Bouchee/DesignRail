@@ -62,7 +62,8 @@ Then send “Export the current reviewed concept scheme set as JSON.” to get t
 
 To install independent design review, copy the five SDK runtime files from a trusted
 design-agent release into a **new** review directory. From the design-agent release root,
-run the following in Bash or Zsh (the DesignRail data directory must already exist).
+run the following in Bash or Zsh. The DesignRail data directory must already exist. If you set
+`THINKRAIL_DATA_DIR`, use its resolved absolute path in this shell.
 
 ```sh
 (
@@ -176,7 +177,11 @@ column numbers start at one.
 ## Identity and local data
 
 DesignRail's application identifier is `io.github.bouchee.raildesign`. Its default state directory is
-`~/.raildesign`; CLI installation metadata and cache use `raildesign` directories. It starts with fresh
+`~/.raildesign`. Set `THINKRAIL_DATA_DIR` to use a different directory. An unset or whitespace-only
+value selects the default. Relative paths resolve against the launch directory, and `~/` expands to
+the home directory. `DesignRail uninstall` keeps app state by default. `--remove-data` uses the same
+setting and refuses filesystem roots, the home directory or its parents, and Pi's state directory.
+CLI installation metadata and cache use `raildesign` directories. DesignRail starts with fresh
 records and does not import official ThinkRail or pi sessions, credentials or plugins.
 Sessions use format 2. Earlier-format files remain on disk and are not migrated.
 

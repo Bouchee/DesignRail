@@ -1,16 +1,30 @@
 import { randomUUID } from "node:crypto";
 import {
 	existsSync,
+	lstatSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	renameSync,
 	rmdirSync,
 	rmSync,
+	statSync,
 	unlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, posix, win32 } from "node:path";
+import {
+	basename,
+	dirname,
+	isAbsolute,
+	join,
+	parse,
+	posix,
+	relative,
+	resolve,
+	sep,
+	win32,
+} from "node:path";
 import { createInterface } from "node:readline/promises";
 import { dataDir } from "@thinkrail/server";
 import { channel, version } from "@thinkrail/shared/version";
@@ -30,12 +44,12 @@ export const RC_BLOCK_END = "# <<< raildesign PATH <<<";
 export const UNINSTALL_USAGE = `Usage: DesignRail uninstall [options]
 
 Remove DesignRail from this machine: the executable, the installer's PATH entry, the install
-metadata, and the binary's staging cache. Your app state (~/.raildesign) is kept unless you ask
-for it to be removed. pi's own state (~/.pi) is never touched.
+metadata, and the binary's staging cache. Your app state (THINKRAIL_DATA_DIR or ~/.raildesign)
+is kept unless you ask for it to be removed. pi's own state (~/.pi) is never touched.
 
 Options:
-  --remove-data   Also delete the app state dir — projects, workspaces, and the git worktrees
-                  under it, including any uncommitted work in them.
+  --remove-data   Remove the configured app state path. Removing a directory deletes its
+                  projects, workspaces, and git worktrees, including uncommitted work.
   --keep-data     Keep the app state dir (the default; skips the question).
   -y, --yes       Don't ask anything (required when stdin isn't a terminal; keeps the app state
                   unless --remove-data says otherwise).
@@ -287,6 +301,69 @@ function isMissing(err: unknown): boolean {
 	return (err as { code?: string } | null)?.code === "ENOENT";
 }
 
+function realRemovalPath(path: string): string {
+	const missing: string[] = [];
+	let current = path;
+	for (;;) {
+		try {
+			return join(realpathSync.native(current), ...missing);
+		} catch (error) {
+			const parent = dirname(current);
+			if (
+				!isMissing(error) ||
+				parent === current ||
+				lstatSync(current, { throwIfNoEntry: false })
+			) {
+				throw error;
+			}
+			missing.unshift(basename(current));
+			current = parent;
+		}
+	}
+}
+
+function containsPath(parent: string, child: string): boolean {
+	const rel = relative(parent, child);
+	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+function containsDirectory(parent: string, child: string): boolean {
+	if (containsPath(parent, child)) return true;
+	const identity = statSync(parent, { bigint: true, throwIfNoEntry: false });
+	if (!identity?.ino) return false;
+	for (let current = child; ; current = dirname(current)) {
+		const entry = statSync(current, { bigint: true, throwIfNoEntry: false });
+		if (entry?.dev === identity.dev && entry.ino === identity.ino) return true;
+		if (dirname(current) === current) return false;
+	}
+}
+
+export function assertSafeDataRemoval(path: string, home: string): void {
+	const directory = resolve(path);
+	const homeDir = resolve(home);
+	const piDir = join(homeDir, ".pi");
+	const refuse = () =>
+		new Error(`Refusing to delete app state at ${path} because the directory is unsafe.`);
+	if (
+		parse(directory).root === directory ||
+		containsPath(directory, homeDir) ||
+		containsPath(piDir, directory)
+	)
+		throw refuse();
+	const actual = realRemovalPath(directory);
+	const actualHome = realRemovalPath(homeDir);
+	const actualPi = existsSync(piDir) ? realRemovalPath(piDir) : join(actualHome, ".pi");
+	const entry = statSync(actual, { throwIfNoEntry: false });
+	if (
+		parse(actual).root === actual ||
+		containsDirectory(actual, actualHome) ||
+		containsDirectory(actualPi, actual) ||
+		containsDirectory(actual, actualPi) ||
+		(entry !== undefined && !entry.isDirectory())
+	)
+		throw refuse();
+}
+
 function removeFile(path: string): Outcome {
 	try {
 		unlinkSync(path);
@@ -530,7 +607,7 @@ export async function runUninstall(
 		try {
 			if (args.data === undefined && existsSync(targets.dataDir)) {
 				console.log(
-					`Your app state at ${targets.dataDir} holds your projects, workspaces, and the git\nworktrees under them — deleting it destroys any uncommitted work in those worktrees.`,
+					`Your app state at ${targets.dataDir} holds your projects, workspaces, and the git\nworktrees under them. Removing the state directory destroys any uncommitted work in those worktrees.`,
 				);
 				removeData = await askYesNo(rl, lines, "Delete it too? [y/N] ", false);
 			}
@@ -547,6 +624,15 @@ export async function runUninstall(
 		console.log("");
 	}
 
+	if (removeData) {
+		try {
+			assertSafeDataRemoval(targets.dataDir, home);
+		} catch (error) {
+			console.error(error instanceof Error ? error.message : String(error));
+			return 1;
+		}
+	}
+
 	const steps: Step[] = [];
 	for (const binary of targets.binaries) steps.push(removeExecutable(binary));
 	steps.push(...removeWindowsLeftovers(targets));
@@ -560,13 +646,35 @@ export async function runUninstall(
 		rmdirSync(targets.installConfigDir);
 	} catch {}
 	steps.push(step("staging cache", targets.stagingRoot, removeTree(targets.stagingRoot)));
-	steps.push(
-		step(
+	let dataStep: Step;
+	try {
+		// The Windows PATH edit above awaits a subprocess. Check the target again before deleting it.
+		if (removeData) {
+			assertSafeDataRemoval(targets.dataDir, home);
+			const link = lstatSync(targets.dataDir, { throwIfNoEntry: false })?.isSymbolicLink();
+			const outcome = removeTree(targets.dataDir);
+			dataStep = step(
+				"app state",
+				targets.dataDir,
+				outcome,
+				link && outcome === "removed" ? "Directory link removed. Its target remains." : undefined,
+			);
+		} else {
+			dataStep = step(
+				"app state",
+				targets.dataDir,
+				existsSync(targets.dataDir) ? "kept" : "absent",
+			);
+		}
+	} catch (error) {
+		dataStep = step(
 			"app state",
 			targets.dataDir,
-			removeData ? removeTree(targets.dataDir) : existsSync(targets.dataDir) ? "kept" : "absent",
-		),
-	);
+			"failed",
+			error instanceof Error ? error.message : String(error),
+		);
+	}
+	steps.push(dataStep);
 
 	printSteps(steps);
 	console.log("");
@@ -580,11 +688,11 @@ export async function runUninstall(
 	if (steps.some((item) => item.kind === "PATH entry" && item.outcome === "removed")) {
 		console.log("Open a new terminal for the PATH change to take effect.");
 	}
-	if (removeData) {
+	if (dataStep.outcome === "removed" && !dataStep.detail) {
 		console.log(
 			"The workspace worktrees are gone with it — run `git worktree prune` in the repos you used if git still lists them.",
 		);
-	} else if (existsSync(targets.dataDir)) {
+	} else if (dataStep.outcome === "kept") {
 		console.log(
 			`Your app state is still at ${targets.dataDir} — delete it by hand if you're done.`,
 		);

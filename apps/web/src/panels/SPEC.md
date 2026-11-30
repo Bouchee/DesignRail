@@ -1094,8 +1094,12 @@ a project picker, the prompt hero, and the reused
   history length is estimated, not measured provider tokens or an exact context limit. It reads the
   host-backed store, writes only `settings.update { autoSummaryThresholdPercent }`, disables pending
   writes, reports save errors through the existing toast, and converges only on `settings.changed`.
-  There is no provider-context override or background cache-warming control/RPC. Review controls remain
-  absent from this accepted Models page.
+  There is no provider-context override or background cache-warming control/RPC.
+  At protocol v133 (`REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION`), the **Plan review** group adds an
+  automatic-fix switch and a searchable round-limit row for each Plan step. Automatic fixing starts
+  off. The limit starts at one and accepts whole numbers from one to ten while the switch is on.
+  Both settings use `settings.update` and follow the host's welcome and `settings.changed` snapshots.
+  The limit uses the same Enter and blur commit and Escape draft behavior as other numeric settings.
   **`ExtensionsSettings`** lists the host SDK extension catalog through `extension.list`. Bundled tool
   switches use `disabledExtensions`; declared boolean settings use `extensionSettings` and remain disabled
   when their extension is off. The page also keeps the separate DeepSeek key controls and the existing

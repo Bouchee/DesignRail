@@ -130,7 +130,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 132;
+export const PROTOCOL_VERSION = 133;
+export const REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION = 133;
 export const CHAT_ATTACHMENTS_PROTOCOL_VERSION = 132;
 export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 132;
 export const ARTIFACT_OUTPUTS_PROTOCOL_VERSION = 131;

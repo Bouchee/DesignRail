@@ -326,6 +326,21 @@ test("reviewAutoFix defaults off; an old config without it loads the default; to
 	expect(getConfig().reviewAutoFix).toBe(true);
 });
 
+test("Plan automatic fix rounds persist independently of the switch and validate updates", () => {
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ reviewAutoFixRounds: 11 }));
+	resetConfigCache();
+	expect(getConfig().reviewAutoFixRounds).toBe(1);
+	expect(updateConfig({ reviewAutoFixRounds: 10 }).reviewAutoFix).toBe(false);
+	resetConfigCache();
+	expect(updateConfig({ reviewAutoFix: true }).reviewAutoFixRounds).toBe(10);
+	for (const reviewAutoFixRounds of [0, 11, 2.5, "2", null]) {
+		const invalid = { reviewAutoFixRounds } as unknown as AppConfigUpdate;
+		expect(() => updateConfig(invalid)).toThrow("reviewAutoFixRounds must be a whole number");
+	}
+	resetConfigCache();
+	expect(getConfig().reviewAutoFixRounds).toBe(10);
+});
+
 test("agentReviewEnabled defaults off; an old config loads the default; toggling on round-trips; non-boolean rejected", () => {
 	expect(DEFAULT_CONFIG.agentReviewEnabled).toBe(false);
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));

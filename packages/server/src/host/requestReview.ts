@@ -35,6 +35,7 @@ import {
 } from "../reviews";
 import { getConfig } from "../settings";
 import {
+	AUTO_CYCLES_TERMINAL,
 	approveTodoReview,
 	cancelTodoReview,
 	listTodos,
@@ -44,6 +45,7 @@ import {
 	rollbackTodoFix,
 	settleChangeArtifacts,
 	startTodoReview,
+	terminateTodoAutoFix,
 	todoReviewAutoCycles,
 	todoReviewRecord,
 } from "../todos";
@@ -61,6 +63,7 @@ import { withReviewLock } from "./reviewLock";
 import {
 	claimItemFix,
 	clearChangesRequestedIfResolved,
+	isItemUnderActiveReview,
 	itemFixFindings,
 	itemOpenFindings,
 	releaseItemFix,
@@ -131,7 +134,7 @@ export type VerdictOutcome =
 	| { kind: "approve-blocked"; openFindings: number }
 	| { kind: "changes"; canAutoFix: boolean; findings?: ReviewFixComment[] };
 
-type RecordedVerdict = VerdictOutcome & { deliverFix?: () => Promise<void> };
+type RecordedVerdict = VerdictOutcome & { deliverFix?: () => Promise<boolean> };
 
 export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): string {
 	const list = outcome.kind === "changes" ? (outcome.findings ?? result.findings) : result.findings;
@@ -161,7 +164,7 @@ export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): 
 	const head = `Review verdict: REQUEST_CHANGES — step "${result.itemTitle}".`;
 	const next = outcome.canAutoFix
 		? "Fix each finding below NOW without asking the user: set the step back to in_progress (todo_update), apply the fixes, mark it done, then call request_review again."
-		: "The automated fix cycle is spent or auto-fix is off: do NOT fix now. Report these findings to the user and wait for their direction.";
+		: "The automatic fix budget is spent or auto-fix is off: do NOT fix now. Report these findings to the user and wait for their direction.";
 	return `${head} ${next}${rationale}${findings}`;
 }
 
@@ -270,6 +273,7 @@ async function prepareWorkerFix(
 	note: string,
 	reviewedSha: string,
 	raw: ReviewFixComment[],
+	round: number,
 	record: (autoCycles: number) => { item: Todo },
 	recordGuide: () => Promise<void>,
 	signal: AbortSignal,
@@ -281,9 +285,12 @@ async function prepareWorkerFix(
 	const compensate = async (error: unknown): Promise<void> => {
 		if (!recorded) throw error;
 		await withReviewLock(params.workspaceId, async () => {
-			if (!isDeepStrictEqual(todoReviewRecord(params), recordedReview)) return;
+			if (todoReviewAutoCycles(params) !== round) return;
+			const currentReview = todoReviewRecord(params);
+			// Resolving the last finding clears the verdict before the worker turn settles.
+			if (currentReview && !isDeepStrictEqual(currentReview, recordedReview)) return;
 			if (marked.length > 0) rollbackSend(params.workspaceId, marked, params.sessionId);
-			record(2);
+			terminateTodoAutoFix(params);
 		});
 		notifyExtUi(
 			params.sessionId,
@@ -300,7 +307,7 @@ async function prepareWorkerFix(
 			let item: Todo;
 			try {
 				signal.throwIfAborted();
-				item = record(1).item;
+				item = record(round).item;
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
@@ -340,8 +347,10 @@ async function prepareWorkerFix(
 				try {
 					signal.throwIfAborted();
 					await sendReviewFixToSession(params.sessionId, prepared.text, prepared.details);
+					return true;
 				} catch (error) {
 					await compensate(error);
+					return false;
 				} finally {
 					releaseItemFix(params.sessionId, params.id);
 				}
@@ -401,7 +410,9 @@ async function recordVerdict(
 		});
 	}
 	const spent = todoReviewAutoCycles(params) ?? 0;
-	const canAutoFix = getConfig().reviewAutoFix !== false && spent < 1;
+	const { reviewAutoFix, reviewAutoFixRounds } = getConfig();
+	const canAutoFix = reviewAutoFix && spent !== AUTO_CYCLES_TERMINAL && spent < reviewAutoFixRounds;
+	const round = spent + 1;
 	const note = result.summary || DEFAULT_FIX_NOTE;
 	const record = (autoCycles: number) =>
 		recordAgentChangesRequested({
@@ -414,7 +425,7 @@ async function recordVerdict(
 			const { filed } = await fileFindings(params, reviewedSha, result.findings, signal);
 			try {
 				signal.throwIfAborted();
-				record(2);
+				record(AUTO_CYCLES_TERMINAL);
 			} catch (err) {
 				await unfileFindings(params, filed, false);
 				throw err;
@@ -436,7 +447,7 @@ async function recordVerdict(
 					params.sessionId,
 				);
 				signal.throwIfAborted();
-				record(1);
+				record(round);
 			} catch (err) {
 				await unfileFindings(params, filed, true);
 				throw err;
@@ -452,6 +463,7 @@ async function recordVerdict(
 			note,
 			reviewedSha,
 			result.findings,
+			round,
 			record,
 			recordGuide,
 			signal,
@@ -460,7 +472,7 @@ async function recordVerdict(
 		const { filed } = await fileFindings(params, reviewedSha, result.findings, signal);
 		try {
 			signal.throwIfAborted();
-			record(2);
+			record(AUTO_CYCLES_TERMINAL);
 		} catch (err) {
 			await unfileFindings(params, filed, false);
 			throw err;
@@ -606,7 +618,9 @@ export function startPlanReview(
 			} catch {
 				// Snapshot publication must not strand the reserved fix delivery.
 			}
-			await outcome.deliverFix?.();
+			if (await outcome.deliverFix?.()) {
+				await maybeAutoReReview(workspaceId, sessionId, runSubagent, scope.signal);
+			}
 		})
 		.catch((error) => log.warn(`plan review failed (${itemId})`, error))
 		.finally(async () => {
@@ -624,14 +638,17 @@ export async function maybeAutoReReview(
 	workspaceId: string,
 	sessionId: string,
 	runSubagent: ReviewRunner = runSessionChild,
+	signal?: AbortSignal,
 ): Promise<void> {
 	try {
 		const plan = await listTodos({ workspaceId, sessionId });
+		if (signal?.aborted) return;
 		const items = [...plan.todos, ...plan.groups.flatMap((g) => g.todos)];
 		for (const item of items) {
 			const r = item.review;
-			if (r?.reviewing || item.status !== "done") continue;
-			if (todoReviewAutoCycles({ workspaceId, sessionId, id: item.id }) !== 1) continue;
+			if (r?.reviewing || item.status !== "done" || isItemUnderActiveReview(sessionId, item.id))
+				continue;
+			if ((todoReviewAutoCycles({ workspaceId, sessionId, id: item.id }) ?? 0) <= 0) continue;
 			const freshCommitDelta =
 				r?.state === "changes_requested" && (r.unreviewedShas?.length ?? 0) > 0;
 			if (!freshCommitDelta && r?.state !== "unreviewed") continue;
@@ -694,6 +711,7 @@ export async function requestPlanFix(params: ReviewParams & { feedback: string }
 	let scope: ReturnType<typeof acquireSessionReviewScope> | undefined;
 	let marked: string[] = [];
 	let rollback: (() => void) | undefined;
+	let delivered = false;
 	try {
 		scope = acquireSessionReviewScope(params.sessionId);
 		const signal = scope.signal;
@@ -729,6 +747,7 @@ export async function requestPlanFix(params: ReviewParams & { feedback: string }
 		signal.throwIfAborted();
 		recordWorkspaceActivity(params.workspaceId);
 		await sendReviewFixToSession(params.sessionId, prepared.text, prepared.details);
+		delivered = true;
 	} catch (error) {
 		await withReviewLock(params.workspaceId, async () => {
 			if (marked.length) rollbackSend(params.workspaceId, marked, params.sessionId);
@@ -736,10 +755,18 @@ export async function requestPlanFix(params: ReviewParams & { feedback: string }
 		});
 		throw error;
 	} finally {
+		releaseItemFix(params.sessionId, params.id);
 		try {
 			await publishReview(params.workspaceId).catch(() => {});
+			if (delivered && scope) {
+				await maybeAutoReReview(
+					params.workspaceId,
+					params.sessionId,
+					runSessionChild,
+					scope.signal,
+				);
+			}
 		} finally {
-			releaseItemFix(params.sessionId, params.id);
 			scope?.release();
 		}
 	}

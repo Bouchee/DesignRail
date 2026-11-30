@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Usage } from "@openai/agents";
@@ -12,6 +12,7 @@ import {
 } from "@openai/agents/testing";
 import type { ReviewFailedPayload } from "@thinkrail/contracts";
 import { PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
+import { WORKSPACE_TODOS_DIR } from "@thinkrail/shared/paths";
 import { TodoStore } from "@thinkrail/todos/core";
 import {
 	abortSession,
@@ -32,11 +33,17 @@ import {
 import { loadConfig, saveConfig, saveProjects, saveWorkspaces } from "../persistence";
 import { getReviewSnapshot } from "../reviews";
 import { resetConfigCache } from "../settings";
-import { readReviewMeta, todoReviewAutoCycles, todoReviewRecord } from "../todos";
+import {
+	AUTO_CYCLES_TERMINAL,
+	readReviewMeta,
+	todoReviewAutoCycles,
+	todoReviewRecord,
+} from "../todos";
 import { handleRequest } from "./handlers";
 import { itemReviewActive } from "./planReviewQueue";
 import {
 	installRequestReviewSeam,
+	maybeAutoReReview,
 	setReviewFailedPublisher,
 	startPlanReview,
 } from "./requestReview";
@@ -493,7 +500,7 @@ test("Stop cancels queued reviews before another SDK child is admitted", async (
 });
 
 test("a failed SDK fix run restores draft findings and terminates the automatic cycle", async () => {
-	saveConfig({ ...loadConfig(), reviewAutoFix: true });
+	saveConfig({ ...loadConfig(), reviewAutoFix: true, reviewAutoFixRounds: 3 });
 	resetConfigCache();
 	configureAgentModelFactory((_model, id) =>
 		id === sessionId
@@ -507,10 +514,66 @@ test("a failed SDK fix run restores draft findings and terminates the automatic 
 	expect(startPlanReview("workspace", sessionId, itemId)).toBe(true);
 	await waitReview();
 	expect(todoReviewRecord(ref())?.state).toBe("changes_requested");
-	expect(todoReviewAutoCycles(ref())).toBe(2);
+	expect(todoReviewAutoCycles(ref())).toBe(AUTO_CYCLES_TERMINAL);
 	expect((await getReviewSnapshot("workspace")).comments[0]?.status).toBe("draft");
 	expect(readReviewMeta(cwd, sessionId).pending[itemId]).toBeUndefined();
 });
+
+for (const resolveBeforeStop of [false, true]) {
+	test(`a stopped SDK fix terminates without dispatching another round${resolveBeforeStop ? " after resolving its last finding" : ""}`, async () => {
+		saveConfig({ ...loadConfig(), reviewAutoFix: true, reviewAutoFixRounds: 3 });
+		resetConfigCache();
+		const ready = Promise.withResolvers<void>();
+		let reviews = 0;
+		const resolveFinding = modelResponder(async () => {
+			const [comment] = (await getReviewSnapshot("workspace")).comments;
+			if (!comment) throw new Error("Missing canonical finding");
+			return [
+				functionCall(
+					"resolve_comment",
+					{ commentId: comment.id, note: "Fixed count" },
+					{
+						callId: "resolve-before-stop",
+					},
+				),
+			];
+		});
+		configureAgentModelFactory((_model, id) => {
+			if (id !== sessionId) {
+				reviews++;
+				return reviewer(verdict(true));
+			}
+			return new ScriptedModel([
+				...(resolveBeforeStop ? [resolveFinding] : []),
+				modelResponder(async ({ request }) => {
+					ready.resolve();
+					if (!request.signal) throw new Error("Missing worker cancellation signal");
+					await new Promise<void>((_resolve, reject) =>
+						request.signal?.addEventListener("abort", () => reject(new Error("Fix stopped")), {
+							once: true,
+						}),
+					);
+					return [assistantMessage("fix stopped")];
+				}),
+			]);
+		});
+		expect(startPlanReview("workspace", sessionId, itemId)).toBe(true);
+		await ready.promise;
+		expect(todoReviewAutoCycles(ref())).toBe(1);
+		const expectedVerdict = resolveBeforeStop ? undefined : "changes_requested";
+		expect(todoReviewRecord(ref())?.state).toBe(expectedVerdict);
+		await abortSession(sessionId);
+		await waitReview();
+		await maybeAutoReReview("workspace", sessionId);
+		expect(todoReviewAutoCycles(ref())).toBe(AUTO_CYCLES_TERMINAL);
+		expect(todoReviewRecord(ref())?.state).toBe(expectedVerdict);
+		expect((await getReviewSnapshot("workspace")).comments[0]?.status).toBe(
+			resolveBeforeStop ? "resolved" : "draft",
+		);
+		expect(readReviewMeta(cwd, sessionId).pending[itemId]).toBeUndefined();
+		expect(reviews).toBe(1);
+	});
+}
 
 test("Stop prevents delayed verdict filing after the SDK child completes", async () => {
 	let unlock: () => void = () => {};
@@ -555,12 +618,103 @@ test("an approval cannot settle a step with open canonical findings", async () =
 	configureAgentModelFactory(() => reviewer(verdict(true)));
 	startPlanReview("workspace", sessionId, itemId);
 	await waitReview();
+	expect(todoReviewAutoCycles(ref())).toBe(AUTO_CYCLES_TERMINAL);
 	configureAgentModelFactory(() => reviewer(verdict(false)));
 	startPlanReview("workspace", sessionId, itemId);
 	await waitReview();
 	expect(todoReviewRecord(ref())?.state).toBe("changes_requested");
 	expect((await getReviewSnapshot("workspace")).comments[0]?.status).toBe("draft");
 	expect((await getReviewSnapshot("workspace")).review.guide?.verdict).toBe("request_changes");
+});
+
+test("button-dispatched Plan fixes use two rounds and re-review the final fix", async () => {
+	saveConfig({
+		...loadConfig(),
+		agentReviewEnabled: false,
+		reviewAutoFix: true,
+		reviewAutoFixRounds: 2,
+	});
+	resetConfigCache();
+	const store = new TodoStore(cwd, sessionId);
+	let reviews = 0;
+	const worker = new ScriptedModel(
+		[1, 2].flatMap((round) => [
+			modelResponder(async () => {
+				expect(todoReviewAutoCycles(ref())).toBe(round);
+				const comment = (await getReviewSnapshot("workspace")).comments.find(
+					(finding) => finding.status === "sent",
+				);
+				if (!comment) throw new Error("Missing canonical finding");
+				store.update(itemId, { status: "in_progress" });
+				writeFileSync(join(cwd, "a.ts"), `export const count = ${round + 2};\n`);
+				git("add", "a.ts");
+				git("commit", "-m", `revise count round ${round}`);
+				store.update(itemId, {
+					status: "done",
+					artifacts: [
+						...(store.get(itemId)?.artifacts ?? []),
+						{ kind: "commit", sha: git("rev-parse", "HEAD") },
+					],
+				});
+				return [
+					functionCall(
+						"resolve_comment",
+						{ commentId: comment.id, note: "Revised count" },
+						{
+							callId: `resolve-round-${round}`,
+						},
+					),
+				];
+			}),
+			modelResponder(async () => {
+				await maybeAutoReReview("workspace", sessionId);
+				expect(itemReviewActive(sessionId, itemId)).toBe(false);
+				return [assistantMessage(`Round ${round} complete`)];
+			}),
+		]),
+	);
+	configureAgentModelFactory((_model, id) => {
+		if (id === sessionId) return worker;
+		reviews++;
+		return reviewer(verdict(true));
+	});
+	expect(startPlanReview("workspace", sessionId, itemId)).toBe(true);
+	expect(startPlanReview("workspace", sessionId, itemId)).toBe(false);
+	await waitReview();
+	expect(reviews).toBe(3);
+	worker.assertComplete();
+	expect(todoReviewAutoCycles(ref())).toBe(AUTO_CYCLES_TERMINAL);
+	expect((await getReviewSnapshot("workspace")).comments.map(({ status }) => status)).toEqual([
+		"resolved",
+		"resolved",
+		"draft",
+	]);
+	await maybeAutoReReview("workspace", sessionId);
+	expect(itemReviewActive(sessionId, itemId)).toBe(false);
+});
+
+test("a reopened legacy terminal record never grants a new automatic fix round", async () => {
+	saveConfig({ ...loadConfig(), reviewAutoFix: true, reviewAutoFixRounds: 3 });
+	resetConfigCache();
+	const sidecar = join(cwd, WORKSPACE_TODOS_DIR, `${sessionId}.reviews.json`);
+	writeFileSync(sidecar, JSON.stringify({ version: 1, items: {}, autoCycles: { [itemId]: 2 } }));
+	expect(todoReviewAutoCycles(ref())).toBe(AUTO_CYCLES_TERMINAL);
+	let workerCalls = 0;
+	configureAgentModelFactory((_model, id) => {
+		if (id !== sessionId) return reviewer(verdict(true));
+		workerCalls++;
+		return new ScriptedModel([]);
+	});
+	await maybeAutoReReview("workspace", sessionId);
+	expect(itemReviewActive(sessionId, itemId)).toBe(false);
+	expect(startPlanReview("workspace", sessionId, itemId)).toBe(true);
+	await waitReview();
+	expect(workerCalls).toBe(0);
+	expect(todoReviewRecord(ref())?.state).toBe("changes_requested");
+	expect(JSON.parse(readFileSync(sidecar, "utf8"))).toMatchObject({
+		version: 2,
+		autoCycles: { [itemId]: AUTO_CYCLES_TERMINAL },
+	});
 });
 
 for (const laterFailure of [false, true]) {

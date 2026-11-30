@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
 	DEFAULT_CONFIG,
+	isReviewAutoFixRounds,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	RECENT_MODELS_LIMIT,
+	REVIEW_AUTO_FIX_ROUNDS,
 	type ReviewFixDetails,
 	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
@@ -65,6 +67,7 @@ import {
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	RESOURCE_META_PROTOCOL_VERSION,
 	REVIEW_ACTIONS_PROTOCOL_VERSION,
+	REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION,
 	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
 	readToolResponseMessage,
 	SEARCH_PROTOCOL_VERSION,
@@ -313,6 +316,16 @@ test("chat attachments and base-ref resource previews are pinned to v132", () =>
 	expect(REF_RESOURCE_PREVIEW_PROTOCOL_VERSION).toBe(132);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CHAT_ATTACHMENTS_PROTOCOL_VERSION);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(REF_RESOURCE_PREVIEW_PROTOCOL_VERSION);
+});
+
+test("Plan automatic fix rounds are pinned to v133", () => {
+	expect(REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION).toBe(133);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION);
+	expect(REVIEW_AUTO_FIX_ROUNDS).toEqual({ min: 1, max: 10, default: 1 });
+	expect(DEFAULT_CONFIG.reviewAutoFix).toBe(false);
+	expect(DEFAULT_CONFIG.reviewAutoFixRounds).toBe(REVIEW_AUTO_FIX_ROUNDS.default);
+	expect([1, 10].every(isReviewAutoFixRounds)).toBe(true);
+	expect([0, 11, 1.5, "2", null].some(isReviewAutoFixRounds)).toBe(false);
 });
 
 test("the browser view route is pinned to v127", () => {

@@ -16,8 +16,10 @@ visual line widths plus independent pane bounds, bounded custom layout-preset ca
 user turned off, the UI language preference (`locale`), and the user’s shortcuts (`keybindings`). `defaultModel` / `defaultEffort`
 select the defaults every new chat receives (unset model means the configured verified model, with non-environment connections preferred over environment ones; unset effort means medium);
 `reviewModel` / `reviewEffort`
-select the reviewer runtime (unset means that same new-chat default); `reviewAutoFix: false` records a `request_changes`
-verdict and waits instead of auto-sending a fix. **`favoriteModels`** is the picker's starred list in display
+select the reviewer runtime (unset means that same new-chat default). `reviewAutoFix` defaults to `false`,
+so a `request_changes` verdict waits for the user. When enabled, `reviewAutoFixRounds` is the maximum number
+of automatic fixes for a Plan step. Settings accepts whole numbers from 1 to 10. Missing or invalid stored values
+use the default of 1. **`favoriteModels`** is the picker's starred list in display
 order — a whole-list client write, validated as model-shaped entries and deduped by `sameModel`;
 **`recentModels`** is host-owned: `noteRecentModel(model)` (called by `host` on an explicit `session.create`
 model and every `session.setModel`) puts the model first, dedupes, caps at `RECENT_MODELS_LIMIT`, persists and

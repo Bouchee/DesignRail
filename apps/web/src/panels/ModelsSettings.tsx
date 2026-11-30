@@ -16,6 +16,7 @@ import { useModelCatalog } from "@/chat/useModelCatalog";
 import { useModelPreferences } from "@/chat/useModelPreferences";
 import { selectCatalogModel, selectPickerModels, toast, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
+import { PlanReviewSettings } from "./PlanReviewSettings";
 import { SettingsGroup, SettingsPageContainer } from "./SettingsGroup";
 import { SettingsRadioCards } from "./SettingsRadioCards";
 import { saveSettings } from "./saveSettings";
@@ -138,6 +139,7 @@ export function ModelsSettings() {
 				) : null}
 				<VisibleModelsSettings models={allModels} />
 			</SettingsGroup>
+			<PlanReviewSettings />
 			{protocolVersion !== null && protocolVersion >= AUTO_SUMMARY_SETTINGS_PROTOCOL_VERSION ? (
 				<SettingsGroup
 					title={t("settings.models.summary.title")}

@@ -1298,6 +1298,8 @@ export interface AppConfig extends ThemePreference {
 	recentModels: WireModel[];
 	/** When false, a `request_changes` verdict records findings and waits — no automated fix cycle. */
 	reviewAutoFix: boolean;
+	/** Maximum automatic fix rounds per Plan step while `reviewAutoFix` is enabled. */
+	reviewAutoFixRounds: number;
 	/** When false, the worker's in-session `request_review` tool is withheld; the Review button still works. */
 	agentReviewEnabled: boolean;
 	subagentsEnabled: boolean;
@@ -1566,6 +1568,17 @@ export const USER_FONT_UPLOAD_HEADER = {
 } as const;
 export const USER_FONT_EXTENSIONS = [".ttf", ".otf", ".woff", ".woff2"] as const;
 
+export const REVIEW_AUTO_FIX_ROUNDS = { min: 1, max: 10, default: 1 } as const;
+
+export function isReviewAutoFixRounds(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= REVIEW_AUTO_FIX_ROUNDS.min &&
+		value <= REVIEW_AUTO_FIX_ROUNDS.max
+	);
+}
+
 export const SUBAGENT_MAX_CONCURRENT = { min: 1, max: 16, default: 4 } as const;
 
 export function isSubagentMaxConcurrent(value: unknown): value is number {
@@ -1595,6 +1608,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 	favoriteModels: [],
 	recentModels: [],
 	reviewAutoFix: false,
+	reviewAutoFixRounds: REVIEW_AUTO_FIX_ROUNDS.default,
 	agentReviewEnabled: false,
 	subagentsEnabled: true,
 	disabledSubagents: [],

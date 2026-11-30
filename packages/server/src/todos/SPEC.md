@@ -305,14 +305,14 @@ no tools, because the reviewer's role and output contract are the host's, not th
 last two mutate three things at once — the item's record, its `autoCycles` count, and its `pending`
 clear — so they persist all three as ONE snapshot write (`commitReviewTransition`), never a sequence: a
 partial failure between writes could otherwise strand an item `changes_requested` at a spent cycle with
-its pending mark still set, which no cancel would undo. The auto-cycle mechanics — the
-host's **1-auto-cycle cap**: cycle 0's verdict auto-sends the reviewer's findings to the worker
-(autoCycles 1), the fixed revision auto-re-reviews once (trigger requires autoCycles === 1 + a fresh
-delta — a sha appended past the watermark, OR the state reading `unreviewed` because the path-list
-fallback reset it, itself the delta signal a path-list item has no sha to carry — see the fallback's
-autoCycles durability above), and that verdict records autoCycles 2 — terminal, the human decides; the
-cap is **short-circuited when the `reviewAutoFix` setting is off** — `host/requestReview` then records
-the verdict terminally (autoCycles 2) with no send, so findings just wait for the human). The reviewer's
+its pending mark still set, which no cancel would undo. The v2 sidecar records the number of automatic
+fix rounds delivered in `autoCycles`. With a positive count, either a SHA appended past the watermark
+or `unreviewed` after the path-list fallback reset permits automatic re-review. The
+host records `AUTO_CYCLES_TERMINAL` (`-1`) when it files findings without dispatching a fix, or calls
+`terminateTodoAutoFix` when delivery fails for a round that has no newer verdict. The latter preserves
+the verdict and pending state. On read, v1's `2` normalizes to that terminal
+value. A v2 `2` represents two delivered rounds. See [[submodule-server-host-plan-review]] for which
+verdicts dispatch another fix. The reviewer's
 findings are **agent-authored review comments** in the reviews module (`author: "agent"`), never a
 parallel store; orchestration/sends live in `host/requestReview.ts`. **Host-restart safety:** the
 in-flight bookkeeping is memory-only, so a `pending` mark from a review still running when the host last

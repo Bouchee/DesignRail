@@ -106,6 +106,12 @@ worktrees and any uncommitted work in them. pi's own state (`~/.pi`) is never to
 - **Prompts** (`node:readline/promises`): the data-dir question (default *keep*), then a final confirm.
   `-y`/`--yes` skips both and `--keep-data`/`--remove-data` answers the first one non-interactively; with
   no TTY and no `--yes` the command refuses rather than guessing.
+- **Data targets:** `uninstall` uses the Host's resolved `dataDir()` value. When data removal is
+  selected, it validates the target before making changes and again before recursive deletion.
+  Roots, the home directory and its ancestors, and overlaps with `~/.pi` are refused in both the
+  supplied and resolved spellings. Missing path components are resolved from the nearest existing
+  ancestor. A target that cannot be verified is left in place.
+  A safe directory symlink at the configured path is unlinked. The report tells the user its target remains.
 - **Which executables:** `<prefix>/bin/DesignRail[.exe]` from the install metadata (else the installers'
   `~/.local` default) **plus `process.execPath` when it is itself a `DesignRail` binary** — that covers a
   custom prefix whose `install.json` is gone. Nothing else is ever deleted, whatever the metadata says.
