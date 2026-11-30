@@ -381,6 +381,9 @@ reduced motion) and coexistence with
 `data-attention`/`attention-dot`. These are stable visual hooks rather than alternate state models. The retired `session.activityList → []` compatibility method
 remains a focused handler test.
 
+Chat tab attention uses the owning session's blocker or unread completion. Check the target tab and
+a neighbouring tab independently so a workspace-level signal cannot pass the per-chat assertions.
+
 **Topbar chrome** (`topbar-chrome.spec.ts`) proves the web side of the desktop title-bar contract without a
 desktop: it injects the host-published inset properties (`--window-chrome-inset-left|right`) and the
 `data-window-chrome-drag-region` attribute from the test and asserts spacer widths, logo/action-cluster offsets, an

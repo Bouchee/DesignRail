@@ -102,6 +102,10 @@ With an active workspace, `Shell` mounts the workbench directly; only a lazy Pie
 
 ## Workbench behavior
 
+Each chat tab shows the shared `AttentionDot` when its session needs input or has an unread completion.
+The tab subscribes to its own boolean selector. Host session state and the existing completion-read
+acknowledgment determine when the marker clears.
+
 `WorkspaceWorkbench` owns the idle editor preload (`useIdleEditorPreload`): when `panels/editorWarm`'s
 `useEditorWarm` allows it (not phone-class, not `saveData`), it schedules one `whenFilesTreeIdle` preload of the
 code view (2 s idle timeout, 1.5 s fallback delay), which also waits for a loading Files tree to paint. The

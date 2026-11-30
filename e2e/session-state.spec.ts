@@ -65,7 +65,7 @@ async function seedSentReviewComment(page: Page, sessionId: string): Promise<voi
 	}
 }
 
-test("an unresolved persisted question is level-triggered in project and workspace state", async ({
+test("an unresolved persisted question marks its project, workspace and owning chat tab", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
@@ -101,6 +101,11 @@ test("an unresolved persisted question is level-triggered in project and workspa
 			},
 		],
 	});
+	const quietSibling = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+		name: "quiet chat beside the question",
+		updatedAt: BASE_TS + 2,
+		messages: [],
+	});
 	try {
 		await reconnectWithSeed(page);
 		const project = page.getByTestId("project-item").first();
@@ -112,8 +117,23 @@ test("an unresolved persisted question is level-triggered in project and workspa
 		await expectAttentionDot(project);
 		await expand.click();
 		await expectAttentionDot(workspace);
+
+		await enterDefaultWorkspace(page);
+		await openPersistedChat(page, "needs input state");
+		await openPersistedChat(page, "quiet chat beside the question");
+		const pendingTab = page.locator(`[data-testid="editor-tab"][data-session-id="${session.id}"]`);
+		const quietTab = page.locator(
+			`[data-testid="editor-tab"][data-session-id="${quietSibling.id}"]`,
+		);
+		await expect(pendingTab.getByTestId("attention-dot")).toHaveAttribute(
+			"aria-label",
+			"Needs attention",
+		);
+		await expect(quietTab).toBeVisible();
+		await expect(quietTab.getByTestId("attention-dot")).toHaveCount(0);
 	} finally {
 		rmSync(session.path, { force: true });
+		rmSync(quietSibling.path, { force: true });
 	}
 });
 
@@ -159,8 +179,12 @@ test("marking a workspace unread relights its result until the chat is left, and
 		const workspace = defaultWorkspaceRow(page);
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "mark unread receipt");
+		const tabDot = page
+			.locator(`[data-testid="editor-tab"][data-session-id="${session.id}"]`)
+			.getByTestId("attention-dot");
 		await expect(page.getByText("Result to revisit.", { exact: true })).toBeVisible();
 		await expect(workspace).not.toHaveAttribute("data-attention", /.+/);
+		await expect(tabDot).toHaveCount(0);
 
 		await openWorkspaceMenu(workspace);
 		await expect(page.getByTestId("workspace-mark-read")).toHaveCount(0);
@@ -168,11 +192,13 @@ test("marking a workspace unread relights its result until the chat is left, and
 		await expectAttentionDot(workspace);
 		await settleFrames(page);
 		await expectAttentionDot(workspace);
+		await expect(tabDot).toBeVisible();
 
 		await page.getByTestId("scope-workspace").click();
 		await expect(page.getByTestId("scope-workspace-mark-unread")).toHaveCount(0);
 		await page.getByTestId("scope-workspace-mark-read").click();
 		await expect(workspace).not.toHaveAttribute("data-attention", /.+/);
+		await expect(tabDot).toHaveCount(0);
 
 		await page.getByTestId("scope-workspace").click();
 		await page.getByTestId("scope-workspace-mark-unread").click();

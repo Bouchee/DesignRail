@@ -33,7 +33,8 @@ palette and keyboard shortcuts share the same split, move, close and arrangement
 The development build connects agent tasks to selected worktrees, with file edits, bounded commands,
 streaming output, tool approval and Stop. Sessions save conversation history, input queues and pending
 approvals or questions. Steering reaches the next eligible model call; follow-ups wait for normal task
-completion. Pending input stays visible until admission succeeds.
+completion. Pending input stays visible until admission succeeds. Each chat tab shows an attention dot
+while its session needs input or has an unread result.
 
 Ordinary chats in a trusted worktree can interpret a design brief and hold a review before saving a
 requirements baseline. Install the complete `requirements-workflow-host` (3.0.3 or later) and

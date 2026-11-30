@@ -19,6 +19,7 @@ import {
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { prepareChatTitle } from "../chat/chatTitle";
+import { AttentionDot } from "../components/AttentionDot";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { preloadedLazy } from "../components/preloadedLazy";
 import { QuietScrollArea } from "../components/QuietScrollArea";
@@ -56,6 +57,7 @@ import {
 	selectDiffTabTargetRef,
 	selectRailPlanSessionId,
 	selectReviewDraftCount,
+	selectSessionNeedsAttention,
 	selectUnnamedChatFirstPrompts,
 	selectWorkspaceById,
 	selectWorkspaceNavTick,
@@ -122,6 +124,13 @@ const RESTORING_LABEL = {
 	plan: "shell.workbench.restoring.plan",
 	terminal: "shell.workbench.restoring.terminal",
 } satisfies Record<string, MessageKey>;
+
+function ChatTabAttention({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) {
+	const needsAttention = useAppStore((state) =>
+		selectSessionNeedsAttention(state, workspaceId, sessionId),
+	);
+	return needsAttention ? <AttentionDot /> : null;
+}
 
 /** A chat without a project has no repository: git- and spec-backed bodies say so instead of asking the host. */
 function ChatUnavailable() {
@@ -788,6 +797,9 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 
 	const renderTabAdornment = useCallback(
 		(tab: LayoutTab): ReactNode => {
+			if (tab.kind === "chat") {
+				return <ChatTabAttention workspaceId={workspaceId} sessionId={tab.sessionId} />;
+			}
 			if (tab.kind === "tool" && tab.tool === "artifacts" && artifactsUnseen) {
 				return (
 					<span
@@ -823,7 +835,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				</span>
 			) : null;
 		},
-		[artifactsUnseen, reviewDraftCount, reviewFlagByPath, t],
+		[artifactsUnseen, reviewDraftCount, reviewFlagByPath, t, workspaceId],
 	);
 
 	const renderEmptyCenter = useCallback(
