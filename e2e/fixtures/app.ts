@@ -27,7 +27,7 @@ export async function pressPlatformShortcut(page: Page, key: string): Promise<vo
 
 export async function closeSettingsDialog(page: Page): Promise<void> {
 	const dialog = page.getByTestId("settings-dialog");
-	await dialog.getByRole("button", { name: "Close" }).click();
+	await dialog.getByRole("button", { name: "Close", exact: true }).click();
 	await expect(dialog).toBeHidden();
 }
 

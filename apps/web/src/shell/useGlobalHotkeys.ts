@@ -20,7 +20,7 @@ import { hasLayer, isInEditorFind, isInTerminal, MODAL_LAYER_SELECTOR } from "./
 import { localScopesOf } from "./shortcutSurface";
 import { nativeShortcutPlatform } from "./useAppShortcuts";
 
-type ChordHandler = (binding: KeybindingId) => void;
+type ChordHandler = (binding: KeybindingId, event: KeyboardEvent) => void;
 
 type GlobalHotkeyActions = {
 	onProjects: ChordHandler;
@@ -41,6 +41,7 @@ type GlobalHotkeyActions = {
 	onSplitRight?: ChordHandler;
 	onMoveTab?: ChordHandler;
 	onShortcuts?: ChordHandler;
+	onRecentWorkspace?: ChordHandler;
 };
 
 const CHORD_ACTIONS = {
@@ -71,6 +72,8 @@ const CHORD_ACTIONS = {
 	"tab.moveToPreviousGroup": "onMoveTab",
 	"tab.moveToNextGroup": "onMoveTab",
 	"shortcuts.open": "onShortcuts",
+	"workspace.recentNext": "onRecentWorkspace",
+	"workspace.recentPrevious": "onRecentWorkspace",
 } as const satisfies Record<Exclude<KeybindingId, "chat.history">, keyof GlobalHotkeyActions>;
 
 type GlobalHotkeyCommand = keyof typeof CHORD_ACTIONS;
@@ -223,7 +226,7 @@ export function installGlobalHotkeys(readActions: () => GlobalHotkeyActions): ()
 		if (event.repeat) return;
 		if (route.kind === "command") {
 			cancelPendingRegionFocus();
-			current[CHORD_ACTIONS[route.id]]?.(route.id);
+			current[CHORD_ACTIONS[route.id]]?.(route.id, event);
 		} else if (!isImeComposing(event) && !hasOpenModal() && !useAppStore.getState().searchOpen) {
 			cancelPendingRegionFocus();
 			openChatHistory();

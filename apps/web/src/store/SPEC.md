@@ -380,7 +380,9 @@ re-read while a server starts. The state vocabulary and the attention/active pre
     after a compaction); `selectChatTitle` folds it through `chatDisplayName`,
     `selectUnnamedChatFirstPrompts` collects it for the workspace's unnamed chat *and plan* tabs by session
     id, and `selectRecordFirstPrompts` for every reported session — the search palette's chat rows, read
-    through `useShallow` so a streamed delta does not rebuild the palette. The record's `title` likewise
+    through `useShallow` so a streamed delta does not rebuild the palette. The visit tracker uses
+    `selectReportedFirstPrompt` so an empty chat can record its workspace without watching each
+    runtime edit. The record's `title` likewise
     leads **`selectKnownChatTitle`** (the palette's chat name): when the host sends it, it wins — `""` reads
     as unnamed, so a stale tab name or history row cannot outlive a rename or clear that happened while
     this client was away — and only a record from an older host without the field falls back to the named

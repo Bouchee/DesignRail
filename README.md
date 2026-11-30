@@ -19,6 +19,8 @@ F6 first highlights the current region, then cycles regions while the frame is v
 the chat input, Mod+0 Projects, Mod+1–9 a center group, and Ctrl+Backquote the terminal. The command
 palette offers these actions and desktop zoom controls. Controls that disappear or become disabled
 return focus to a nearby control; explicit Show and Jump actions focus their revealed target.
+The command palette lists recent visits, including workspaces with an empty chat. In the desktop app,
+Ctrl+Tab returns to the previous workspace. Hold Ctrl to choose from the recent workspace list.
 Mod+? opens a filterable keyboard reference with columns that adapt to the window. It is also available from the left rail. Settings → Keyboard edits app, extension and element shortcuts and imports or exports them as JSON.
 Tooltips show each button’s shortcut. The reference starts with the surface you were using.
 In a review, Tab to the diff, use arrows to pick a line or region, and press Enter to comment.
