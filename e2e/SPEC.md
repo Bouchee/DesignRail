@@ -289,9 +289,13 @@ An anchored approval can be taller than the transcript beside the bottom termina
 from the chat's current position, so a pending placement can show the end of the prompt while a
 settled chat shows its question. The long-input test in `extension-dialogs.spec.ts` settles the chat
 before asking and again before measuring, then brings the argument list into view and scrolls to its end.
-Entering a workspace auto-opens its latest chat, and a pending questionnaire there claims focus and reveal
-at once. Workbench shortcuts pressed afterwards are user input, and the card yields to them. Questionnaire
-attention coverage therefore closes and reopens the chat after arranging the workbench.
+When workspace entry opens a chat with a pending questionnaire, the questionnaire claims focus and
+reveal at once. Workbench shortcuts pressed afterwards are user input, and the card yields to them.
+Questionnaire attention coverage therefore closes and reopens the chat after arranging the workbench.
+Question keyboard coverage checks that a narrow tab strip reveals the active page without moving the
+transcript. Right Arrow on the last page reaches Submit after a choice, or asks for a choice while
+leaving the current control focused. The coarse-pointer scenario covers focus already inside Other
+when the page changes.
 Showing a side or the bottom focuses its selected tab (its edge-rail control when no tab renders) one
 animation frame after the region renders; a probe that then focuses inside the shown region first waits
 for that endpoint, or a late frame moves focus away from the probe's target.

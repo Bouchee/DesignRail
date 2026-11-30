@@ -483,6 +483,33 @@ test("a coarse pointer never focuses a returning page's text target in the dock"
 		await expect(card.getByTestId("ask-option").first()).toBeFocused();
 
 		const custom = card.getByTestId("ask-custom");
+		await card.getByTestId("ask-tab").first().click();
+		await expect(secondHeading).toHaveText("Which first-page rollout should we use?");
+		await next.evaluate((button) => {
+			const nextPage = button
+				.closest('[data-testid="ask-user-question"]')
+				?.querySelector('[data-ask-active="false"]');
+			if (!nextPage || !(button instanceof HTMLButtonElement)) {
+				throw new Error("Missing second question or Next button");
+			}
+			const observer = new MutationObserver(() => {
+				if (nextPage.getAttribute("data-ask-active") !== "true") return;
+				const field = nextPage.querySelector<HTMLTextAreaElement>('[data-testid="ask-custom"]');
+				if (!field) return;
+				observer.disconnect();
+				field.focus();
+			});
+			observer.observe(nextPage, { attributes: true, subtree: true, childList: true });
+			button.click();
+		});
+		await expect(secondHeading).toHaveText("Which second-page rollout should we use?");
+		await page.evaluate(
+			() =>
+				new Promise<void>((resolve) => {
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+				}),
+		);
+		await expect(custom).toBeFocused();
 		await custom.fill("Use a custom second-stage rollout.");
 		await expect(custom).toHaveValue("Use a custom second-stage rollout.");
 		await expect(custom).toBeFocused();

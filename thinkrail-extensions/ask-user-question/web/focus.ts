@@ -1,3 +1,5 @@
+import { revealDelta } from "@thinkrail/ui/focus";
+
 export type QuestionFocusTarget =
 	| "none"
 	| "inside"
@@ -92,6 +94,17 @@ const focusInPlace: Focuser = (element) => element.focus({ preventScroll: true }
 
 export function activeQuestionPage(card: HTMLElement): HTMLElement {
 	return card.querySelector<HTMLElement>('[data-ask-active="true"]') ?? card;
+}
+
+export function revealActiveTab(strip: HTMLElement | null): void {
+	const tab = strip?.querySelector('[role="tab"][aria-selected="true"]');
+	if (!strip || !tab) return;
+	const left = strip.getBoundingClientRect().left + strip.clientLeft;
+	const box = tab.getBoundingClientRect();
+	strip.scrollLeft += revealDelta(
+		{ top: left, bottom: left + strip.clientWidth },
+		{ top: box.left, bottom: box.right },
+	);
 }
 
 export function focusCurrentQuestionPage(card: HTMLElement, focus: Focuser = focusInPlace): void {

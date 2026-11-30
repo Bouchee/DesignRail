@@ -241,7 +241,8 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   Esc ladder from another panel and Shift+Tab from the composer, never Skip ([[submodule-web-chat]],
   [[submodule-web-shell]]). A **coarse pointer never gives up focus** at all: focusing a row (the Other input
   especially) raises the soft keyboard over someone who was reading. A **page change** follows a tap, so
-  it may focus — except into a text field on a coarse pointer (`shouldFocusPageTarget`). The transcript is
+  it may focus — except into a text field on a coarse pointer (`shouldFocusPageTarget`). The page-change
+  frame keeps any focus already inside the new question, including a caret placed in Other. The transcript is
   never scrolled for attention: the dock is always visible. The card used to reveal itself in the
   virtualized transcript through a bounded settling window that yielded to the user's first input; docking
   removed the reveal, the settling window and the `revealElement` / `cancelAutomaticReveal` members of the
@@ -278,7 +279,9 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   discussion** and focuses its text. Enter on the primary button goes on or sends; **the platform
   modifier + Enter** (`hasPlatformModifier`: Cmd on Apple, Ctrl elsewhere) **submits from anywhere in the
   card**, fields included; **←/→ switch questions** without wrapping outside text fields, except on Skip and
-  the primary button, where they move between the two; Home/End on the question tabs jump to the first or
+  the primary button, where they move between the two. Pressing **→ on the last or only question** from a
+  choice row, the selected tab or the card focuses Submit when available. With no answer it shows the
+  same choice prompt as the submit chord and keeps focus. Home/End on the question tabs jump to the first or
   last question; Tab keeps moving
   focus (taking it for paging would trap keyboard users in the card — the terminal, which has no focus
   order, pages with Tab too). A legend states all of it. Inside the Other field ←/→/Home/End stay caret
@@ -296,7 +299,8 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   move only the nearest ancestor that actually scrolls (the dock body; inline, the plan page's scroller) just
   enough (block "nearest", the focus ring included) for the control to be fully visible. Not
   `scrollIntoView`, which scrolls every ancestor, the transcript and overflow-hidden boxes included. The
-  first focus claim and a page change focus in place: the body is at its top then. Until 2026-11-17 every
+  first focus claim and a page change focus in place: the body is at its top then. Changing pages or
+  mounting a cached page reveals its selected tab by moving only the horizontal tab strip. Until 2026-11-17 every
   such focus used `preventScroll` alone, so ↓ walked below the edge of a capped dock.
   **Fields park focus on their own row.** Enter (no modifier) or plain Escape closes the note, Other or
   discuss text and moves focus to that field's row — the saved-note button, the Other row, the discuss
@@ -316,7 +320,7 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   Plain Escape outside a field never declines.
   On multi-question cards the chips are a real `tablist` over the shared `tabpanel` with **automatic
   activation** — an arrow/click switches the page and focus follows into it.
-  **A submit gesture is never a silent no-op**: the chord with nothing answered says “Choose an option
+  **A submit gesture is never a silent no-op**: the chord or final → with nothing answered says “Choose an option
   first” beside the actions, clearing once the question becomes answerable and spoken through the
   attention line's live-region pattern; the complaint belongs to the question it was raised on
   (`nudgeShowsOnPage`) and each gesture is stamped so a repeat is announced again.

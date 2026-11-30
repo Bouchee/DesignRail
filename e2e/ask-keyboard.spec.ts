@@ -720,6 +720,117 @@ test("↓ reaches Skip before the primary button, ←/→ move between them with
 	}
 });
 
+test("paging reveals the selected tab without moving the transcript and restores it on remount", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 820, height: 760 });
+	await openFixtureProject(page);
+	const name = "narrow questionnaire";
+	const questions = Array.from({ length: 8 }, (_, i) => ({
+		...ROLLOUT,
+		question: `Which rollout should question ${i + 1} use?`,
+		header: `Rollout question ${i + 1}`,
+	}));
+	const { path } = seedQuestionnaire(name, "ask-keys-narrow", { questions }, BASE_TS, LONG_PROMPT);
+	try {
+		await enterDefaultWorkspace(page);
+		await hideAuxiliaryWorkbench(page);
+		await openPersistedChatAfterInput(page, name);
+		const card = activeAsk(page);
+		const strip = card.getByRole("tablist");
+		const tabs = card.getByTestId("ask-tab");
+		const chatScroll = page.getByTestId("chat-scroll");
+		const transcript = chatScroll.locator("[data-virtuoso-scroller]");
+		const tabClipping = () =>
+			strip.evaluate((element) => {
+				const tab = element.querySelector('[role="tab"][aria-selected="true"]');
+				if (!tab) return Number.POSITIVE_INFINITY;
+				const left = element.getBoundingClientRect().left + element.clientLeft;
+				const box = tab.getBoundingClientRect();
+				return Math.max(0, left - box.left, box.right - left - element.clientWidth);
+			});
+		// WebKit rounds scroll metrics and measures tab bounds at fractional pixels.
+		const expectTabShown = () => expect.poll(tabClipping).toBeLessThanOrEqual(1);
+		await expect(card.getByTestId("ask-option").first()).toBeFocused();
+		await waitForScrollStability(chatScroll);
+		const transcriptTop = await scrollTopOf(transcript);
+		expect(transcriptTop).toBeGreaterThan(0);
+		expect(await strip.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+
+		await tabs.first().focus();
+		await page.keyboard.press("End");
+		await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+		await expectTabShown();
+		expect(await strip.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+		await expect(card.getByTestId("ask-option").first()).toBeFocused();
+		await page.keyboard.press("ArrowLeft");
+		await expect(tabs.nth(6)).toHaveAttribute("aria-selected", "true");
+		await expectTabShown();
+		await card.getByTestId("ask-continue").click();
+		await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+		await expectTabShown();
+		expect(await scrollTopOf(transcript)).toBe(transcriptTop);
+
+		const chatTab = page
+			.locator('[data-testid="editor-tab"][data-kind="chat"]')
+			.filter({ hasText: name });
+		await chatTab.hover();
+		await chatTab.getByTestId("editor-tab-close").click();
+		await expect(chatTab).toHaveCount(0);
+		await openPersistedChat(page, name);
+		await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+		await expectTabShown();
+	} finally {
+		rmSync(path, { force: true });
+	}
+});
+
+const rightToSubmitRounds: [string, QuestionnaireArgs][] = [
+	["single question", { questions: [ROLLOUT] }],
+	["last of two questions", ROUND],
+];
+
+for (const [name, args] of rightToSubmitRounds) {
+	test(`→ on the ${name} prompts for a choice or moves to Submit`, async ({ page }) => {
+		const { card, path } = await openRound(page, name, args);
+		try {
+			const option = card.getByTestId("ask-option").first();
+			const submit = card.getByTestId("ask-submit");
+			if (args.questions.length > 1) await page.keyboard.press("ArrowRight");
+			await expect(submit).toBeDisabled();
+			await expect(option).toBeFocused();
+			await page.keyboard.press("ArrowRight");
+			await expect(card.getByTestId("ask-needs-choice")).toHaveText("Choose an option first");
+			await expect(option).toBeFocused();
+
+			await page.keyboard.press("Enter");
+			await page.keyboard.press("ArrowRight");
+			await expect(submit).toBeFocused();
+			await page.keyboard.press("ArrowLeft");
+			await expect(card.getByTestId("ask-skip")).toBeFocused();
+
+			if (args.questions.length > 1) {
+				await card.getByTestId("ask-tab").last().focus();
+				await page.keyboard.press("ArrowRight");
+				await expect(submit).toBeFocused();
+			}
+			await card.focus();
+			await page.keyboard.press("ArrowRight");
+			await expect(submit).toBeFocused();
+			const other = card.getByTestId("ask-custom");
+			await other.fill("ab");
+			await page.keyboard.press("ArrowLeft");
+			await page.keyboard.press("ArrowRight");
+			await expect(other).toBeFocused();
+			expect(await other.evaluate((field) => (field as HTMLTextAreaElement).selectionStart)).toBe(
+				2,
+			);
+		} finally {
+			rmSync(path, { force: true });
+		}
+	});
+}
+
 test("keys that move focus scroll the docked sheet just enough to show it, never the transcript", async ({
 	page,
 }) => {

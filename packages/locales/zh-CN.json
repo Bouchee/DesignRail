@@ -2563,7 +2563,7 @@
 	"tools.ask.hintEnterToggle": "· Enter 切换",
 	"tools.ask.hintMove": "↑↓ 移动",
 	"tools.ask.hintPreviewScroll": "· PgUp/PgDn 滚动预览",
-	"tools.ask.hintQuestions": "· ←→ 切换问题",
+	"tools.ask.hintQuestions": "· ←→ 切换问题，末页 → 移到提交按钮",
 	"tools.ask.hintSkip": "· {{key}} 跳过",
 	"tools.ask.hintSpaceNote": "· Space 备注",
 	"tools.ask.hintSubmit": "· {{key}} 提交",
