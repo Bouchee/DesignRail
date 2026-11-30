@@ -24,6 +24,8 @@ export const SETTING_SELECTOR = {
 	unit: `${has(SETTING_ATTR.row)}, [role="treeitem"]`,
 	tree: '[role="tree"]',
 	treeItem: '[role="treeitem"]',
+	choice: '[role="radiogroup"], [role="listbox"]',
+	toggle: '[role="switch"]',
 } as const;
 
 export function settingIdSelector(id: string): string {

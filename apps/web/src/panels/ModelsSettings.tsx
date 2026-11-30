@@ -101,11 +101,13 @@ export function ModelsSettings() {
 						</Button>
 					</div>
 				) : resolvedDefault || !reading ? (
-					<div
+					<fieldset
 						data-setting-row="chat-model"
 						data-setting-id="chat-model"
 						data-testid="default-model-row"
-						className="flex flex-wrap items-center justify-between gap-12 border-border-muted border-b py-12"
+						tabIndex={-1}
+						aria-label={t("settings.models.chatModel")}
+						className="flex flex-wrap items-center justify-between gap-12 border-border-muted border-b py-12 focus-visible:focus-ring-inset"
 					>
 						<span className="tr-text-ui text-text-default">{t("settings.models.chatModel")}</span>
 						<div className="flex flex-wrap items-center gap-8">
@@ -132,7 +134,7 @@ export function ModelsSettings() {
 								container={container}
 							/>
 						</div>
-					</div>
+					</fieldset>
 				) : null}
 				<VisibleModelsSettings models={allModels} />
 			</SettingsGroup>

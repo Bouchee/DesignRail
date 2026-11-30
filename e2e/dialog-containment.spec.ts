@@ -35,3 +35,38 @@ test("the Create workspace slash menu opens above the prompt and stays in the wi
 	const menu = dialog.getByTestId("slash-menu");
 	await expect(menu).toBeInViewport({ ratio: 1 });
 });
+
+test("the Create workspace dialog sits on whole pixels in an odd window", async ({ page }) => {
+	await page.setViewportSize({ width: 1281, height: 801 });
+	await openFixtureProject(page);
+	await page.getByTestId("add-workspace").first().click();
+	const dialog = page.getByTestId("new-workspace-dialog");
+	await expect(dialog).toBeVisible();
+	await expect
+		.poll(async () => {
+			const box = await dialog.boundingBox();
+			return box !== null && Number.isInteger(box.x) && Number.isInteger(box.y);
+		})
+		.toBe(true);
+});
+
+test("Settings keeps the frame and scroll panes on whole pixels in an odd window", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1281, height: 801 });
+	await page.goto("/");
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await page.getByTestId("open-settings").click();
+	await page.getByTestId("settings-nav-appearance").click();
+	const dialog = page.getByTestId("settings-dialog");
+	const pane = dialog.getByRole("tabpanel");
+	await expect(pane).toBeVisible();
+	for (const surface of [dialog, pane, dialog.locator("nav")]) {
+		await expect
+			.poll(async () => {
+				const box = await surface.boundingBox();
+				return box !== null && Number.isInteger(box.x) && Number.isInteger(box.y);
+			})
+			.toBe(true);
+	}
+});

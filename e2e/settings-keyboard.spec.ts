@@ -34,7 +34,12 @@ test("search jumps to the setting and Escape returns through the results and nav
 		"data-setting-flash",
 		"",
 	);
+	const order = dialog.locator('[data-setting-row="message-order"]');
+	await expect(order).toBeFocused();
+	await page.keyboard.press("Enter");
 	await expect(page.getByTestId("chat-order-oldest-first").locator("input")).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(order).toBeFocused();
 	await page.keyboard.press("Escape");
 	await expect(hit).toBeFocused();
 	await page.keyboard.press("Escape");
@@ -58,14 +63,23 @@ test("search finds question previews and the code font controls inside Appearanc
 		await result.press("Enter");
 	};
 	await jump("Rich previews in questions", "rich-previews");
-	await expect(page.getByRole("switch", { name: "Rich previews in questions" })).toBeFocused();
+	const previews = page.locator('[data-setting-row="rich-previews"]');
+	await expect(previews).toBeFocused();
+	await page.keyboard.press("ArrowUp");
+	await expect(page.getByTestId("extension-row-ask-user-question")).toBeFocused();
+	await page.keyboard.press("ArrowDown");
+	await expect(previews).toBeFocused();
 	await page.keyboard.press("Escape");
 	await expect(page.locator('[data-result-id="rich-previews"]')).toBeFocused();
 	await jump("Code font", "code-font");
+	await expect(page.locator('[data-setting-row="code-font"]')).toBeFocused();
+	await page.keyboard.press("ArrowRight");
 	await expect(page.getByTestId("font-code-trigger")).toBeFocused();
 	await expect(page.getByTestId("font-advanced-toggle")).toHaveAttribute("aria-expanded", "false");
 	await jump("Code fallback fonts", "code-fallbacks");
 	await expect(page.getByTestId("font-advanced-toggle")).toHaveAttribute("aria-expanded", "true");
+	await expect(page.locator('[data-setting-row="code-fallbacks"]')).toBeFocused();
+	await page.keyboard.press("ArrowRight");
 	await expect(page.getByTestId("font-code-fallbacks-add")).toBeFocused();
 });
 
@@ -77,21 +91,33 @@ test("arrows walk from the settings nav into rows, and Delete resets the selecte
 	const oldest = page.getByTestId("chat-order-oldest-first");
 	const newest = page.getByTestId("chat-order-newest-first");
 	const reset = page.getByTestId("settings-reset-message-order");
+	const order = page.locator('[data-setting-row="message-order"]');
+	const growth = page.locator('[data-setting-row="composer-size"]');
 	await expect(nav).toBeFocused();
 	await page.keyboard.press("ArrowRight");
+	await expect(order).toBeFocused();
+	await page.keyboard.press("ArrowDown");
+	await expect(growth).toBeFocused();
+	await page.keyboard.press("ArrowUp");
+	await expect(order).toBeFocused();
+	await expect(oldest).toHaveAttribute("data-active", "true");
+	await page.keyboard.press("Enter");
 	await expect(oldest.locator("input")).toBeFocused();
 	await page.keyboard.press("ArrowRight");
 	await expect(newest).toHaveAttribute("data-active", "true");
 	await expect(newest.locator("input")).toBeFocused();
 	await page.keyboard.press("ArrowRight");
+	await expect(newest.locator("input")).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(order).toBeFocused();
+	await page.keyboard.press("ArrowRight");
 	await expect(reset).toBeFocused();
 	await page.keyboard.press("Delete");
 	await expect(reset).toHaveCount(0);
 	await expect(oldest).toHaveAttribute("data-active", "true");
+	await expect(order).toBeFocused();
 	await page.keyboard.press("ArrowDown");
-	await expect(
-		page.getByTestId("composer-growth-control").locator('input[tabindex="0"]'),
-	).toBeFocused();
+	await expect(growth).toBeFocused();
 });
 
 test("Settings search, arrow aliases and reset use the current shortcuts", async ({ page }) => {
@@ -112,6 +138,8 @@ test("Settings search, arrow aliases and reset use the current shortcuts", async
 		await expect(search).toBeFocused();
 		await page.keyboard.press("Escape");
 		await page.keyboard.press("w");
+		await expect(page.locator('[data-setting-row="message-order"]')).toBeFocused();
+		await page.keyboard.press("Enter");
 		await expect(page.getByTestId("chat-order-oldest-first").locator("input")).toBeFocused();
 		await page.keyboard.press("ArrowRight");
 		await expect(newest).toHaveAttribute("data-active", "true");
@@ -144,8 +172,11 @@ test.describe("expensive settings choices", () => {
 		await openSettings(page, "language");
 		const system = page.getByTestId("language-system");
 		const english = page.getByTestId("language-en");
+		const row = page.locator('[data-setting-row="interface-language"]');
 		await expect(system).toHaveAttribute("data-active", "true");
 		await page.keyboard.press("ArrowRight");
+		await expect(row).toBeFocused();
+		await page.keyboard.press("Enter");
 		await expect(system.locator("input")).toBeFocused();
 		await page.keyboard.press("ArrowDown");
 		await expect(english.locator("input")).toBeFocused();
@@ -157,7 +188,42 @@ test.describe("expensive settings choices", () => {
 		await page.keyboard.press("ArrowDown");
 		await page.keyboard.press("Enter");
 		await expect(english).toHaveAttribute("data-active", "true");
+		await expect(row).toBeFocused();
 		await page.keyboard.press("Delete");
 		await expect(system).toHaveAttribute("data-active", "true");
 	});
+});
+
+test("a valid setting draft saves once and returns to its row", async ({ page, baseURL }) => {
+	if (!baseURL) throw new Error("Settings keyboard fixtures require the isolated host URL");
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
+	const writes: number[] = [];
+	page.on("websocket", (socket) => {
+		socket.on("framesent", ({ payload }) => {
+			const frame = JSON.parse(String(payload));
+			const value = frame.params?.config?.questionPanelHeight;
+			if (frame.method === "settings.update" && typeof value === "number") writes.push(value);
+		});
+	});
+	try {
+		await wire.request("settings.update", { config: { questionPanelHeight: 70 } });
+		await openSettings(page, "chat");
+		const row = page.locator('[data-setting-row="question-panel-height"]');
+		const input = page.getByTestId("question-panel-height-input");
+		await page.keyboard.press("ArrowRight");
+		await page.keyboard.press("ArrowDown");
+		await page.keyboard.press("ArrowDown");
+		await expect(row).toBeFocused();
+		await page.keyboard.press("Enter");
+		await expect(input).toBeFocused();
+		await input.fill("65");
+		await page.keyboard.press("Enter");
+		await expect(row).toBeFocused();
+		await expect(row).toHaveAttribute("data-changed", "true");
+		await expect(input).toHaveValue("65");
+		expect(writes).toEqual([65]);
+	} finally {
+		await wire.request("settings.update", { config: { questionPanelHeight: 70 } });
+		wire.close();
+	}
 });

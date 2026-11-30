@@ -231,13 +231,15 @@ export function LayoutSettings() {
 					const description = PRESET_DESCRIPTIONS[preset.id];
 
 					return (
-						<div
+						<fieldset
 							key={preset.id}
 							data-testid="layout-preset"
 							data-setting-row={`layout-preset-${preset.id}`}
 							data-default={isEffectiveDefault}
 							data-applied={isCurrentlyApplied}
-							className={`relative flex flex-col rounded-sm p-12 ${
+							tabIndex={-1}
+							aria-label={presetName}
+							className={`relative flex min-w-0 flex-col rounded-sm p-12 focus-visible:focus-ring-inset ${
 								isCurrentlyApplied ? "bg-control-bg-selected" : "bg-control-bg"
 							}`}
 						>
@@ -376,12 +378,13 @@ export function LayoutSettings() {
 									variant="primary"
 									size="m"
 									disabled={!canApply || isCurrentlyApplied}
+									data-focus-row-primary
 									onClick={() => setApplying(preset)}
 								>
 									{t("workbench.layoutSettings.applyNow")}
 								</Button>
 							</div>
-						</div>
+						</fieldset>
 					);
 				})}
 
@@ -498,6 +501,7 @@ export function LayoutSettings() {
 					onClick={() => setAdvancedOpen((v) => !v)}
 					aria-expanded={advancedOpen}
 					data-testid="layout-advanced-toggle"
+					data-setting-row="layout-advanced"
 					data-setting-reveals="layout-group-limits"
 					className="flex w-full items-start gap-8 rounded-sm py-12 text-left transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring-inset"
 				>

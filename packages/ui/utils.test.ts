@@ -30,6 +30,15 @@ test("cn lets a later focus ring placement replace an earlier one", () => {
 	);
 });
 
+test("cn lets dialog callers replace the rounded top and translate", () => {
+	expect(
+		cn(
+			"-translate-x-(--dialog-center) -translate-y-(--dialog-center) top-(--dialog-center) left-(--dialog-center)",
+			"top-[12vh] translate-y-0",
+		),
+	).toBe("-translate-x-(--dialog-center) left-(--dialog-center) top-[12vh] translate-y-0");
+});
+
 test("cn lets a later outline-none drop an earlier focus ring", () => {
 	expect(cn("focus-visible:focus-ring", "focus-visible:outline-none")).toBe(
 		"focus-visible:outline-none",

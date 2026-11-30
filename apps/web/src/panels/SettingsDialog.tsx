@@ -35,7 +35,14 @@ import { holdSettingsEscape } from "./settingsEscape";
 import { navAction, navIndex, walkAction, walkKey } from "./settingsKeys";
 import { resolveSettingsSection, settingsNavGroups } from "./settingsNav";
 import { searchSettings, settingsSearchEntries, settingsSectionLabels } from "./settingsSearch";
-import { focusSettingRow, performWalk, rowIdOf, sideOf, textEntryKind } from "./settingsWalk";
+import {
+	focusSettingRow,
+	inSettingControl,
+	onSettingRow,
+	performWalk,
+	rowIdOf,
+	textEntryKind,
+} from "./settingsWalk";
 import { TemplatesSettings } from "./TemplatesSettings";
 import { TerminalSettings } from "./TerminalSettings";
 import { VoiceSettings } from "./VoiceSettings";
@@ -223,13 +230,25 @@ function SettingsDialogContent({
 	function onPaneKey(event: KeyboardEvent<HTMLDivElement>) {
 		if (event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
 		if (!event.currentTarget.contains(event.target)) return;
+		if (
+			event.target.matches('input[type="range"], select') &&
+			/^(?:Arrow(?:Up|Down|Left|Right)|Home|End)$/.test(event.key)
+		)
+			return;
 		const entry = textEntryKind(event.target);
+		const onRow = onSettingRow(event.target);
+		const inControl = inSettingControl(event.target);
 		const action = walkAction(
 			walkKey(event.nativeEvent, rowKeys.match(event.nativeEvent, { textEntry: entry !== null })),
 			{
 				textEntry: entry !== null,
 				multiline: entry === "multi",
-				onSide: sideOf(event.target) !== null,
+				onSide: !onRow && !inControl && rowIdOf(event.target) !== null,
+				inControl,
+				onRow,
+				nativeAction:
+					event.target.matches('button, a[href], summary, input[type="checkbox"]') ||
+					(event.key === " " && event.target.matches('input[type="radio"]')),
 			},
 		);
 		if (!action) return;
@@ -266,8 +285,8 @@ function SettingsDialogContent({
 			}}
 			className="h-[80vh] max-w-[52rem] gap-0 overflow-hidden p-0"
 		>
-			<DialogHeader className="flex-row items-center justify-between gap-8 border-border-default border-b px-16 py-8">
-				<DialogTitle>{t("settings.dialog.title")}</DialogTitle>
+			<DialogHeader className="h-48 shrink-0 flex-row items-center justify-between gap-8 border-border-default border-b px-16 py-8">
+				<DialogTitle className="min-w-0 truncate">{t("settings.dialog.title")}</DialogTitle>
 				<label className="flex min-w-0 flex-1 items-center gap-4 rounded-sm border border-control-border-default px-8 focus-within:focus-ring">
 					<RiSearchLine aria-hidden className="size-14 shrink-0 text-text-muted" />
 					<input

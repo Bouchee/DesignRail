@@ -93,7 +93,9 @@ export function EnvironmentForm({
 					data-setting-row="environment-variables"
 					data-setting-id="environment-variables"
 					data-testid="settings-environment-form"
-					className="flex min-w-0 flex-col gap-16 px-12 py-12"
+					tabIndex={-1}
+					aria-label={t("settings.environment.title")}
+					className="flex min-w-0 flex-col gap-16 px-12 py-12 focus-visible:focus-ring-inset"
 				>
 					{status.restartRequired ? (
 						<SettingsNotice variant="warning" testId="settings-environment-restart">

@@ -1,5 +1,5 @@
 import { SETTING_ATTR, SETTING_SELECTOR, settingIdSelector } from "./settingsMarkup";
-import { rowsOf, stopOf, topRow, type WalkElement } from "./settingsWalk";
+import { rowsOf, settingRowOf, stopOf, type WalkElement } from "./settingsWalk";
 
 export const SETTING_FLASH_MS = 1600;
 const JUMP_FRAMES = 60;
@@ -30,7 +30,7 @@ function landingOf<E extends JumpElement<E>>(target: E): E | null {
 	if (target.matches(SETTING_SELECTOR.treeItem)) return target;
 	if (target.matches(SETTING_SELECTOR.row)) return stopOf(target);
 	const inner = rowsOf(target)[0];
-	return stopOf(inner ?? topRow(target) ?? target);
+	return stopOf(inner ?? settingRowOf(target) ?? target);
 }
 
 export function revealSetting<E extends JumpElement<E>>(root: E, id: string): E | null {

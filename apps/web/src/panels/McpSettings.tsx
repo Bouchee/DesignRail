@@ -256,11 +256,14 @@ export function McpServerRowView({
 		<li
 			data-testid="mcp-server-row"
 			data-focus-row={row.key}
+			data-setting-row={`mcp/${row.key}`}
+			tabIndex={-1}
+			aria-label={summary.name}
 			data-name={summary.name}
 			data-scope={summary.scope}
 			data-state={row.state}
 			data-attention={row.attention || undefined}
-			className="flex flex-col gap-4 rounded-sm border border-border-default bg-control-bg px-12 py-8"
+			className="flex flex-col gap-4 rounded-sm border border-border-default bg-control-bg px-12 py-8 focus-visible:focus-ring-inset"
 		>
 			<div className="flex flex-wrap items-center gap-8">
 				<div className="flex min-w-[12rem] flex-1 flex-col gap-2">

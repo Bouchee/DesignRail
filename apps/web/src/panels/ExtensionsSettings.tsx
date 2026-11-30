@@ -74,11 +74,13 @@ function ExtensionSettingRow({
 	const copy = SETTING_COPY[entry.name]?.[setting.key];
 	if (!copy) return null;
 	return (
-		<div
+		<fieldset
 			data-testid={`extension-setting-${entry.name}-${setting.key}`}
 			data-setting-id={copy.id}
 			data-setting-row={copy.id}
-			className="flex items-start justify-between gap-12 border-border-default border-l-2 pl-12"
+			tabIndex={-1}
+			aria-label={t(copy.title)}
+			className="flex min-w-0 items-start justify-between gap-12 border-border-default border-l-2 pl-12 focus-visible:focus-ring-inset"
 		>
 			<div className="flex min-w-0 flex-col gap-2">
 				<span
@@ -97,7 +99,7 @@ function ExtensionSettingRow({
 				testId={`extension-setting-toggle-${entry.name}-${setting.key}`}
 				onCheckedChange={onChange}
 			/>
-		</div>
+		</fieldset>
 	);
 }
 
@@ -136,7 +138,10 @@ export function ExtensionsCatalog({
 					<li
 						key={entry.name}
 						data-testid={`extension-row-${entry.name}`}
-						className="flex flex-col gap-8 px-12 py-8"
+						data-setting-row={`extension/${entry.name}`}
+						tabIndex={-1}
+						aria-label={entry.title}
+						className="flex flex-col gap-8 px-12 py-8 focus-visible:focus-ring-inset"
 					>
 						<div className="flex items-start justify-between gap-12">
 							<div className="flex min-w-0 flex-col gap-4">
@@ -235,7 +240,6 @@ export function ExtensionsSettings() {
 				</div>
 			</div>
 			<section
-				data-setting-row="bundled-extensions"
 				data-setting-id="bundled-extensions"
 				data-testid="settings-bundled-extensions"
 				className="flex flex-col"
@@ -257,7 +261,9 @@ export function ExtensionsSettings() {
 					data-setting-row="other-agent-skills"
 					data-setting-id="other-agent-skills"
 					data-testid="settings-other-agent-skills"
-					className="flex flex-col"
+					tabIndex={-1}
+					aria-label={t("settings.extensions.otherAgentSkills")}
+					className="flex flex-col focus-visible:focus-ring-inset"
 				>
 					<h4 className="pb-8 tr-text-label-pill text-text-subtle">
 						{t("settings.extensions.group.skills")}

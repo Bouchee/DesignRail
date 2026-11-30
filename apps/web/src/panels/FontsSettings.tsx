@@ -207,11 +207,13 @@ function WeightRow({
 	const high = Math.max(FONT_WEIGHT_OFFSET.default, offset);
 	const shown = offset === 0 ? t("common.default") : offset > 0 ? `+${offset}` : `−${-offset}`;
 	return (
-		<div
+		<fieldset
 			data-testid="font-weight"
 			data-setting-id="font-weight"
 			data-setting-row="font-weight"
-			className="flex flex-col gap-8 border-border-muted border-b py-12"
+			tabIndex={-1}
+			aria-label={t("settings.appearance.fonts.weight")}
+			className="flex flex-col gap-8 border-border-muted border-b py-12 focus-visible:focus-ring-inset"
 		>
 			<div className="flex items-start justify-between gap-12">
 				<div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -265,7 +267,7 @@ function WeightRow({
 				<span>{t("settings.appearance.fonts.weightHeavier")}</span>
 			</div>
 			{hints}
-		</div>
+		</fieldset>
 	);
 }
 

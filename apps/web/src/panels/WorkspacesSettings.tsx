@@ -71,7 +71,9 @@ export function WorkspacesSettings() {
 			data-setting-row="settle-idle"
 			data-setting-id="settle-idle"
 			data-testid="settings-workspaces"
-			className="flex flex-col gap-16"
+			tabIndex={-1}
+			aria-label={t("settings.workspaces.title")}
+			className="flex flex-col gap-16 focus-visible:focus-ring-inset"
 		>
 			<div className="flex flex-col gap-8">
 				<div className="flex flex-col gap-4">

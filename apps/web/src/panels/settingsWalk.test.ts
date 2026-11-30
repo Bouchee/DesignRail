@@ -112,7 +112,7 @@ function walk(root: FakeNode, from: string, action: WalkAction, withResults = fa
 }
 
 describe("rows and stops", () => {
-	test("rows are the shown top-level rows that have a stop, in document order", () => {
+	test("rows are the shown settings that have a stop, in document order", () => {
 		const root = fresh();
 		expect(rowsOf(root).map((each) => each.getAttribute("data-setting-row"))).toEqual([
 			"a",
@@ -158,7 +158,7 @@ describe("rows and stops", () => {
 		expect(leaf && sidesOf(leaf).map(nameOf)).toEqual(["leaf.reset"]);
 	});
 
-	test("rowIdOf names the top-level row around an element", () => {
+	test("rowIdOf names the closest row around an element", () => {
 		const root = fresh();
 		expect(rowIdOf(named(root, "one.menu"))).toBe("mcp/one");
 		expect(rowIdOf(named(root, "header"))).toBeNull();
@@ -166,6 +166,37 @@ describe("rows and stops", () => {
 });
 
 describe("the walk", () => {
+	test("walking a row leaves its controls untouched until Enter or Right", () => {
+		const root = h(
+			"div",
+			{},
+			h(
+				"fieldset",
+				{ "data-setting-row": "mode", "data-name": "mode", tabindex: "-1" },
+				h("div", { role: "radiogroup" }, button("one", { tabindex: "-1" }), button("two")),
+				button("details"),
+				reset("reset"),
+			),
+			h(
+				"fieldset",
+				{ "data-setting-row": "enabled", "data-name": "enabled", tabindex: "-1" },
+				button("switch", { role: "switch" }),
+			),
+		);
+		resetDom();
+		expect(focusSettingRow(root, null)).toBe(true);
+		expect(nameOf(dom.focused)).toBe("mode");
+		expect(walk(root, "mode", { kind: "row", delta: 1 }).landed).toBe("enabled");
+		expect(dom.log).toEqual(["focus mode", "focus enabled"]);
+		expect(walk(root, "mode", { kind: "activate", space: false }).landed).toBe("two");
+		expect(walk(root, "two", { kind: "leave-control" }).landed).toBe("mode");
+		expect(walk(root, "mode", { kind: "side", delta: 1 }).landed).toBe("details");
+		expect(walk(root, "details", { kind: "side", delta: 1 }).landed).toBe("reset");
+		expect(walk(root, "details", { kind: "side", delta: -1 }).landed).toBe("mode");
+		expect(walk(root, "enabled", { kind: "activate", space: true }).handled).toBe(true);
+		expect(dom.log.at(-1)).toBe("click switch");
+	});
+
 	test("↓ and ↑ go to the next and previous row's stop, skipping hidden and disabled rows", () => {
 		const root = fresh();
 		expect(walk(root, "a.switch", { kind: "row", delta: 1 }).landed).toBe("choice.two");
@@ -312,6 +343,17 @@ test("text entry tells single-line fields from multi-line ones and from other in
 });
 
 describe("revealSetting", () => {
+	test("lands on a labelled row rather than its control when the row takes focus", () => {
+		resetDom();
+		const target = h(
+			"fieldset",
+			{ "data-setting-row": "contrast", "data-setting-id": "contrast", tabindex: "-1" },
+			button("control"),
+		);
+		expect(revealSetting(h("div", {}, target), "contrast")).toBe(target);
+		expect(dom.focused).toBe(target);
+	});
+
 	test("focuses a row's stop, scrolls the focused stop into view and flashes the row", () => {
 		const root = fresh();
 		const target = root.querySelector('[data-setting-row="choice"]');

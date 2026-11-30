@@ -21,7 +21,9 @@ export function SettingsGroup({
 			data-testid={testId}
 			data-setting-row={settingId}
 			data-setting-id={settingId}
-			className="flex flex-col"
+			tabIndex={settingId ? -1 : undefined}
+			aria-label={settingId ? title : undefined}
+			className="flex flex-col focus-visible:focus-ring-inset"
 		>
 			<div className="flex flex-col gap-2 pb-12">
 				<h3 className="tr-text-label-pill text-text-subtle">{title}</h3>

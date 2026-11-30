@@ -699,18 +699,24 @@ a project picker, the prompt hero, and the reused
   in `settingsCatalog.ts`. Give each indexed row a stable `data-setting-id` and apply the same
   availability conditions in both the catalog and the page. The catalog includes only active DesignRail
   controls. Search matches labels, descriptions, keywords and section names. Selecting a result opens
-  its section, focuses the row's control when available and briefly highlights the target. A
+  its section, focuses the setting row and briefly highlights the target. A
   search jump can open an existing disclosure marked for its target. It does not change the
   setting itself or enable an unavailable control.
   `settingsOpen`, `settingsSection` and the optional `settingsTarget` live in the store so the gear,
   Welcome banner and palette can open the same dialog. Arrow keys move along the tablist and through rows.
   The settings navigation and settings content have local keybinding scopes that share the editable
   arrow alternatives. The navigation search and row reset shortcuts are editable in Keyboard.
-  Right or Enter enters a section. The navigation rail remembers the last focused row in each section
-  while the dialog is open. Escape cancels a pending choice or dirty draft first, then steps back to search
-  results or the tablist as applicable. Escape on the tablist closes the dialog. Search and navigation
-  handlers yield to an active IME. Use `confirmChoice` on an expensive radio group such as interface
-  language to require Enter for a keyboard preview.
+  Right or Enter enters a section at its remembered row. Up and Down traverse setting rows.
+  A standard `SettingsRow` is a labelled focus target. Enter activates its switch or enters its primary
+  control. Space can toggle a switch directly from the row. Right reaches secondary actions, including
+  Reset, or enters a control when there are no actions. Left steps back from actions and returns from
+  the row to the tablist. Tab still reaches individual controls.
+  Escape cancels a pending choice or dirty draft first. From a control or action, Escape returns to
+  its row. From a search result's row, Escape returns to the results. From other rows it returns to
+  the tablist, where Escape closes the dialog. Search and navigation yield to an active IME. Use
+  `confirmChoice` on an expensive radio group such as interface language to require Enter to apply
+  a keyboard preview and return to the row. The Settings header keeps a fixed height so the pane
+  and navigation dividers align on CSS pixels.
   **Shared Settings primitives** keep every page one shape (shell's injected Layout section reuses them):
   `SettingsPageContainer` stacks a page's groups with spacing and a divider drawn only between children
   that actually render (each child keeps its element key, so a conditional group never remounts its
@@ -733,8 +739,9 @@ a project picker, the prompt hero, and the reused
   may stay on `body`; the Layout "Add new layout" and Templates delete popovers still render there (only
   a long layout name can't be swiped sideways in its field).
   Free-text settings and the font weight slider share one **auto-save input pattern**
-  (`settingsDraft.useSettingsDraft`): Enter, blur or a slider release saves a valid, changed value once
-  (no Save/Apply button); an invalid draft stays visible with `aria-invalid` and a range message linked by
+  (`settingsDraft.useSettingsDraft`). Enter, blur or a slider release saves a valid, changed value once.
+  A valid Enter in Settings also returns focus to the row. An invalid draft stays visible with
+  `aria-invalid` and a range message linked by
   `aria-describedby`, and is never sent; Escape reverts to the authoritative value; the input carries
   `data-settings-draft-input`; a host echo never overwrites an edit in progress or rolls back to a value a
   newer in-flight save replaces; a rejected save toasts and the field returns to the authoritative value. **`McpSettings`** is the **MCP servers** section

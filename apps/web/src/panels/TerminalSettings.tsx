@@ -72,7 +72,13 @@ export function WindowsShellSettings({
 		return null;
 	}
 	return (
-		<div data-setting-row="windows-shell" data-setting-id="windows-shell" className="pt-24">
+		<fieldset
+			data-setting-row="windows-shell"
+			data-setting-id="windows-shell"
+			tabIndex={-1}
+			aria-label={t("settings.terminal.shell.title")}
+			className="min-w-0 pt-24 focus-visible:focus-ring-inset"
+		>
 			<div className="flex flex-col">
 				<div className="flex flex-col gap-2 pb-8">
 					<h3 className="tr-title-section text-text-default">
@@ -95,7 +101,7 @@ export function WindowsShellSettings({
 					onSelect={onSelect}
 				/>
 			</div>
-		</div>
+		</fieldset>
 	);
 }
 
@@ -125,10 +131,12 @@ export function TerminalSettings() {
 
 	return (
 		<div data-testid="settings-terminal" className={SETTINGS_ROWS_CONTAINER}>
-			<div
+			<fieldset
 				data-setting-row="scrollback"
 				data-setting-id="scrollback"
-				className="flex flex-col gap-12 py-12"
+				tabIndex={-1}
+				aria-label={t("settings.terminal.scrollback.label")}
+				className="flex flex-col gap-12 py-12 focus-visible:focus-ring-inset"
 			>
 				<div className="flex flex-col gap-2">
 					<span className="tr-text-ui text-text-default">
@@ -146,7 +154,7 @@ export function TerminalSettings() {
 					onSelect={(id) => select(Number(id))}
 					testId="terminal-scrollback-control"
 				/>
-			</div>
+			</fieldset>
 
 			<WindowsShellSettings
 				platform={hostPlatform}

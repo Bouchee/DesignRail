@@ -187,7 +187,9 @@ export function UpdateSettings({ updates }: UpdateSettingsProps) {
 			data-setting-row="software-updates"
 			data-setting-id="software-updates"
 			data-testid="settings-updates"
-			className="flex flex-col gap-16"
+			tabIndex={-1}
+			aria-label={t("updates.settings.title")}
+			className="flex flex-col gap-16 focus-visible:focus-ring-inset"
 		>
 			<div className="flex flex-col gap-4">
 				<h3 className="tr-title-section text-text-default">{t("updates.settings.title")}</h3>

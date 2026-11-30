@@ -14,6 +14,7 @@ export interface WalkElement<E> {
 	compareDocumentPosition(other: E): number;
 	focus(options?: { preventScroll?: boolean }): void;
 	click(): void;
+	select?(): void;
 	checkVisibility?(): boolean;
 }
 
@@ -38,17 +39,12 @@ const focusable = <E extends WalkElement<E>>(element: E) =>
 const within = <E extends WalkElement<E>>(scope: E, selector: string): E[] =>
 	Array.from(scope.querySelectorAll(selector));
 
-export function topRow<E extends WalkElement<E>>(element: E | null): E | null {
-	let row = element?.closest(SETTING_SELECTOR.row) ?? null;
-	for (let outer = row?.parentElement?.closest(SETTING_SELECTOR.row) ?? null; outer; ) {
-		row = outer;
-		outer = outer.parentElement?.closest(SETTING_SELECTOR.row) ?? null;
-	}
-	return row;
+export function settingRowOf<E extends WalkElement<E>>(element: E | null): E | null {
+	return element?.closest(SETTING_SELECTOR.row) ?? null;
 }
 
 export function rowIdOf<E extends WalkElement<E>>(element: E | null): string | null {
-	return topRow(element)?.getAttribute(SETTING_ATTR.row) ?? null;
+	return settingRowOf(element)?.getAttribute(SETTING_ATTR.row) ?? null;
 }
 
 function unitOf<E extends WalkElement<E>>(element: E): E | null {
@@ -84,33 +80,55 @@ function treeEntry<E extends WalkElement<E>>(items: readonly E[], edge: StopEdge
 export function stopOf<E extends WalkElement<E>>(row: E, edge: StopEdge = "first"): E | null {
 	const items = treeItems(row);
 	if (items.length > 0) return treeEntry(items, edge);
-	if (row.matches(SETTING_SELECTOR.stop) && focusable(row)) return row;
+	if (focusable(row)) return row;
 	return (
 		pick(within(row, SETTING_SELECTOR.stop)) ??
-		pick(within(row, SETTING_SELECTOR.control).flatMap((slot) => within(slot, FOCUSABLE))) ??
-		pick(
-			within(row, FOCUSABLE).filter((element) => element.closest(SETTING_SELECTOR.side) === null),
-		) ??
-		(focusable(row) ? row : null)
+		pick(partsOf(row).filter((element) => !element.matches(SETTING_SELECTOR.side))) ??
+		pick(partsOf(row)) ??
+		null
 	);
 }
 
 export function rowsOf<E extends WalkElement<E>>(root: E): E[] {
-	return within(root, SETTING_SELECTOR.row).filter(
-		(row) => topRow(row) === row && shown(row) && stopOf(row) !== null,
+	return within(root, SETTING_SELECTOR.row).filter((row) => shown(row) && stopOf(row) !== null);
+}
+
+function partsOf<E extends WalkElement<E>>(unit: E): E[] {
+	return within(unit, FOCUSABLE).filter(
+		(element) =>
+			unitOf(element) === unit &&
+			focusable(element) &&
+			!element.matches('[aria-hidden="true"], input[type="file"]'),
 	);
 }
 
+function controlOf<E extends WalkElement<E>>(element: E): E | null {
+	const choice = element.closest(SETTING_SELECTOR.choice);
+	if (choice && unitOf(choice) === unitOf(element)) return choice;
+	return textEntryKind(element) || element.matches('input[type="range"], [role="slider"], select')
+		? element
+		: null;
+}
+
+function controlsOf<E extends WalkElement<E>>(unit: E): E[] {
+	const controls = new Set<E>();
+	for (const part of partsOf(unit)) {
+		const control = controlOf(part);
+		if (control) controls.add(control);
+	}
+	return [...controls];
+}
+
 export function sidesOf<E extends WalkElement<E>>(unit: E): E[] {
-	return within(unit, SETTING_SELECTOR.side).filter(
-		(side) => unitOf(side) === unit && focusable(side),
+	const stop = unitStop(unit);
+	return partsOf(unit).filter(
+		(side) => side !== stop && !controlOf(side) && !side.matches(SETTING_SELECTOR.toggle),
 	);
 }
 
 export function sideOf<E extends WalkElement<E>>(element: E): E | null {
-	const side = element.closest(SETTING_SELECTOR.side);
-	const unit = side ? unitOf(side) : null;
-	return side && unit && sidesOf(unit).includes(side) ? side : null;
+	const unit = unitOf(element);
+	return unit && sidesOf(unit).includes(element) ? element : null;
 }
 
 export function resetOf<E extends WalkElement<E>>(unit: E): E | null {
@@ -119,6 +137,15 @@ export function resetOf<E extends WalkElement<E>>(unit: E): E | null {
 
 function unitStop<E extends WalkElement<E>>(unit: E): E | null {
 	return unit.matches(SETTING_SELECTOR.treeItem) ? unit : stopOf(unit);
+}
+
+export function onSettingRow<E extends WalkElement<E>>(target: E): boolean {
+	const unit = unitOf(target);
+	return unit !== null && unitStop(unit) === target;
+}
+
+export function inSettingControl<E extends WalkElement<E>>(target: E): boolean {
+	return unitOf(target) !== null && controlOf(target) !== null && !onSettingRow(target);
 }
 
 function land<E extends WalkElement<E>>(element: E | null | undefined): boolean {
@@ -130,6 +157,16 @@ function land<E extends WalkElement<E>>(element: E | null | undefined): boolean 
 export function focusUnitStop<E extends WalkElement<E>>(element: E): boolean {
 	const unit = unitOf(element);
 	return land(unit ? unitStop(unit) : null);
+}
+
+function enterControl<E extends WalkElement<E>>(control: E | undefined): boolean {
+	if (!control) return false;
+	const entry = control.matches(SETTING_SELECTOR.choice)
+		? pick(within(control, FOCUSABLE))
+		: control;
+	if (!entry || !land(entry)) return false;
+	if (textEntryKind(entry) === "single") entry.select?.();
+	return true;
 }
 
 function itemsAround<E extends WalkElement<E>>(target: E): { unit: E; items: E[] } | null {
@@ -147,7 +184,7 @@ function neighbourItem<E extends WalkElement<E>>(target: E, delta: 1 | -1): E | 
 
 function neighbourRow<E extends WalkElement<E>>(root: E, target: E, delta: 1 | -1): E | null {
 	const rows = rowsOf(root);
-	const current = topRow(target);
+	const current = settingRowOf(target);
 	const index = current ? rows.indexOf(current) : -1;
 	if (index >= 0) return rows[index + delta] ?? null;
 	const follows = (row: E) => (target.compareDocumentPosition(row) & FOLLOWING) !== 0;
@@ -172,6 +209,7 @@ export function performWalk<E extends WalkElement<E>>(
 	action: WalkAction,
 	exits: WalkExits,
 ): boolean {
+	const unit = unitOf(target);
 	switch (action.kind) {
 		case "row": {
 			if (!root.contains(target) || rowsOf(root).length === 0) return false;
@@ -188,23 +226,62 @@ export function performWalk<E extends WalkElement<E>>(
 			return row ? land(stopOf(row, action.edge)) : false;
 		}
 		case "side": {
-			const unit = unitOf(target);
 			if (!unit) return false;
 			const sides = sidesOf(unit);
-			const side = sideOf(target);
-			if (action.delta === 1)
-				return land(side ? sides[sides.indexOf(side) + 1] : sides[0]) || !!side;
-			if (!side) return false;
-			return land(sides[sides.indexOf(side) - 1] ?? unitStop(unit));
+			const index = sides.indexOf(target);
+			if (action.delta === -1) {
+				const previous = sides[index - 1] ?? unitStop(unit);
+				return previous !== target && land(previous);
+			}
+			if (index >= 0) {
+				land(sides[index + 1]);
+				return true;
+			}
+			if (target === unit && unit.getAttribute("aria-expanded") === "false") {
+				unit.click();
+				return true;
+			}
+			if (target === unit && unit.getAttribute("aria-expanded") === "true")
+				return performWalk(root, target, { kind: "row", delta: 1 }, exits);
+			const control = controlsOf(unit)[0];
+			return (
+				land(sides[0]) ||
+				(controlOf(target) !== control && enterControl(control)) ||
+				focusSettingRow(unit, null)
+			);
 		}
+		case "activate": {
+			if (!unit) return false;
+			const toggle = partsOf(unit).find((part) => part.matches(SETTING_SELECTOR.toggle));
+			if (action.space) {
+				if (!toggle) return false;
+				toggle.click();
+				return true;
+			}
+			if (enterControl(controlsOf(unit)[0])) return true;
+			const sides = sidesOf(unit);
+			const primary = sides.find((side) => side.hasAttribute("data-focus-row-primary")) ?? toggle;
+			if (!primary) return land(sides[0]) || focusSettingRow(unit, null);
+			primary.click();
+			return true;
+		}
+		case "along": {
+			if (!unit) return false;
+			const controls = controlsOf(unit);
+			const next = controls[controls.indexOf(controlOf(target) ?? target) + action.delta];
+			if (!enterControl(next) && action.delta === -1) land(unitStop(unit));
+			return true;
+		}
+		case "leave-control":
+			return focusUnitStop(target);
 		case "nav":
-			exits.toNav();
+			if (target === unit && unit.getAttribute("aria-expanded") === "true") unit.click();
+			else exits.toNav();
 			return true;
 		case "reset": {
-			const unit = unitOf(target);
 			const reset = unit ? resetOf(unit) : null;
 			if (!unit || !reset) return false;
-			if (sideOf(target)) focusUnitStop(target);
+			if (target !== unitStop(unit)) focusUnitStop(target);
 			reset.click();
 			return true;
 		}

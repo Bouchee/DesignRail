@@ -3,6 +3,7 @@ import { useT } from "@thinkrail/locales/react";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
+import { focusUnitStop } from "./settingsWalk";
 
 export interface SettingsRadioChoice<T extends string> {
 	id: T;
@@ -57,9 +58,9 @@ export function SettingsRadioCards<T extends string>({
 				);
 				const delta = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
 				if (delta) {
+					event.preventDefault();
 					const target = items[items.indexOf(event.target) + delta];
 					if (!target) return;
-					event.preventDefault();
 					target.focus();
 					if (confirmChoice) setPending(target.value === value ? null : target.value);
 					else target.click();
@@ -70,6 +71,7 @@ export function SettingsRadioCards<T extends string>({
 				} else if (confirmChoice && pending !== null && event.key === "Enter") {
 					event.preventDefault();
 					event.target.click();
+					focusUnitStop<HTMLElement>(event.target);
 				}
 			}}
 		>

@@ -23,6 +23,8 @@ test("settings shows the Local GitHub status block and degrades gh gracefully", 
 	await refresh.focus();
 
 	await page.keyboard.press("Escape");
+	await expect(dialog.locator('[data-setting-row="github-cli"]')).toBeFocused();
+	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("settings-nav-github")).toBeFocused();
 	await page.keyboard.press("Escape");
 	await expect(dialog).toBeHidden();
@@ -46,10 +48,14 @@ test("a toast over Settings can be dismissed without closing Settings, and Escap
 	await expect(copied).toBeHidden();
 	await expect(dialog).toBeVisible();
 
-	await dialog.getByRole("button", { name: "Copy path" }).click();
+	const copyPath = dialog.getByRole("button", { name: "Copy path" });
+	await copyPath.click();
 	await expect(copied).toBeVisible();
+	await expect(copyPath).toBeFocused();
 	await page.keyboard.press("Escape");
-	await expect(dialog).toBeVisible();
+	await expect(dialog.getByTestId("language-folder")).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("settings-nav-language")).toBeFocused();
 	await page.keyboard.press("Escape");
 	await expect(dialog).toBeHidden();
 });

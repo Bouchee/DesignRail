@@ -12,8 +12,8 @@ tags: [testing, playwright, e2e]
 ## Responsibility
 
 The real-browser system gate for DesignRail's host/UI integration: build the shipped web client, boot an
-isolated host, seed real git and persistence fixtures, drive Chromium (and WebKit for the questionnaire
-specs) through the wire, and clean up every machine-global resource it used. The default suite excludes provider-backed `@agent` tests; those remain
+isolated host, seed real git and persistence fixtures, drive Chromium and scoped WebKit specs
+through the wire, and clean up every machine-global resource it used. The default suite excludes provider-backed `@agent` tests; those remain
 explicit, authenticated, on-demand runs.
 
 ## Execution model
@@ -57,6 +57,8 @@ the replay capacity on either path without invoking a model.
 Synthetic `session.event` replays allocate sequence numbers in the same order as their emitted steps. Sequence numbers increase across successive replays of one session; each session has its own counter. Start events precede deltas and the matching final message retains its stable ID. Sampling assertions retain their geometry and minimum-observation thresholds rather than compensating for replay events discarded by the client's sequence watermark.
 
 Dialog containment retries the complete bounds/text/overflow measurement for at most two seconds after resize. This lets the dictation overlay's resize observer run its scheduled animation frame; containment tolerances and all geometric assertions remain unchanged. Persistent overflow still fails.
+Chromium and WebKit also check pixel alignment for Settings and Create workspace at an odd viewport
+size. Settings alignment includes the navigation and content pane edges.
 
 The anchored approval's nested argument-scroll test clicks its focusable argument list before scrolling
 it. This reveals the list and yields automatic attention to user intent; the outer transcript may be
@@ -458,7 +460,9 @@ Settings → Extensions lists Hint mode without tool chips, switching it off sil
 its cheatsheet rows until it is switched back on. A label is found by its position at the target's
 top-left; a target must be scrolled into view and its panel's entrance animation finished before the
 labels are taken, since they are measured once (and on scroll / resize).
-`keyboard-rebinding.spec.ts` pins Settings → Keyboard's editor against the host: a recorded `Mod+Alt+S`
+`settings-keyboard.spec.ts` covers row traversal, entering controls and reaching actions, search return,
+pending language changes and one wire save for a draft committed by Enter. It runs in Chromium and
+WebKit. `keyboard-rebinding.spec.ts` pins Settings → Keyboard's editor against the host: a recorded `Mod+Alt+S`
 splits the group (the old chord no longer does) and shows in the palette and the cheatsheet, and Reset
 restores `Mod+\`; Replace moves `Mod+K` to Focus chat input, which it then focuses, leaving the palette
 unbound until Reset all; a plain key, `Mod+T` and `Mod+,` show the modifier message, the browser warning
@@ -486,7 +490,7 @@ a tab strip and j/k on a side rail.
 the feed with no ring (draft, caret and the region's accent line kept), where `F` shows hint labels, a
 second Esc does nothing, ↓ walks to a message and that message's Esc returns to the composer; the @ menu
 takes the first Esc; the TODO rail's input lands on its panel root, from which `F` and `Mod+1` still work;
-a Settings field's Esc still closes Settings; and the terminal's Esc reaches the shell with focus kept. It
+Esc from the Keyboard Settings filter returns to its section and then closes Settings. The terminal's Esc reaches the shell with focus kept. It
 also pins the Esc ladder: the TODO input → its panel → the chat feed (no ring, the center's accent line),
 and a Files row, the chat's own tab and a top-bar button straight to the feed; with a file in the center,
 a Files row, the file's tab and a terminal tab land in its Monaco editor with the tab unchanged, and

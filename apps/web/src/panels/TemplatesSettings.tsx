@@ -405,12 +405,15 @@ function TemplateRow({
 			onConfirm={() => void del()}
 			align="end"
 		>
-			<div
+			<fieldset
 				data-testid="template-row"
 				data-focus-row={template.name}
+				data-setting-row={`template/${template.scope}/${template.name}`}
+				tabIndex={-1}
+				aria-label={template.name}
 				data-name={template.name}
 				data-scope={template.scope}
-				className="group flex items-center gap-8 rounded-sm bg-control-bg px-12 py-8"
+				className="group flex items-center gap-8 rounded-sm bg-control-bg px-12 py-8 focus-visible:focus-ring-inset"
 			>
 				<div className="flex min-w-0 flex-1 flex-col">
 					<span className="truncate tr-text-ui text-text-default">{template.name}</span>
@@ -449,7 +452,7 @@ function TemplateRow({
 						</PopoverTrigger>
 					</IconTooltip>
 				</div>
-			</div>
+			</fieldset>
 		</ConfirmPopover>
 	);
 }

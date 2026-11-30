@@ -1,7 +1,7 @@
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { focusUnitStop } from "./settingsWalk";
 
 export const SETTINGS_ROWS_CONTAINER = "flex flex-col [&>*:last-child]:border-b-0";
@@ -28,27 +28,37 @@ export function SettingsRow({
 	className,
 }: SettingsRowProps) {
 	const t = useT();
+	const labelId = useId();
+	const descriptionId = useId();
 	return (
-		<div
+		<fieldset
 			data-testid={testId}
 			data-setting-row={settingId ?? testId ?? label}
 			data-setting-id={settingId}
 			data-changed={reset?.changed || undefined}
+			tabIndex={-1}
+			aria-labelledby={labelId}
+			aria-describedby={description ? descriptionId : undefined}
 			className={cn(
-				"flex flex-wrap items-center justify-between gap-12 py-12",
+				"flex min-w-0 flex-wrap items-center justify-between gap-12 py-12 focus-visible:focus-ring-inset",
 				!noBorder && "border-border-muted border-b",
 				className,
 			)}
 		>
 			<div className="flex min-w-160 flex-1 flex-col gap-2">
-				<span className="flex flex-wrap items-center gap-4 tr-text-ui text-text-default">
+				<span
+					id={labelId}
+					className="flex flex-wrap items-center gap-4 tr-text-ui text-text-default"
+				>
 					{label}
 					{reset?.changed ? (
 						<span className="text-primary tr-text-label-pill">{t("settings.row.changed")}</span>
 					) : null}
 				</span>
 				{description ? (
-					<span className="tr-text-metadata text-text-muted">{description}</span>
+					<span id={descriptionId} className="tr-text-metadata text-text-muted">
+						{description}
+					</span>
 				) : null}
 			</div>
 			<div className="flex max-w-full flex-wrap items-center gap-4">
@@ -74,6 +84,6 @@ export function SettingsRow({
 					</Button>
 				) : null}
 			</div>
-		</div>
+		</fieldset>
 	);
 }

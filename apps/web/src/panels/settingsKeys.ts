@@ -10,7 +10,17 @@ export interface SettingsPress {
 	readonly keyCode: number;
 }
 
-export type WalkKey = "up" | "down" | "home" | "end" | "left" | "right" | "reset" | "escape";
+export type WalkKey =
+	| "up"
+	| "down"
+	| "home"
+	| "end"
+	| "left"
+	| "right"
+	| "enter"
+	| "space"
+	| "reset"
+	| "escape";
 
 const ARROW_KEYS: Readonly<Record<string, WalkKey>> = {
 	ArrowUp: "up",
@@ -19,6 +29,8 @@ const ARROW_KEYS: Readonly<Record<string, WalkKey>> = {
 	ArrowRight: "right",
 	Home: "home",
 	End: "end",
+	Enter: "enter",
+	" ": "space",
 	Escape: "escape",
 };
 
@@ -37,12 +49,18 @@ export interface WalkContext {
 	readonly textEntry: boolean;
 	readonly multiline: boolean;
 	readonly onSide: boolean;
+	readonly inControl: boolean;
+	readonly onRow: boolean;
+	readonly nativeAction: boolean;
 }
 
 export type WalkAction =
 	| { readonly kind: "row"; readonly delta: 1 | -1 }
 	| { readonly kind: "edge"; readonly edge: "first" | "last" }
 	| { readonly kind: "side"; readonly delta: 1 | -1 }
+	| { readonly kind: "activate"; readonly space: boolean }
+	| { readonly kind: "along"; readonly delta: 1 | -1 }
+	| { readonly kind: "leave-control" }
 	| { readonly kind: "nav" }
 	| { readonly kind: "reset" }
 	| { readonly kind: "escape" };
@@ -56,14 +74,21 @@ export function walkAction(key: WalkKey | null, ctx: WalkContext): WalkAction | 
 		case "end":
 			return ctx.textEntry ? null : { kind: "edge", edge: key === "home" ? "first" : "last" };
 		case "right":
-			return ctx.textEntry ? null : { kind: "side", delta: 1 };
+			if (ctx.textEntry) return null;
+			return { kind: ctx.inControl ? "along" : "side", delta: 1 };
 		case "left":
 			if (ctx.textEntry) return null;
+			if (ctx.inControl) return { kind: "along", delta: -1 };
 			return ctx.onSide ? { kind: "side", delta: -1 } : { kind: "nav" };
+		case "enter":
+		case "space":
+			if (ctx.nativeAction) return null;
+			if (ctx.onRow) return { kind: "activate", space: key === "space" };
+			return ctx.inControl && !ctx.textEntry ? { kind: "leave-control" } : null;
 		case "reset":
 			return { kind: "reset" };
 		case "escape":
-			return { kind: "escape" };
+			return ctx.onSide || ctx.inControl ? { kind: "leave-control" } : { kind: "escape" };
 		default:
 			return null;
 	}

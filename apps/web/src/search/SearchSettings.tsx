@@ -22,10 +22,12 @@ export function SearchSettings({
 						: t("settings.keyboard.introUnbound")}
 				</p>
 			</div>
-			<div
+			<fieldset
 				data-setting-row="double-shift"
 				data-setting-id="double-shift"
-				className="flex items-start justify-between gap-16"
+				tabIndex={-1}
+				aria-label={t("settings.keyboard.doubleShift")}
+				className="flex min-w-0 items-start justify-between gap-16 focus-visible:focus-ring-inset"
 			>
 				<div className="flex flex-col gap-4">
 					<span className="tr-text-ui text-text-default">{t("settings.keyboard.doubleShift")}</span>
@@ -39,7 +41,7 @@ export function SearchSettings({
 					testId="settings-double-shift"
 					onCheckedChange={(checked) => useAppStore.getState().setDoubleShiftSearch(checked)}
 				/>
-			</div>
+			</fieldset>
 			{shortcuts ? (
 				<div data-setting-id="keyboard-shortcuts" className="flex flex-col gap-8">
 					<h4 className="tr-title-compact text-text-default">{t("settings.keyboard.shortcuts")}</h4>
