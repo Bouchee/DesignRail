@@ -271,7 +271,11 @@ import { requestPlanFix, reviewAllPlan, startPlanReview } from "./requestReview"
 import { withChangeLock, withReviewLock } from "./reviewLock";
 import { hostSearch, publishSearchText } from "./search";
 import { trailingSingleFlight } from "./sessionStateList";
-import { findWorkspaceReviewOutcome, scheduleLifecyclePass } from "./settledLifecycle";
+import {
+	findWorkspaceReviewOutcome,
+	scheduleLifecyclePass,
+	stampTerminalActivity,
+} from "./settledLifecycle";
 import {
 	clearChangesRequestedIfResolved,
 	isItemUnderActiveReview,
@@ -943,7 +947,7 @@ const handlers: WsHandlers = {
 	}),
 	"terminal.write": (p, ctx) => {
 		const workspaceId = writeTerminal(p.id, p.data, ctx.clientKey);
-		if (workspaceId) recordWorkspaceActivity(workspaceId);
+		stampTerminalActivity(workspaceId, p.data);
 		return { ok: true } as const;
 	},
 	"terminal.resize": (p, ctx) => {

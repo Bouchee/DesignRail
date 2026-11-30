@@ -34,6 +34,15 @@ export function stampSessionActivity(record: SessionStateRecord): void {
 	recordWorkspaceActivity(record.workspaceId);
 }
 
+export function stampTerminalActivity(workspaceId: string | null, data: string): void {
+	if (!workspaceId) return;
+	for (let offset = 0; offset < data.length; offset += 3) {
+		if (data.startsWith("\u001b[I", offset) || data.startsWith("\u001b[O", offset)) continue;
+		recordWorkspaceActivity(workspaceId);
+		return;
+	}
+}
+
 /**
  * Rows whose review state can still change the partition: live rows every pass, idle-settled rows at
  * most every 30 minutes (a PR opened from outside DesignRail must still surface), parked and complete

@@ -179,8 +179,11 @@ terminal tabs, settings, history/search and prompt-template CRUD. Projectless ch
 repository-only doors before Git work. A chat being deleted or pending retry cannot attach a session
 or terminal. Creation handoffs reserve the default process-free terminal before clearing their marker.
 
-State reports running, accepted terminal writes and actual HEAD movement stamp workspace activity;
-viewing a row or reading a result does not. Settling is a record operation; remove is teardown. PR
+State reports running, accepted terminal input and actual HEAD movement stamp workspace activity.
+Empty terminal chunks and chunks made entirely of complete focus reports (`ESC[I` or `ESC[O`) still
+follow the PTY write path and leave workspace activity and its coalescing mark alone. Mixed input
+and partial reports count as activity. Viewing a row or reading a result leaves activity alone.
+Settling updates the record. Removing tears down the workspace. PR
 mutations reactivate a workspace before network work and bind returned review identity to the branch
 actually used. Branch status measures the push repository for split origins, reporting unknown when
 that target cannot be read. Listing/five-minute maintenance refreshes mutable PR states with bounded
