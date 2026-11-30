@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { TodoStore } from "@thinkrail/todos/core";
 import {
 	defaultWorkspaceRow,
@@ -473,4 +473,146 @@ test("with no TODOs, the single newest disk chat opens as a fallback; older ones
 	await expect(
 		page.getByTestId("closed-chat-item").filter({ hasText: "older fallback chat" }),
 	).toBeVisible();
+});
+
+async function interceptChatCatalog(page: Page) {
+	let socket: WebSocketRoute | undefined;
+	let hold = false;
+	let replies = 0;
+	const held: Array<() => void> = [];
+	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+		socket = ws;
+		const server = ws.connectToServer();
+		const catalogs = new Set<string>();
+		ws.onMessage((message) => {
+			const request = JSON.parse(message.toString()) as { id?: string; method?: string };
+			if (request.method === "session.list" && request.id) catalogs.add(request.id);
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			const reply = JSON.parse(message.toString()) as { id?: string };
+			if (reply.id && catalogs.delete(reply.id)) {
+				const deliver = () => {
+					ws.send(message);
+					replies += 1;
+				};
+				if (hold) held.push(deliver);
+				else deliver();
+				return;
+			}
+			ws.send(message);
+		});
+	});
+	return {
+		holdReplies() {
+			hold = true;
+		},
+		releaseReplies() {
+			hold = false;
+			for (const reply of held.splice(0)) reply();
+		},
+		get heldCount() {
+			return held.length;
+		},
+		async reconnect() {
+			const before = replies;
+			if (!socket) throw new Error("Expected an open host socket");
+			await socket.close();
+			await expect.poll(() => replies).toBeGreaterThan(before);
+		},
+	};
+}
+
+const openChatTabs = (page: Page) => page.locator('[data-testid="editor-tab"][data-kind="chat"]');
+
+test("a closed chat and a peer's new chat stay in history after reconnect", async ({
+	page,
+	context,
+}) => {
+	const catalog = await interceptChatCatalog(page);
+	await openFixtureProject(page);
+	seedWorkspaceSession(repoCwd(), {
+		name: "kept across reconnect",
+		messages: [{ role: "user", text: "the current conversation", timestamp: BASE_TS }],
+	});
+	await enterDefaultWorkspace(page);
+	await expect(openChatTabs(page)).toContainText("kept across reconnect");
+
+	await page.getByTestId("new-chat").first().click();
+	await expect(openChatTabs(page)).toHaveCount(2);
+	const input = page.getByTestId("chat-input");
+	await input.fill("/name closed before reconnect");
+	await input.press("Enter");
+	const closed = openChatTabs(page).filter({ hasText: "closed before reconnect" });
+	await closed.getByTestId("editor-tab-close").click();
+	await expect(openChatTabs(page)).toHaveCount(1);
+
+	const peer = await context.newPage();
+	try {
+		await peer.goto("/");
+		await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await revealFirstProjectWorkspaces(peer);
+		await defaultWorkspaceRow(peer).click();
+		await expect.poll(() => peer.url()).toContain("/chats/");
+		const previousRoute = peer.url();
+		await peer.getByTestId("new-chat").first().click();
+		await expect.poll(() => peer.url()).not.toBe(previousRoute);
+		const peerInput = peer.getByTestId("chat-input");
+		await peerInput.fill("/name started by the peer");
+		await peerInput.press("Enter");
+		await expect(openChatTabs(peer).filter({ hasText: "started by the peer" })).toBeVisible();
+
+		await catalog.reconnect();
+		await expect(openChatTabs(page)).toHaveCount(1);
+		await expect(openChatTabs(page)).toHaveAttribute("data-active", "true");
+		await expect(openChatTabs(page)).toContainText("kept across reconnect");
+		await page.getByTestId("chat-history").first().click();
+		await expect(
+			page.getByTestId("closed-chat-item").filter({ hasText: "closed before reconnect" }),
+		).toBeVisible();
+		await page.getByTestId("closed-chat-item").filter({ hasText: "started by the peer" }).click();
+		await expect(openChatTabs(page)).toHaveCount(2);
+		await expect(openChatTabs(page).filter({ hasText: "started by the peer" })).toHaveAttribute(
+			"data-active",
+			"true",
+		);
+	} finally {
+		await peer.close();
+	}
+});
+
+test("closing the only restored chat before the catalog reply leaves the workspace empty", async ({
+	page,
+}) => {
+	const catalog = await interceptChatCatalog(page);
+	await openFixtureProject(page);
+	const older = seedWorkspaceSession(repoCwd(), {
+		name: "older disk chat",
+		messages: [{ role: "user", text: "the older chat", timestamp: BASE_TS }],
+	});
+	setMtime(older.path, BASE_TS);
+	const newest = seedWorkspaceSession(repoCwd(), {
+		name: "the restored chat",
+		messages: [{ role: "user", text: "the newer chat", timestamp: BASE_TS + 1_000 }],
+	});
+	setMtime(newest.path, BASE_TS + 1_000);
+	await enterDefaultWorkspace(page);
+	await expect(openChatTabs(page)).toContainText("the restored chat");
+
+	catalog.holdReplies();
+	await page.evaluate(() => {
+		window.history.replaceState(null, "", window.location.hash.replace(/\/chats\/[^/]+$/, ""));
+	});
+	await page.reload();
+	await expect(openChatTabs(page)).toContainText("the restored chat");
+	await expect.poll(() => catalog.heldCount).toBeGreaterThan(0);
+	await openChatTabs(page).getByTestId("editor-tab-close").click();
+	await expect(openChatTabs(page)).toHaveCount(0);
+	catalog.releaseReplies();
+
+	await page.getByTestId("chat-history").first().click();
+	await expect(
+		page.getByTestId("closed-chat-item").filter({ hasText: "older disk chat" }),
+	).toBeVisible();
+	await expect(openChatTabs(page)).toHaveCount(0);
 });

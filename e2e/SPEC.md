@@ -395,6 +395,10 @@ endpoint/surface-qualified local state; a tab initialized with cloned session st
 id and both tabs retain independent frames through reload; a simultaneous second page neither adopts peer
 file/terminal/chat placement nor misses the peer-created chat's history-only domain event; custom preset CRUD synchronizes, the local default drives explicit frame Reset, and Apply affects only its page. A pristine or invalid local document starts directly from Balanced, and the suite asserts that no current-layout request exists.
 
+Chat history coverage distinguishes a reconnect in the same page from fresh entry after reload.
+Holding the first session list lets a restored tab close before reconciliation and exposes any late
+automatic placement that would reopen it or replace it with a historical chat.
+
 Bottom-workbench coverage retains all four alignments with real side-stack ownership of excluded lower
 corners, live alignment during side resizing and narrow-width compression, pointer/keyboard persistence of
 only the separator-owned side ratio, separator hit areas that leave the preceding panel's scrollbar edge alone, independent height/group resizing, zero-body-space folding with

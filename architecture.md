@@ -50,7 +50,11 @@ native actions and physical assets. Agent, Git and PTY behavior lives in shared 
    preference persistence is qualified by backend profile; the desktop's dynamic loopback port is not
    persisted as a host identity.
 5. **Window-local layout.** Panels are layout-agnostic. Each window owns its layout, navigation and
-   focus. The host owns domain state. Workspace resources never move another window's panels.
+   focus. The host owns domain state. Workspace resources never move another window's panels. Each
+   workspace gets one passive chat-opening attempt per page lifetime. Switching workspaces and
+   reconnecting keep the same attempt. Reloading starts a new page. Reconnect refreshes the catalog
+   and keeps closed chats and later arrivals in history. The
+   [chat reconciliation spec](apps/web/src/shell/chatReconciliation/SPEC.md) owns retry and focus rules.
 6. **Workspaces are real Git worktrees.** A project owns workspaces with their own branches and cwd.
    The explicit Default workspace uses the project directory; attached external worktrees stay
    user-owned. Projectless chats live in application-owned scratch folders. Git/PR, editor, Diff,
