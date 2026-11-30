@@ -1,9 +1,11 @@
 import {
+	CHAT_ATTACHMENTS_ROUTE,
 	type PromptHit,
 	type ResourceKind,
 	sameModel,
 	type TemplateInfo,
 	type ThinkingLevel,
+	withAttachedFiles,
 } from "@thinkrail/contracts";
 import { t as translate, useT } from "@thinkrail/locales/react";
 import { focusAndReveal } from "@thinkrail/ui/focus";
@@ -26,7 +28,17 @@ import {
 	useAppStore,
 	workspaceName,
 } from "@/store";
-import { errorText, getTransport, hostUrl, watchMcpWorkspace, wsErrorCode } from "@/transport";
+import {
+	attachmentFailureText,
+	errorText,
+	getTransport,
+	hostUrl,
+	releaseAttachmentUploads,
+	supportsChatAttachments,
+	uploadPromptFiles,
+	watchMcpWorkspace,
+	wsErrorCode,
+} from "@/transport";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
 import ChatTranscript, { type ChatTranscriptHandle } from "./ChatTranscript";
@@ -99,6 +111,7 @@ export default function ChatView({
 	const imageDraft = useAppStore(
 		(s) => s.sessions[sessionId]?.promptImages ?? EMPTY_RUNTIME.promptImages,
 	);
+	const acceptsFiles = useAppStore((s) => supportsChatAttachments(s.protocolVersion));
 	const imageOwner = useMemo<PromptImagesOwner>(
 		() => ({
 			state: imageDraft,
@@ -610,8 +623,12 @@ export default function ChatView({
 		text: string,
 		attachments: ChatAttachment[],
 		behavior: SubmitBehavior,
-	): ComposerSubmitDisposition => {
+		upload?: { files: File[]; signal: AbortSignal },
+	): ComposerSubmitDisposition | Promise<ComposerSubmitDisposition> => {
 		const nativeCommand = parseNativeChatCommand(text, canRenameChat);
+		if (nativeCommand && upload) {
+			return { accepted: false, reason: t("chat.attachments.removeForCommand") };
+		}
 		if (nativeCommand?.kind === "name") {
 			const prepared = prepareNameChatCommand(nativeCommand.title, attachments.length > 0);
 			if ("reason" in prepared) return { accepted: false, reason: prepared.reason };
@@ -632,6 +649,42 @@ export default function ChatView({
 					toast.error(errorText(error), translate("chat.compaction.failed")),
 				);
 			return { accepted: true };
+		}
+		if (upload) {
+			const origin = useAppStore.getState();
+			const originRuntime = origin.sessions[sessionId];
+			if (!originRuntime) return { accepted: false, reason: t("chat.attachments.uploadFailed") };
+			const base = hostUrl(CHAT_ATTACHMENTS_ROUTE);
+			return uploadPromptFiles(upload.files, workspaceId, upload.signal).then(
+				(receipts): ComposerSubmitDisposition => {
+					const current = useAppStore.getState();
+					const runtime = current.sessions[sessionId];
+					if (
+						upload.signal.aborted ||
+						current.status !== "connected" ||
+						current.connectionGeneration !== origin.connectionGeneration ||
+						runtime?.promptImages !== originRuntime.promptImages ||
+						runtime.draft !== originRuntime.draft ||
+						!selectWorkspaceById(current, workspaceId)
+					) {
+						void releaseAttachmentUploads(receipts, workspaceId, base);
+						return { accepted: false, reason: t("chat.attachments.uploadFailed") };
+					}
+					performSend(
+						withAttachedFiles(
+							text,
+							receipts.map(({ path }) => path),
+						),
+						attachments,
+						behavior,
+					);
+					return { accepted: true };
+				},
+				(error): ComposerSubmitDisposition => ({
+					accepted: false,
+					reason: attachmentFailureText(error),
+				}),
+			);
 		}
 		performSend(text, attachments, behavior);
 		return { accepted: true };
@@ -974,6 +1027,7 @@ export default function ChatView({
 					value={draft}
 					onChange={(v) => useAppStore.getState().setChatDraft(sessionId, v)}
 					imageOwner={imageOwner}
+					acceptsFiles={acceptsFiles}
 					isStreaming={isStreaming}
 					awaitingResponse={awaitingResponse}
 					growthLimit={composerGrowthLimit}

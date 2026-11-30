@@ -158,6 +158,12 @@ Workspace removal, live or reconciled on reconnect, cancels its active MCP login
 `provider.loginCancel` after retiring the local modal. Late login frames for tombstoned workspaces are cancelled instead of installed; the MCP start
 response path does the same if removal preceded its acknowledgement. Cancellation is best-effort over
 the existing reconnect-safe request transport; the host's bounded probe lifetime remains the final cleanup.
+**Prompt file uploads** (`attachments.ts`): `supportsChatAttachments` reads the Host capability.
+`uploadPromptFiles(files, workspaceId | undefined, signal)` sends raw browser `File` bodies with the
+guard header. A workspace upload returns a worktree-relative path and a cleanup receipt. A staged
+upload returns an opaque attachment ID. It rejects unsuccessful or mismatched receipts and releases
+any earlier successes in the batch. `releaseAttachmentUploads` sends the corresponding guarded DELETE.
+
 **Client error reports** (`errorReports.ts`): `installClientErrorReporting()` listens for window `error` /
 `unhandledrejection`, and `reportClientError(clientErrorReport(kind, error, boundary?))` forwards the raw
 class and the stack with the message cut out of it (a V8 stack header repeats the message, and its lines
@@ -174,7 +180,8 @@ source-map registry or vendor client. The host validates untrusted reports for l
   `supportsPlanSummaryGeneration`, `supportsChangeMutations`, `supportsRichAnchors`, `supportsTurnChanges`,
   `supportsUserThemes`, `supportsFonts`, `supportsExtensionSettings`, `supportsKeybindings`,
   `updateKeybindings`, `supportsSpeech`, `openSpeechSocket`,
-  `hostUrl`, `uploadUserFont`, `respondToTool`,
+  `hostUrl`, `uploadUserFont`, `supportsChatAttachments`, `uploadPromptFiles`, `releaseAttachmentUploads`,
+  `attachmentFailureText`, `respondToTool`,
   `supportsTextSearch` (v112 — Find in Files asks `search.text` and listens on `search.textResults` only of a
   host that serves them; against an older host the palette hides the command and the window opened by the
   chord says the host needs an update),
@@ -187,7 +194,7 @@ source-map registry or vendor client. The host validates untrusted reports for l
   exported because `Shell` must drop user themes (cached or from an earlier host) once a host that cannot
   serve theme files has welcomed it; `supportsFonts` (v102) gates the same way for the font settings and the
   custom-font snapshot (`fonts.list`, refreshed on every welcome and `fonts.changed`), and `uploadUserFont`
-  is the one binary upload — a `PUT` of the raw file to the host's `/fonts/` route with the upload guard
+  sends a `PUT` of the raw file to the host's `/fonts/` route with the upload guard
   header, answered by that file's `UserFontFile` entry — while `hostUrl` resolves a host-relative path
   (custom face URLs, and chat image references through `chat`'s `ChatMediaContext`) against the endpoint; `supportsExtensionSettings` (v105) lets `ExtensionsSettings`
   offer per-extension setting switches only to a host that stores `extensionSettings`;

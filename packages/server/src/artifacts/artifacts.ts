@@ -31,6 +31,7 @@ import { seedArtifactsDir } from "@thinkrail/shared/artifactsDir";
 import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	DELETE_CLAIM_PREFIX,
+	WORKSPACE_ATTACHMENTS_DIR,
 	WORKSPACE_CONTEXT_DIR,
 	WORKSPACE_TODOS_DIR,
 } from "@thinkrail/shared/paths";
@@ -171,7 +172,9 @@ function normalizedPath(path: string): boolean {
 export function isArtifactPath(path: string): boolean {
 	if (!normalizedPath(path)) return false;
 	if (!path.startsWith(CONTEXT_PREFIX) || path === SCAFFOLD) return false;
-	return path !== WORKSPACE_TODOS_DIR && !path.startsWith(`${WORKSPACE_TODOS_DIR}/`);
+	return ![WORKSPACE_TODOS_DIR, WORKSPACE_ATTACHMENTS_DIR].some(
+		(dir) => path === dir || path.startsWith(`${dir}/`),
+	);
 }
 
 export function touchesArtifacts(path: string): boolean {

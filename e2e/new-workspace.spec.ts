@@ -172,8 +172,9 @@ test("folder-mode Start with an empty prompt lands in a fresh chat in the Defaul
 test("the start prompt shares template completion and slot behavior without live-only commands", async ({
 	page,
 }) => {
-	const templateFile = join(E2E_FIXTURE_REPO, ".raildesign", "prompts", "workspace-kickoff.md");
-	mkdirSync(join(E2E_FIXTURE_REPO, ".raildesign", "prompts"), { recursive: true });
+	const { repo } = seedRemoteProject("workspace-kickoff-template");
+	const templateFile = join(repo, ".raildesign", "prompts", "workspace-kickoff.md");
+	mkdirSync(join(repo, ".raildesign", "prompts"), { recursive: true });
 	writeFileSync(
 		templateFile,
 		`---
@@ -183,11 +184,13 @@ argument-hint: "[topic] [check]"
 Prepare $1 and verify \${2:-tests}.
 `,
 	);
+	git(repo, "add", ".raildesign/prompts");
+	git(repo, "commit", "-m", "Commit the kickoff template to the base branch");
+	git(repo, "push", "origin", "main");
 
 	try {
-		await openFixtureProject(page);
-		await page.getByTestId("add-workspace").first().click();
-		const dialog = page.getByTestId("new-workspace-dialog");
+		await openAppFresh(page);
+		const dialog = await openPickedProjectWorkspaceDialog(page, repo);
 		const prompt = dialog.getByTestId("ws-prompt");
 
 		await prompt.fill("/compact");
@@ -220,7 +223,123 @@ Prepare $1 and verify \${2:-tests}.
 			"Prepare parser and verify tests.",
 		);
 	} finally {
-		rmSync(templateFile, { force: true });
+		writeFileSync(E2E_PICK_DIR_POINTER, E2E_FIXTURE_REPO);
+	}
+});
+
+test("new worktree previews its selected branch and discards late catalogs and template bodies", async ({
+	page,
+}) => {
+	const { repo } = seedRemoteProject("workspace-ref-resources");
+	const promptDir = join(repo, ".raildesign", "prompts");
+	const template = join(promptDir, "ref-check.md");
+	mkdirSync(promptDir, { recursive: true });
+	writeFileSync(template, "---\ndescription: Main template\n---\nMain body\n");
+	git(repo, "add", "-A");
+	git(repo, "commit", "-m", "Main branch template");
+	git(repo, "push", "origin", "main");
+	git(repo, "switch", "-c", "release");
+	writeFileSync(template, "---\ndescription: Release template\n---\nRelease body\n");
+	const skill = join(repo, ".agents", "skills", "release-reader");
+	mkdirSync(skill, { recursive: true });
+	writeFileSync(
+		join(skill, "SKILL.md"),
+		"---\nname: release-reader\ndescription: Release skill\n---\nBranch instructions\n",
+	);
+	git(repo, "add", "-A");
+	git(repo, "commit", "-m", "Release branch resources");
+	git(repo, "switch", "main");
+	const mainSha = gitText(repo, "rev-parse", "HEAD");
+	const mainCatalogs: Array<() => void> = [];
+	const releaseBodies: Array<() => void> = [];
+	let holdMainCatalog = true;
+	let holdReleaseBody = false;
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		const host = browser.connectToServer();
+		const held = new Map<string, Array<() => void>>();
+		browser.onMessage((message) => {
+			const request = JSON.parse(message.toString()) as {
+				id?: string;
+				method?: string;
+				params?: { baseRef?: string };
+			};
+			if (request.id) {
+				if (
+					holdMainCatalog &&
+					request.method === "template.list" &&
+					request.params?.baseRef === "origin/main"
+				)
+					held.set(request.id, mainCatalogs);
+				if (
+					holdReleaseBody &&
+					request.method === "template.get" &&
+					request.params?.baseRef === "release"
+				)
+					held.set(request.id, releaseBodies);
+			}
+			host.send(message);
+		});
+		host.onMessage((message) => {
+			const reply = JSON.parse(message.toString()) as { id?: string };
+			const queue = reply.id ? held.get(reply.id) : undefined;
+			if (reply.id && queue) {
+				held.delete(reply.id);
+				queue.push(() => browser.send(message));
+				return;
+			}
+			browser.send(message);
+		});
+	});
+
+	try {
+		await openAppFresh(page);
+		const dialog = await openPickedProjectWorkspaceDialog(page, repo);
+		const prompt = dialog.getByTestId("ws-prompt");
+		const branch = dialog.getByTestId("ws-branch-picker");
+		const chooseBase = async (name: string) => {
+			await branch.click();
+			await page.locator(`[data-testid="branch-option"][data-branch="${name}"]`).click();
+		};
+		const templateRow = dialog.getByTestId("slash-command").filter({ hasText: "/ref-check" });
+		const skillRow = dialog
+			.getByTestId("slash-command")
+			.filter({ hasText: "/skill:release-reader" });
+		await expect(branch).toContainText("origin/main");
+		await prompt.fill("/ref-check");
+		await expect.poll(() => mainCatalogs.length).toBeGreaterThan(0);
+		await chooseBase("release");
+		await expect(templateRow).toContainText("Release template");
+		holdMainCatalog = false;
+		for (const send of mainCatalogs.splice(0)) send();
+		await templateRow.click();
+		await expect(prompt).toHaveValue("Release body");
+
+		await prompt.fill("/skill:release");
+		await expect(skillRow).toHaveCount(0);
+		await dialog.getByTestId("ws-trust-project").click();
+		await expect(skillRow).toContainText("Release skill");
+		await skillRow.click();
+		await expect(prompt).toHaveValue("/skill:release-reader ");
+
+		holdReleaseBody = true;
+		await prompt.fill("/ref-check");
+		await templateRow.click();
+		await expect.poll(() => releaseBodies.length).toBe(1);
+		await chooseBase("main");
+		await expect(templateRow).toContainText("Main template");
+		for (const send of releaseBodies.splice(0)) send();
+		await expect(prompt).toHaveValue("/ref-check");
+		await templateRow.click();
+		await expect(prompt).toHaveValue("Main body");
+
+		await chooseBase("release");
+		await dialog.getByTestId("ws-target-default").click();
+		await prompt.fill("/ref-check");
+		await expect(templateRow).toContainText("Main template");
+		expect(gitText(repo, "rev-parse", "HEAD")).toBe(mainSha);
+		expect(gitText(repo, "status", "--porcelain")).toBe("");
+	} finally {
+		writeFileSync(E2E_PICK_DIR_POINTER, E2E_FIXTURE_REPO);
 	}
 });
 

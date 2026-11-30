@@ -62,7 +62,7 @@ export function dismissCreation(id: string): void {
 
 export function editAndRetryCreation(creation: WorkspaceCreation): void {
 	getTransport()
-		.request("workspace.dismissCreation", { id: creation.id })
+		.request("workspace.dismissCreation", { id: creation.id, keepAttachments: true })
 		.then(({ kickoff }) =>
 			useAppStore.getState().openWorkspaceRetry({
 				projectId: creation.projectId,

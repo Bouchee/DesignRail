@@ -54,7 +54,8 @@ ref off the workspace-create critical path.
   caller run prompt-free with its own environment and pins blob diagnostics to English; the captured runners'
   optional `opts.redactStderr` transforms diagnostics before any truncation or timeout wording (clone uses
   it for credential-bearing URL rewrites). `opts.network`
-  marks fetch/push solely so a no-output timeout can name the remote. `gitAsync` alone also passes
+  marks fetch/push solely so a no-output timeout can name the remote. `opts.maxOutputBytes` caps captured
+  output via the same bounded runner; a command exceeding it reports `ok: false`. `gitAsync` alone also passes
   `opts.idleTimeoutMs` (a silence deadline that output resets) and `opts.onStderr` (live stderr chunks)
   through to the runner — the shape of `workspaces`' long `checkout --progress`, which may run for hours but
   must not hang silently. **`gitRunHook(cwd, hook, args,

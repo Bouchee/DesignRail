@@ -1,5 +1,9 @@
-import { RiCloseLine as X } from "@remixicon/react";
-import { REQUEST_IMAGE_BASE64_BUDGET } from "@thinkrail/contracts";
+import { RiAttachment2 as Paperclip, RiCloseLine as X } from "@remixicon/react";
+import {
+	CHAT_ATTACHMENT_MAX_BYTES,
+	CHAT_ATTACHMENT_MAX_FILES,
+	REQUEST_IMAGE_BASE64_BUDGET,
+} from "@thinkrail/contracts";
 import { t as translate, useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
@@ -8,16 +12,19 @@ import {
 	type DragEvent,
 	type ReactNode,
 	useCallback,
+	useEffect,
 	useRef,
 	useState,
 } from "react";
 import { randomUuid } from "../lib";
 import {
 	newPromptImagesState,
+	type PromptFile,
 	type PromptImage,
 	type PromptImageError,
 	type PromptImagesState,
 } from "../store";
+import { releaseAttachmentUploads } from "../transport";
 import { FileChip } from "./FileChip";
 import { fileToAttachedImage } from "./imageAttachment";
 import type { ChatAttachment } from "./types";
@@ -30,19 +37,25 @@ export interface PromptImagesOwner {
 
 export interface PromptImagesController {
 	images: PromptImage[];
+	files: PromptFile[];
 	pending: number;
 	errors: PromptImageError[];
 	addFiles: (files: File[]) => void;
 	removeImage: (id: string) => void;
+	removeFile: (id: string) => void;
 	dismissError: (id: string) => void;
 	restore: (attachments: ChatAttachment[]) => void;
+	restoreFiles: (files: PromptFile[]) => void;
 	reset: () => void;
 }
 
 // Adapt a prompt input's paste/drop events onto the controller: forward dropped/pasted image files
 // (preventing the default insertion) while leaving text paste/drop untouched. Shared by every
 // prompt surface so image attachment behaves identically in the chat composer and the dialogs.
-export function imagePasteDropHandlers(controller: Pick<PromptImagesController, "addFiles">): {
+export function imagePasteDropHandlers(
+	controller: Pick<PromptImagesController, "addFiles">,
+	locked = false,
+): {
 	onPaste: (e: ClipboardEvent<HTMLElement>) => void;
 	onDrop: (e: DragEvent<HTMLElement>) => void;
 } {
@@ -51,21 +64,51 @@ export function imagePasteDropHandlers(controller: Pick<PromptImagesController, 
 			const files = [...e.clipboardData.files];
 			if (files.length === 0) return;
 			e.preventDefault();
-			controller.addFiles(files);
+			if (!locked) controller.addFiles(files);
 		},
 		onDrop: (e) => {
 			const files = [...e.dataTransfer.files];
 			if (files.length === 0) return;
 			e.preventDefault();
-			controller.addFiles(files);
+			if (!locked) controller.addFiles(files);
 		},
 	};
 }
 
-export function usePromptImages(owner?: PromptImagesOwner): PromptImagesController {
+function isPromptImage(file: File): boolean {
+	return file.type.startsWith("image/") && file.type !== "image/svg+xml";
+}
+
+export function usePromptUpload() {
+	const current = useRef<AbortController | null>(null);
+	const [uploading, setUploading] = useState(false);
+	useEffect(() => () => current.current?.abort(), []);
+	const begin = () => {
+		if (current.current) return null;
+		const controller = new AbortController();
+		current.current = controller;
+		setUploading(true);
+		return controller;
+	};
+	const finish = (controller: AbortController) => {
+		if (current.current !== controller) return;
+		current.current = null;
+		setUploading(false);
+	};
+	const cancel = () => {
+		const controller = current.current;
+		if (controller) controller.abort();
+	};
+	return { begin, finish, cancel, uploading };
+}
+
+export function usePromptImages(
+	owner?: PromptImagesOwner,
+	acceptFiles = false,
+): PromptImagesController {
 	const [local, setLocal] = useState(newPromptImagesState);
 	const localRef = useRef(local);
-	const { images, pending, errors } = owner?.state ?? local;
+	const { images, files, pending, errors } = owner?.state ?? local;
 	const read = useCallback(() => owner?.read() ?? localRef.current, [owner]);
 	const update = useCallback(
 		(change: (current: PromptImagesState) => PromptImagesState) => {
@@ -80,7 +123,34 @@ export function usePromptImages(owner?: PromptImagesOwner): PromptImagesControll
 
 	const addFiles = useCallback(
 		(files: File[]) => {
-			const picked = files.filter((f) => f.type.startsWith("image/"));
+			const picked = files.filter(isPromptImage);
+			if (acceptFiles) {
+				const added: PromptFile[] = [];
+				const refused: PromptImageError[] = [];
+				const remaining = CHAT_ATTACHMENT_MAX_FILES - read().files.length;
+				for (const file of files) {
+					if (isPromptImage(file)) continue;
+					if (file.size > CHAT_ATTACHMENT_MAX_BYTES || added.length >= remaining) {
+						refused.push({
+							id: randomUuid(),
+							name: file.name,
+							reason:
+								file.size > CHAT_ATTACHMENT_MAX_BYTES
+									? translate("chat.attachments.tooLarge")
+									: translate("chat.attachments.tooMany", { limit: CHAT_ATTACHMENT_MAX_FILES }),
+						});
+					} else {
+						added.push({ id: randomUuid(), name: file.name, file });
+					}
+				}
+				if (added.length || refused.length) {
+					update((current) => ({
+						...current,
+						files: [...current.files, ...added],
+						errors: [...current.errors, ...refused],
+					}));
+				}
+			}
 			if (picked.length === 0) return;
 			const startedGeneration = read().generation;
 			update((current) => ({ ...current, pending: current.pending + picked.length }));
@@ -128,7 +198,7 @@ export function usePromptImages(owner?: PromptImagesOwner): PromptImagesControll
 				),
 			);
 		},
-		[read, update],
+		[acceptFiles, read, update],
 	);
 
 	const removeImage = useCallback(
@@ -138,6 +208,14 @@ export function usePromptImages(owner?: PromptImagesOwner): PromptImagesControll
 				images: current.images.filter((p) => p.id !== id),
 			})),
 		[update],
+	);
+	const removeFile = useCallback(
+		(id: string) => {
+			const removed = read().files.find((file) => file.id === id);
+			if (removed && "attachmentId" in removed) void releaseAttachmentUploads([removed]);
+			update((current) => ({ ...current, files: current.files.filter((file) => file.id !== id) }));
+		},
+		[read, update],
 	);
 
 	const dismissError = useCallback(
@@ -166,8 +244,67 @@ export function usePromptImages(owner?: PromptImagesOwner): PromptImagesControll
 	const reset = useCallback(() => {
 		update(newPromptImagesState);
 	}, [update]);
+	const restoreFiles = useCallback(
+		(additions: PromptFile[]) => {
+			if (additions.length === 0) return;
+			update((current) => ({ ...current, files: [...additions, ...current.files] }));
+		},
+		[update],
+	);
 
-	return { images, pending, errors, addFiles, removeImage, dismissError, restore, reset };
+	return {
+		images,
+		files,
+		pending,
+		errors,
+		addFiles,
+		removeImage,
+		removeFile,
+		dismissError,
+		restore,
+		restoreFiles,
+		reset,
+	};
+}
+
+export function AttachFilesButton({
+	controller,
+	disabled,
+	refocus,
+}: {
+	controller: Pick<PromptImagesController, "addFiles">;
+	disabled: boolean;
+	refocus: () => void;
+}) {
+	const t = useT();
+	const input = useRef<HTMLInputElement>(null);
+	return (
+		<>
+			<input
+				ref={input}
+				type="file"
+				multiple
+				hidden
+				tabIndex={-1}
+				data-testid="prompt-file-input"
+				disabled={disabled}
+				onChange={(event) => {
+					const files = [...(event.currentTarget.files ?? [])];
+					event.currentTarget.value = "";
+					if (disabled || files.length === 0) return;
+					controller.addFiles(files);
+					refocus();
+				}}
+			/>
+			<IconButton
+				icon={Paperclip}
+				label={t("chat.attachments.choose")}
+				data-testid="prompt-attach-files"
+				disabled={disabled}
+				onClick={() => input.current?.click()}
+			/>
+		</>
+	);
 }
 
 export function PromptImageChips({
@@ -175,15 +312,20 @@ export function PromptImageChips({
 	leading,
 	testId = "composer-images",
 	className = "px-12 pt-12",
+	locked = false,
+	cancelUpload,
 }: {
 	controller: PromptImagesController;
 	leading?: ReactNode;
 	testId?: string;
 	className?: string;
+	locked?: boolean;
+	cancelUpload?: (() => void) | undefined;
 }) {
 	const t = useT();
-	const { images, pending, errors, removeImage, dismissError } = controller;
-	if (!leading && images.length === 0 && pending === 0 && errors.length === 0) return null;
+	const { images, files, pending, errors, removeImage, removeFile, dismissError } = controller;
+	if (!leading && images.length === 0 && files.length === 0 && pending === 0 && errors.length === 0)
+		return null;
 	return (
 		<div className={cn("flex flex-wrap gap-4", className)} data-testid={testId}>
 			{leading}
@@ -200,6 +342,7 @@ export function PromptImageChips({
 						<button
 							type="button"
 							aria-label={t("common.dismiss")}
+							disabled={locked}
 							onClick={() => dismissError(err.id)}
 							className="hover:opacity-80"
 						>
@@ -223,11 +366,43 @@ export function PromptImageChips({
 							icon={X}
 							size="s"
 							label={t("chat.promptImages.remove")}
+							disabled={locked}
 							onClick={() => removeImage(img.id)}
 						/>
 					}
 				/>
 			))}
+			{files.map((file) => (
+				<FileChip
+					key={file.id}
+					data-testid="prompt-attachment"
+					title={file.name}
+					label={file.name}
+					trailing={
+						<IconButton
+							icon={X}
+							size="s"
+							label={t("chat.attachments.remove", { name: file.name })}
+							disabled={locked}
+							onClick={() => removeFile(file.id)}
+						/>
+					}
+				/>
+			))}
+			{cancelUpload ? (
+				<FileChip
+					data-testid="prompt-uploading"
+					label={t("chat.attachments.uploading")}
+					trailing={
+						<IconButton
+							icon={X}
+							size="s"
+							label={t("chat.attachments.cancelUpload")}
+							onClick={cancelUpload}
+						/>
+					}
+				/>
+			) : null}
 			{pending > 0 ? (
 				<FileChip
 					data-testid="composer-image-pending"

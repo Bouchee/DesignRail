@@ -411,7 +411,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `interruptWorkspaceCreations`, `replayPendingHandoffs`, `stopWorkspaceCreations`,
   `setWorkspaceCreationHandoff`, `CreationHandoff`,
   `setWorkspaceCreationPublisher`, `WorkspaceCreationEvent`, `creationOwnsPath`, `listExistingWorktrees`,
-  `openExistingWorktree`,
+  `openExistingWorktree`, `withRefResourcePreview`,
   `listWorkspaces`, `listWorkspaceRecords`, `listAllWorkspaceRecords`, `resolveWorkspacePath`, `forgetWorkspace`,
   `reclaimWorktree`, `removeWorkspace`,
   `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
@@ -427,3 +427,13 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
 - **Allowed deps:** `projects` (repo lookup), `git` (the runner), `persistence`, `log`; `contracts`;
   `@thinkrail/shared/artifactsDir` (the scratch-dir seeding), `@thinkrail/shared/codedError`; Node.
 - **Forbidden:** `host`; reaching into another feature's internals (use its barrel).
+
+## Base branch resource preview
+
+`withRefResourcePreview(repo, baseRef, roots, read)` resolves an anchored local or configured remote
+branch to a commit. The supplied roots define the resource files the caller can read. It reads regular
+committed Git blobs into a private temporary directory for the existing metadata parsers and removes the
+directory on success or failure. It leaves the checkout and index untouched and runs neither working-tree
+filters nor resource content. Symlink, Git link, nonportable name and oversized file entries are omitted.
+Each call has a shared Git deadline and bounds for tree output, per-file bytes, total bytes and file count.
+An invalid or unavailable branch rejects. The caller retains project and resource admission authority.

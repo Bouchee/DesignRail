@@ -4,7 +4,6 @@ import type {
 	OpenBranchReview,
 	ReviewComment,
 	ReviewSendResult,
-	TemplateReadLocation,
 	ThinkingLevel,
 	WireModel,
 	Workspace,
@@ -16,6 +15,7 @@ import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
 	isSpeechModel,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
+	withAttachedFiles,
 } from "@thinkrail/contracts";
 import { z } from "zod";
 import {
@@ -174,13 +174,7 @@ import {
 import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "../settings";
 import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
 import { cancelSpeechInstall, installSpeech, removeSpeech } from "../speech";
-import {
-	deleteTemplate,
-	getTemplate,
-	listTemplates,
-	saveTemplate,
-	templateDirs,
-} from "../templates";
+import { deleteTemplate, saveTemplate, templateDirs } from "../templates";
 import {
 	attachTerminal,
 	closeTerminalTab,
@@ -239,6 +233,11 @@ import {
 	workspaceDiffStats,
 } from "../workspaces";
 import { ackSend } from "./ackSend";
+import {
+	bindKickoffAttachments,
+	settleStagedAttachments,
+	validateKickoffAttachments,
+} from "./attachments";
 import { startChatSession } from "./chatSession";
 import {
 	assertChatOpen,
@@ -273,6 +272,11 @@ import {
 	reloadLiveSessions,
 } from "./mcp";
 import { resolveNewChatModel } from "./newChatModel";
+import {
+	getPromptTemplate,
+	listProjectSkillCommands,
+	listPromptTemplates,
+} from "./refResourcePreview";
 import { requestPlanFix, reviewAllPlan, startPlanReview } from "./requestReview";
 import { withChangeLock, withReviewLock } from "./reviewLock";
 import { hostSearch, publishSearchText } from "./search";
@@ -355,13 +359,18 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 	if (!kickoff) return {};
 	await ensureWatch(workspace.id, { prewarm: false });
 	const chat = await startChatSession(workspace, kickoff, { pick: true });
-	if (!kickoff.text && !kickoff.images?.length) return chat;
+	if (!kickoff.text && !kickoff.images?.length && !kickoff.attachmentIds?.length) return chat;
+	let attachments: Awaited<ReturnType<typeof bindKickoffAttachments>> | undefined;
 	try {
-		void promptSession(chat.sessionId, kickoff.text, kickoff.images).catch((error) =>
-			log.warn("workspace kickoff failed", error),
-		);
+		if (kickoff.attachmentIds?.length)
+			attachments = await bindKickoffAttachments(workspace.id, kickoff.attachmentIds);
+		const text = withAttachedFiles(kickoff.text, attachments?.paths ?? []);
+		const prompt = promptSession(chat.sessionId, text, kickoff.images);
+		attachments?.commit();
+		void prompt.catch((error) => log.warn("workspace kickoff failed", error));
 		return chat;
 	} catch (error) {
+		attachments?.rollback();
 		return { ...chat, kickoffError: error instanceof Error ? error.message : String(error) };
 	}
 };
@@ -389,18 +398,6 @@ function revealDataFolder(dir: string) {
 	mkdirSync(dir, { recursive: true });
 	revealInFileManager(dir);
 	return { ok: true } as const;
-}
-
-function resolveTemplateReadDirs(params: TemplateReadLocation) {
-	const { workspaceId, projectId } = params;
-	if (workspaceId !== undefined && projectId !== undefined) {
-		throw new Error("Template reads accept either workspaceId or projectId, not both");
-	}
-	if (workspaceId !== undefined) return templateDirs(getWorkspace(workspaceId).worktreePath);
-	if (projectId === undefined) return templateDirs();
-	const project = listProjects().find((candidate) => candidate.id === projectId);
-	if (!project) throw new Error(`Unknown project: ${projectId}`);
-	return templateDirs(project.path);
 }
 
 function fireReviewPrompt(
@@ -559,6 +556,7 @@ const handlers: WsHandlers = {
 	},
 	"workspace.create": (p) => (() => createWorkspace(p.projectId, p.name, p.baseRef))(),
 	"workspace.startCreate": (p) => {
+		if (p.kickoff?.attachmentIds !== undefined) validateKickoffAttachments(p.kickoff.attachmentIds);
 		const creation = startWorkspaceCreation(p.projectId, {
 			...(p.name ? { name: p.name } : {}),
 			...(p.baseRef ? { baseRef: p.baseRef } : {}),
@@ -574,7 +572,11 @@ const handlers: WsHandlers = {
 	},
 	"workspace.dismissCreation": async (p) => {
 		const dismissed = await dismissWorkspaceCreation(p.id);
-		return dismissed;
+		if (!dismissed.kickoff?.attachmentIds) return dismissed;
+		const { attachmentIds, ...kickoff } = dismissed.kickoff;
+		const keep = p.keepAttachments === true;
+		settleStagedAttachments(attachmentIds, keep);
+		return keep ? dismissed : { kickoff };
 	},
 	"workspace.listExisting": (params) => {
 		repositoryProject(params.projectId);
@@ -971,16 +973,7 @@ const handlers: WsHandlers = {
 		return closeTerminalTab(p.workspaceId, p.tabKey, p.force ?? false);
 	},
 
-	"skill.list": (params) => {
-		const { projectId } = params;
-		const project = listProjects().find((candidate) => candidate.id === projectId);
-		if (!project) throw new Error(`Unknown project: ${projectId}`);
-		return listSkillCommands(
-			project.path,
-			admissionContextFor(project, {}, getConfig().otherAgentSkills),
-			{ disabledExtensions: new Set(getConfig().disabledExtensions) },
-		);
-	},
+	"skill.list": listProjectSkillCommands,
 	"skills.state": (params) => {
 		const { workspaceId } = params;
 		const ws = getWorkspace(workspaceId);
@@ -1433,12 +1426,8 @@ const handlers: WsHandlers = {
 			return { sessions };
 		});
 	},
-	"template.list": (params) => ({
-		templates: listTemplates(resolveTemplateReadDirs(params)),
-	}),
-	"template.get": (p) => {
-		return getTemplate(resolveTemplateReadDirs(p), p.name, p.scope);
-	},
+	"template.list": listPromptTemplates,
+	"template.get": getPromptTemplate,
 	"template.save": (p) => {
 		const dirs = templateDirs(p.workspaceId ? getWorkspace(p.workspaceId).worktreePath : undefined);
 		return saveTemplate(dirs, p.scope, p.name, p.content);

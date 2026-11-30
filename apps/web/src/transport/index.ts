@@ -1,4 +1,10 @@
 export {
+	attachmentFailureText,
+	releaseAttachmentUploads,
+	supportsChatAttachments,
+	uploadPromptFiles,
+} from "./attachments";
+export {
 	clientErrorReport,
 	installClientErrorReporting,
 	reportClientError,

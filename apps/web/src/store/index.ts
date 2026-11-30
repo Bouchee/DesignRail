@@ -3,6 +3,7 @@ export type { ChatResourceScope } from "./chatResources";
 export type { McpRead, McpWorkspaceProjection } from "./mcp";
 export {
 	newPromptImagesState,
+	type PromptFile,
 	type PromptImage,
 	type PromptImageError,
 	type PromptImagesState,

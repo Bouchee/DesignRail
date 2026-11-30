@@ -59,10 +59,12 @@ import {
 } from "./ModelEffortPicker";
 import { isModelCommand, parseModelCommand } from "./nativeCommands";
 import {
+	AttachFilesButton,
 	imagePasteDropHandlers,
 	PromptImageChips,
 	type PromptImagesOwner,
 	usePromptImages,
+	usePromptUpload,
 } from "./promptImages";
 import { composerShiftTabOut, composerTranscriptStep } from "./transcriptNavigation";
 import type { ChatAttachment } from "./types";
@@ -178,6 +180,7 @@ interface ComposerProps {
 	value: string;
 	onChange: (value: string) => void;
 	imageOwner?: PromptImagesOwner;
+	acceptsFiles: boolean;
 	isStreaming: boolean;
 	awaitingResponse: boolean;
 	growthLimit: ComposerGrowthLimit;
@@ -205,7 +208,8 @@ interface ComposerProps {
 		text: string,
 		attachments: ChatAttachment[],
 		behavior: SubmitBehavior,
-	) => ComposerSubmitDisposition;
+		upload?: { files: File[]; signal: AbortSignal },
+	) => ComposerSubmitDisposition | Promise<ComposerSubmitDisposition>;
 	onAbort: () => void;
 	onEnterTranscript?: () => void;
 	onShiftTabOut?: () => boolean;
@@ -232,6 +236,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		value,
 		onChange,
 		imageOwner,
+		acceptsFiles,
 		isStreaming,
 		awaitingResponse,
 		growthLimit,
@@ -272,13 +277,14 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	const ref = useRef<HTMLTextAreaElement>(null);
 	const pickerRef = useRef<ModelEffortPickerHandle>(null);
 	const [caret, setCaret] = useState(0);
-	const attachedImages = usePromptImages(imageOwner);
-	const { images } = attachedImages;
+	const attachedImages = usePromptImages(imageOwner, acceptsFiles);
+	const { images, files } = attachedImages;
+	const upload = usePromptUpload();
 	const [submitError, setSubmitError] = useState<string | null>(null);
 	const pendingImages = attachedImages.pending;
 	useEffect(() => {
-		if (images.length === 0) setSubmitError(null);
-	}, [images.length]);
+		if (images.length === 0 && files.length === 0) setSubmitError(null);
+	}, [images.length, files.length]);
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
 	const [mentionDismissed, setMentionDismissed] = useState(false);
 	const [sendMenuOpen, setSendMenuOpen] = useState(false);
@@ -368,7 +374,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	}, []);
 
 	const canSubmit = (raw: string) =>
-		!dictating && !templatePending && pendingImages === 0 && (!!raw.trim() || images.length > 0);
+		!upload.uploading &&
+		!dictating &&
+		!templatePending &&
+		pendingImages === 0 &&
+		(!!raw.trim() || images.length > 0 || (acceptsFiles && files.length > 0));
 	const canSend = canSubmit(value);
 
 	const openModelPicker = (query: string) => {
@@ -384,20 +394,35 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			openModelPicker(modelQuery);
 			return;
 		}
-		const disposition = onSubmit(
-			text,
-			images.map(({ name, content }) => ({ name, content })),
-			behavior,
-		);
-		if (!disposition.accepted) {
-			setSubmitError(disposition.reason);
-			return;
-		}
-		setSubmitError(null);
-		onChange("");
-		attachedImages.reset();
-		recallIdxRef.current = null;
-		setSlotSession(null);
+		const localFiles = files.flatMap((entry) => ("file" in entry ? [entry.file] : []));
+		const controller = localFiles.length ? upload.begin() : null;
+		if (localFiles.length && !controller) return;
+		const send = async () => {
+			const result = onSubmit(
+				text,
+				images.map(({ name, content }) => ({ name, content })),
+				behavior,
+				controller ? { files: localFiles, signal: controller.signal } : undefined,
+			);
+			const disposition = result instanceof Promise ? await result : result;
+			if (controller?.signal.aborted) return;
+			if (!disposition.accepted) {
+				setSubmitError(disposition.reason);
+				return;
+			}
+			setSubmitError(null);
+			onChange("");
+			attachedImages.reset();
+			recallIdxRef.current = null;
+			setSlotSession(null);
+		};
+		void send()
+			.catch(() => {
+				if (!controller?.signal.aborted) setSubmitError(t("chat.attachments.uploadFailed"));
+			})
+			.finally(() => {
+				if (controller) upload.finish(controller);
+			});
 	};
 
 	const pickMention = (c: MentionCandidate) => {
@@ -430,15 +455,22 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 	};
 
 	useImperativeHandle(handleRef, () => ({
-		insertText: (text: string) => replaceDraft(text),
+		insertText: (text: string) => {
+			if (!upload.uploading) replaceDraft(text);
+		},
 		pasteText: (text: string) => {
+			if (upload.uploading) return;
 			const start = ref.current?.selectionStart ?? value.length;
 			const end = ref.current?.selectionEnd ?? start;
 			replaceDraft(`${value.slice(0, start)}${text}${value.slice(end)}`, start + text.length);
 		},
-		insertAndSubmit: (text: string, behavior: SubmitBehavior) =>
-			canSubmit(text) ? submitText(text, behavior) : replaceDraft(text),
+		insertAndSubmit: (text: string, behavior: SubmitBehavior) => {
+			if (upload.uploading) return;
+			if (canSubmit(text)) submitText(text, behavior);
+			else replaceDraft(text);
+		},
 		insertTemplate: (parsed: ParsedTemplate) => {
+			if (upload.uploading) return;
 			const transition = beginTemplateSlotSession(parsed);
 			recallIdxRef.current = null;
 			setSubmitError(null);
@@ -461,7 +493,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		ownsEscape: () =>
 			ref.current !== null &&
 			ref.current === document.activeElement &&
-			(menuOpen || slots !== null),
+			(upload.uploading || menuOpen || slots !== null),
 	}));
 
 	const submit = (behavior: SubmitBehavior) => {
@@ -478,6 +510,15 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
 		if (isImeComposing(e.nativeEvent)) return;
+		if (upload.uploading) {
+			if (e.key === "Escape") {
+				e.preventDefault();
+				e.stopPropagation();
+				upload.cancel();
+			}
+			if (e.key === "Enter") e.preventDefault();
+			return;
+		}
 		const local = keys.match(e.nativeEvent);
 		if (onEnterTranscript && local === "composer.enterTranscript") {
 			e.preventDefault();
@@ -584,7 +625,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		}
 	};
 
-	const { onPaste, onDrop } = imagePasteDropHandlers(attachedImages);
+	const { onPaste, onDrop } = imagePasteDropHandlers(attachedImages, upload.uploading);
 
 	return (
 		<fieldset
@@ -658,6 +699,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 
 			<PromptImageChips
 				controller={attachedImages}
+				locked={upload.uploading}
+				cancelUpload={upload.uploading ? upload.cancel : undefined}
 				leading={
 					submitError ? (
 						<FileChip
@@ -681,6 +724,13 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 					)}
 				>
 					<div className="col-start-1 row-start-2 flex min-w-0 items-center self-end">
+						{acceptsFiles ? (
+							<AttachFilesButton
+								controller={attachedImages}
+								disabled={upload.uploading}
+								refocus={() => ref.current?.focus()}
+							/>
+						) : null}
 						<ModelEffortPicker
 							ref={pickerRef}
 							models={models}
@@ -759,6 +809,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 							data-dictation-fallback
 							data-focus-default
 							value={value}
+							readOnly={upload.uploading}
 							onScroll={syncBackdropScroll}
 							onChange={(e) => {
 								const next = e.target.value;

@@ -33,6 +33,8 @@ Standalone chats and their children do not receive them.
 The filesystem is the source of truth.
 The index is a derived read cache.
 It scans paths in name order and ignores generated, dependency and assistant scratch directories.
+The workspace's `.raildesign/context/attachments` input subtree is outside the index and all spec
+tool paths, including uploaded Markdown with valid frontmatter.
 It checks each file's modification time and size on every read.
 Changed or new files are parsed again.
 Missing files leave the index.
@@ -58,7 +60,7 @@ The host adds this rule to SDK instructions.
 
 ## Dependencies and checks
 
-Allow the server extension API, TypeBox, shared output helpers, YAML and Node built-ins.
+Allow the server extension API, TypeBox, shared output and workspace path helpers, YAML and Node built-ins.
 The core has no SDK or host dependency.
 Tools access the core through its barrel.
 Do not import server or UI internals.

@@ -590,6 +590,12 @@ keeps the gh-less behaviour; `THINKRAIL_GH_OFFLINE` still keeps `pr.open` on the
 deletes the scenario and log and unsets the ssh config. The host caches repository merge settings per origin
 URL for the whole run, so a spec that sets its own repository settings names its own repository.
 
+`composer-attachments.spec.ts` sends real browser uploads to the fixture Host. It checks name
+collisions, image preservation, cancel and retry, paste/drop draft ownership, and first-turn paths
+for Worktree, Default, and projectless Chat. The tests read fixture bytes from the owning workspace.
+`new-workspace.spec.ts` commits different template and Skill metadata to two local fixture branches.
+It delays old catalog and template-body replies while a new base is selected to test stale-response handling.
+
 **Voice input** (`voice-input.spec.ts`) never reaches NVIDIA's servers or a microphone.
 - Every host gets `THINKRAIL_SPEECH_MANIFEST` pointing at the lane's `speech-fixture/manifest.json`, which
   global setup writes (`fixtures/speech.ts`):
@@ -604,6 +610,8 @@ URL for the whole run, so a spec that sets its own repository settings names its
 - The host boots before the manifest exists (see below) and logs one unreadable-manifest warning. The
   spec's `beforeAll` runs `speech.remove`, which re-reads it.
 - The spec is serial and skipped on Windows, where the wrapper is a POSIX shell script.
+- The composer tests exercise the resting mic without focus, split chat panes, read-only inputs, and
+  the recording's target. The microphone follows pane resize, and closing a dictated field releases it.
 - `voice-field-writers.spec.ts` bundles `apps/web/src/speech/field.ts` through
   `fixtures/speechFieldsEntry.ts` (with `bun build --format=iife`) into a bare page, and drives the
   writers directly in Chromium.

@@ -1,5 +1,6 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, normalize, relative, sep, win32 } from "node:path";
+import { WORKSPACE_ATTACHMENTS_DIR } from "@thinkrail/shared/paths";
 import { buildGraph, type SpecGraph } from "./graph.ts";
 import { FIELDS, type Frontmatter, isSpec, parseFile, scalar } from "./parse.ts";
 import type { SpecContentEntry } from "./query.ts";
@@ -70,6 +71,11 @@ function fold(name: string): string {
 
 function isIgnoredName(name: string): boolean {
 	return IGNORED_DIRS.has(fold(name));
+}
+
+function isAttachmentInput(path: string): boolean {
+	const folded = fold(path);
+	return folded === WORKSPACE_ATTACHMENTS_DIR || folded.startsWith(`${WORKSPACE_ATTACHMENTS_DIR}/`);
 }
 
 export type SegmentResolution = { name: string } | { error: string };
@@ -145,6 +151,8 @@ export function resolveSpecPath(root: string, path: string): SpecPathResolution 
 	}
 
 	const rel = canonical.join("/");
+	if (isAttachmentInput(rel))
+		return { error: `Chat attachment inputs are outside the specs index: ${path}` };
 	if (!rel.endsWith(SPEC_FILE_EXTENSION)) {
 		return { error: `Spec files must end in ${SPEC_FILE_EXTENSION}: ${path}` };
 	}
@@ -220,8 +228,9 @@ export class SpecIndex {
 		candidates.sort(compareWalkEntries);
 		for (const candidate of candidates) {
 			const abs = join(dir, candidate.name);
-			if (candidate.directory) yield* this.walk(abs);
-			else yield abs;
+			if (candidate.directory) {
+				if (!isAttachmentInput(toRel(this.root, abs))) yield* this.walk(abs);
+			} else yield abs;
 		}
 	}
 

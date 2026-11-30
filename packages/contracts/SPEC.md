@@ -512,7 +512,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `submodule-server-terminal`'s shell-selection decision for what each value spawns.
   **`PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION`** pins v63's additive project-located `template.list` /
   `template.get` reads, allowing Create Workspace to preview global plus current-checkout project templates
-  without sending host paths; older hosts retain a global-only fallback. `themeMode` defaults to `"fixed"`
+  without sending host paths. **`REF_RESOURCE_PREVIEW_PROTOCOL_VERSION`** (v132) allows those reads and
+  `skill.list` to take a project `baseRef` for the worktree preview. `themeMode` defaults to `"fixed"`
   and no pair, preserving both legacy configs
   and the explicit Dark default; `subagentsEnabled` is the host-wide subagent default (`true` for current
   behavior), overridden only by `Workspace.subagentsOverride`; `subagentMaxConcurrent` (whole number in
@@ -777,13 +778,15 @@ the palette ranks with — kept here so host-side search can rank with the same 
   the **background-creation set** (v104, **`WORKSPACE_CREATION_PROTOCOL_VERSION`**; a client facing an
   older host falls back to `workspace.create`): **`workspace.startCreate`** (`{ projectId, name?, baseRef?,
   kickoff? }` → a **`WorkspaceCreation`** as soon as the host has reserved its branch and path — the
-  checkout runs afterwards; `kickoff` is a **`WorkspaceKickoff`** `{ text, images?, model?, thinkingLevel? }`
+  checkout runs afterwards; `kickoff` is a **`WorkspaceKickoff`** `{ text, images?, attachmentIds?, model?, thinkingLevel? }`
   the host holds and sends as the first chat message once the workspace exists, so it survives the window
   closing) / **`workspace.listCreations`** (every creation the host still holds, all projects — a
   (re)connecting client's hydration) / **`workspace.retryCreation`** (`{ id }`; cleans up an `interrupted` or
-  `failed` creation and runs it again from the start) / **`workspace.dismissCreation`** (`{ id }` → `{ kickoff? }`; cleans up and drops
+  `failed` creation and runs it again from the start) / **`workspace.dismissCreation`** (`{ id, keepAttachments? }` → `{ kickoff? }`; cleans up and drops
   an `interrupted` or `failed` creation, returning its full kickoff so *Edit & retry* can prefill the
-  dialog). A creation's `state` is `running` while the host works on it, `interrupted` when the host
+  dialog, with `keepAttachments: true` retaining the staged IDs). `attachmentIds` are Host-issued
+  staging IDs from `CHAT_ATTACHMENTS_ROUTE`, available from `CHAT_ATTACHMENTS_PROTOCOL_VERSION`.
+  The scope and byte limits are defined in `attachments.ts`. A creation's `state` is `running` while the host works on it, `interrupted` when the host
   restarted mid-create (never resumed on its own), `failed` with `failure: { message, code?, cleanedUp? }` (git's text,
   for display; `code` is one of `WORKTREE_ADD_FAILED`, `WORKTREE_CHECKOUT_FAILED`,
   `WORKTREE_CHECKOUT_STALLED`, `WORKSPACE_PATH_TAKEN`; `cleanedUp` only when a partial folder or branch existed
@@ -824,9 +827,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   branch }` → `Ack`; `PUSH_AUTH_FAILED` as for a push) /
   **`project.setTrust`** (persist a project's trust grant → the updated `Project`; gates its committed
   cross-agent skill aliases; `resources: true` also grants pi-level resource trust, see Project trust) /
-  **`skill.list`** (a pre-session, skill-only `SlashCommandInfo[]` preview for a `projectId`, resolved from
-  that project's current checkout with its **project-scoped aliases gated by trust**; the eventual worktree
-  session is authoritative) / the **Skills-manager set** — **`project.aliasSkills`** (present committed alias
+  **`skill.list`** (a pre-session, skill-only `SlashCommandInfo[]` preview for `{ projectId, baseRef? }`;
+  `baseRef` selects committed project metadata with the actual project's Skill admission policy. The
+  selected checkout supplies the default when `baseRef` is omitted; the eventual worktree session is
+  authoritative) / the **Skills-manager set** — **`project.aliasSkills`** (present committed alias
   names, for the presence-gated notice's count) / **`project.acknowledgeSkills`** (confirm skills that
   appeared after trust) / **`project.setSkillEnabled`** (project baseline) / **`project.setGroupEnabled`**
   (turn a plugin / source tier / `@plugins` on/off at the baseline) / **`workspace.setSkillOverride`**
@@ -931,9 +935,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   — plus
   **`template.*`** — prompt-template CRUD
   (**`template.list`**, **`template.get`** — reads accept one optional location, `workspaceId` or
-  `projectId`, and reject both; no location is global-only, while either located form merges project over
-  global; **`template.save`**, **`template.delete`**) — all
-  read/write pi's prompt dirs (global + project), so templates stay CLI-portable,
+  `projectId`, and reject both. A project location can take `baseRef` at v132. No location is global-only,
+  while either located form merges project over global. An unavailable `baseRef` rejects instead of
+  serving a different checkout. Ref previews describe project resource paths as `<commit>:<repo-relative path>`.
+  **`template.save`** and **`template.delete`** continue to use physical template directories.)
   `WS_CHANNELS` (`server.welcome` — which carries the initial `config: AppConfig` alongside **`projects`**
   (open records) and **`recentProjects`** (all known records, open + closed, minus closed records whose
   folder is definitively gone), plus optional

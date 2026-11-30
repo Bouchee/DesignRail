@@ -12,7 +12,12 @@ import { parse as parseYaml } from "yaml";
 import { extensionSkillRoots, STAGED_HOST_SKILLS_ROUTE, serverExtensions } from "../extensions";
 import { dataDir, isRecord } from "../persistence";
 import { decideSkill, type SkillAdmissionContext, sourceMayLoad } from "./skillAdmission";
-import { type CompatibilitySkillSource, discoverCompatibilitySkillSources } from "./skillSources";
+import {
+	type CompatibilitySkillSource,
+	discoverCompatibilitySkillSources,
+	NATIVE_PROJECT_SKILL_ROOTS,
+	PROJECT_COMPATIBILITY_SKILL_ROOTS,
+} from "./skillSources";
 
 export interface Skill {
 	name: string;
@@ -34,6 +39,7 @@ export interface SkillLoadOptions {
 	env?: Readonly<Record<string, string | undefined>>;
 	bundledPaths?: readonly string[];
 	disabledExtensions?: ReadonlySet<string>;
+	projectPreviewRoot?: string;
 }
 
 interface SkillRoot {
@@ -116,9 +122,10 @@ function aliasRoot(source: CompatibilitySkillSource): SkillRoot {
 function rootsFor(cwd: string, options: SkillLoadOptions): SkillRoot[] {
 	const home = resolve(options.homeDir ?? options.env?.HOME ?? homedir());
 	const personalAgents = join(home, ".agents", "skills");
+	const projectCwd = options.projectPreviewRoot ?? cwd;
 	const projectAgents: SkillRoot[] = [];
-	for (let directory = resolve(cwd); ; directory = dirname(directory)) {
-		const path = join(directory, ".agents", "skills");
+	for (let directory = resolve(projectCwd); ; directory = dirname(directory)) {
+		const path = join(directory, NATIVE_PROJECT_SKILL_ROOTS.agents);
 		if (path !== personalAgents)
 			projectAgents.push({
 				path,
@@ -127,9 +134,9 @@ function rootsFor(cwd: string, options: SkillLoadOptions): SkillRoot[] {
 				group: "application",
 				resource: true,
 			});
-		if (dirname(directory) === directory) break;
+		if (options.projectPreviewRoot || dirname(directory) === directory) break;
 	}
-	const aliases = discoverCompatibilitySkillSources(cwd, options);
+	const aliases = discoverCompatibilitySkillSources(projectCwd, options);
 	return [
 		{
 			path: join(options.applicationDir ?? dataDir(), "skills"),
@@ -146,7 +153,7 @@ function rootsFor(cwd: string, options: SkillLoadOptions): SkillRoot[] {
 			resource: false,
 		},
 		{
-			path: join(cwd, ".raildesign", "skills"),
+			path: join(projectCwd, NATIVE_PROJECT_SKILL_ROOTS.application),
 			source: "raildesign",
 			scope: "project",
 			group: "application",
@@ -164,6 +171,13 @@ function rootsFor(cwd: string, options: SkillLoadOptions): SkillRoot[] {
 		),
 		...aliases.filter((source) => source.scope === "user").map(aliasRoot),
 		...aliases.filter((source) => source.scope === "project").map(aliasRoot),
+	];
+}
+
+export function previewProjectSkillRoots(admission: SkillAdmissionContext): string[] {
+	return [
+		...(admission.resourceTrusted ? Object.values(NATIVE_PROJECT_SKILL_ROOTS) : []),
+		...(admission.trusted ? PROJECT_COMPATIBILITY_SKILL_ROOTS.map((source) => source.path) : []),
 	];
 }
 

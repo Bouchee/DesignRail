@@ -11,12 +11,15 @@ import {
 import {
 	type ModelDefault,
 	PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION,
+	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
+	type SlashCommandInfo,
 	type TemplateInfo,
 	type TemplateReadLocation,
 	type ThinkingLevel,
 	type WireModel,
 	WORKSPACE_CREATION_PROTOCOL_VERSION,
 	type Workspace,
+	withAttachedFiles,
 } from "@thinkrail/contracts";
 import { i18n, T, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -49,7 +52,13 @@ import {
 	trustGrantParams,
 	untrustedNoticeText,
 } from "@/chat/projectTrust";
-import { imagePasteDropHandlers, PromptImageChips, usePromptImages } from "@/chat/promptImages";
+import {
+	AttachFilesButton,
+	imagePasteDropHandlers,
+	PromptImageChips,
+	usePromptImages,
+	usePromptUpload,
+} from "@/chat/promptImages";
 import { SkillsButton } from "@/chat/SkillsButton";
 import { SkillsDialog } from "@/chat/SkillsDialog";
 import { useModelCatalog } from "@/chat/useModelCatalog";
@@ -61,6 +70,7 @@ import {
 	finalizeTemplateSlotSession,
 	type ParsedTemplate,
 	SlashCommandMenu,
+	selectedSlashCommandValue,
 	slashCommandQuery,
 	stepTemplateSlotSession,
 	TemplateSlotHint,
@@ -79,13 +89,34 @@ import {
 	useAppStore,
 	type WorkspaceRetryDraft,
 } from "@/store";
-import { createSessionWithSkillBaseline, errorText, getTransport } from "@/transport";
+import {
+	attachmentFailureText,
+	createSessionWithSkillBaseline,
+	errorText,
+	getTransport,
+	releaseAttachmentUploads,
+	supportsChatAttachments,
+	uploadPromptFiles,
+} from "@/transport";
 import { BranchPicker } from "./BranchPicker";
 import { useBranchList } from "./branches";
 import { canStartProjectlessChat, startProjectlessChat } from "./chatActions";
-import { enterDefaultWorkspace } from "./defaultWorkspace";
+import { loadDefaultWorkspace } from "./defaultWorkspace";
 
 type WorkspaceTarget = "worktree" | "default" | "chat";
+
+interface BaseChoice {
+	projectId: string;
+	ref: string;
+	refresh: number;
+}
+
+interface ResourceCatalog {
+	key: string;
+	templates: TemplateInfo[];
+	skills: SlashCommandInfo[];
+	failed?: true;
+}
 
 export function reconcileModel(
 	models: readonly WireModel[],
@@ -128,6 +159,7 @@ export function NewWorkspaceDialog({
 	const chatsContainer = useAppStore(selectChatsContainer);
 	const canChat = useAppStore(canStartProjectlessChat);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
+	const connectionGeneration = useAppStore((s) => s.connectionGeneration);
 
 	const initialTarget: WorkspaceTarget = projectId === null ? "chat" : "worktree";
 	const [selectedProjectId, setSelectedProjectId] = useState(
@@ -135,10 +167,13 @@ export function NewWorkspaceDialog({
 	);
 	const [target, setTarget] = useState<WorkspaceTarget>(initialTarget);
 	const chat = target === "chat";
+	const isolated = target === "worktree";
+	const selectedProject = projects.find((p) => p.id === selectedProjectId);
 	const scopeProjectId = chat && chatsContainer ? chatsContainer.id : selectedProjectId;
-	const [baseRef, setBaseRef] = useState<string>("");
+	const [baseChoice, setBaseChoice] = useState<BaseChoice | null>(null);
+	const baseRef = baseChoice?.projectId === selectedProjectId ? baseChoice.ref : "";
 	const [prompt, setPrompt] = useState("");
-	const [templates, setTemplates] = useState<TemplateInfo[]>([]);
+	const [resourceCatalog, setResourceCatalog] = useState<ResourceCatalog | null>(null);
 	const [slotSession, setSlotSession] = useState<TemplateSlotSessionState | null>(null);
 	const [model, setModel] = useState<WireModel | null>(null);
 	const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>("medium");
@@ -150,8 +185,11 @@ export function NewWorkspaceDialog({
 		pendingDefault.current = null;
 		setExplicitPair(true);
 	}, []);
-	const attachedImages = usePromptImages();
+	const acceptsFiles = supportsChatAttachments(protocolVersion);
+	const attachedImages = usePromptImages(undefined, acceptsFiles);
+	const fileUpload = usePromptUpload();
 	const [creating, setCreating] = useState(false);
+	const creatingRef = useRef(false);
 	const [trusting, setTrusting] = useState(false);
 	const [manageSkills, setManageSkills] = useState(false);
 	const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -170,14 +208,36 @@ export function NewWorkspaceDialog({
 
 	const supportsProjectTemplatePreview =
 		protocolVersion !== null && protocolVersion >= PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION;
+	const refPreview =
+		isolated &&
+		protocolVersion !== null &&
+		protocolVersion >= REF_RESOURCE_PREVIEW_PROTOCOL_VERSION;
+	const previewRef = refPreview ? baseRef : "";
+	const previewPending = refPreview && !previewRef;
+	const catalogKey = JSON.stringify([
+		open,
+		scopeProjectId,
+		target,
+		supportsProjectTemplatePreview,
+		previewRef,
+		previewRef && baseChoice?.refresh,
+		connectionGeneration,
+		previewRef && selectedProject,
+	]);
+	const catalog = resourceCatalog?.key === catalogKey ? resourceCatalog : null;
 	const loadTemplate = useCallback(
 		(name: string) => {
 			const location: TemplateReadLocation = supportsProjectTemplatePreview
-				? { projectId: scopeProjectId }
+				? { projectId: scopeProjectId, ...(previewRef ? { baseRef: previewRef } : {}) }
 				: {};
-			return getTransport().request("template.get", { ...location, name });
+			const scope = catalog?.templates.find((template) => template.name === name)?.scope;
+			return getTransport().request("template.get", {
+				...location,
+				name,
+				...(scope ? { scope } : {}),
+			});
 		},
-		[scopeProjectId, supportsProjectTemplatePreview],
+		[catalog, previewRef, scopeProjectId, supportsProjectTemplatePreview],
 	);
 	const applyTemplate = useCallback(
 		(template: ParsedTemplate) => {
@@ -189,15 +249,24 @@ export function NewWorkspaceDialog({
 	);
 	const { pending: templatePending, pick: pickTemplate } = useTemplateCommandPicker({
 		draft: prompt,
-		contextKey: `${scopeProjectId}:${supportsProjectTemplatePreview ? "project" : "global"}`,
+		contextKey: catalogKey,
 		load: loadTemplate,
 		onApply: applyTemplate,
 	});
 	const slashCompletion = useSlashCommandCompletion({
 		value: prompt,
-		commands: templates.map(templateToSlashCommand),
+		commands: [
+			...(catalog?.templates ?? []).map(templateToSlashCommand),
+			...(catalog?.skills ?? []),
+		],
 		onSelect: (command) => {
-			void pickTemplate(command.name);
+			if (command.source === "prompt") {
+				void pickTemplate(command.name);
+				return;
+			}
+			const next = selectedSlashCommandValue(command);
+			updatePromptDraft(next, null);
+			focusPromptSelection(next.length, next.length);
 		},
 	});
 	const slashActive = slashCommandQuery(prompt) !== null;
@@ -217,6 +286,7 @@ export function NewWorkspaceDialog({
 		);
 		updatePromptDraft(retryDraft?.kickoff?.text ?? initialPrompt ?? "", null);
 		setTarget(initialTarget);
+		setResourceCatalog(null);
 		setCreating(false);
 		attachedImages.reset();
 		const retryImages = retryDraft?.kickoff?.images ?? [];
@@ -224,6 +294,13 @@ export function NewWorkspaceDialog({
 			retryImages.map((content) => ({
 				name: i18n.t("chat.promptImages.fallbackName"),
 				content,
+			})),
+		);
+		attachedImages.restoreFiles(
+			(retryDraft?.kickoff?.attachmentIds ?? []).map((attachmentId, index) => ({
+				id: attachmentId,
+				name: i18n.t("chat.attachments.retryName", { index: index + 1 }),
+				attachmentId,
 			})),
 		);
 		hostDefaultAsked.current = false;
@@ -237,6 +314,7 @@ export function NewWorkspaceDialog({
 		updatePromptDraft,
 		attachedImages.reset,
 		attachedImages.restore,
+		attachedImages.restoreFiles,
 	]);
 
 	useEffect(() => {
@@ -254,27 +332,40 @@ export function NewWorkspaceDialog({
 	};
 
 	useEffect(() => {
-		if (open) setTemplates([]);
-	}, [open, scopeProjectId]);
-
-	useEffect(() => {
-		if (!open || !slashActive) return;
+		if (!open || !slashActive || previewPending) return;
 		let cancelled = false;
 		const location: TemplateReadLocation = supportsProjectTemplatePreview
-			? { projectId: scopeProjectId }
+			? { projectId: scopeProjectId, ...(previewRef ? { baseRef: previewRef } : {}) }
 			: {};
-		getTransport()
-			.request("template.list", location)
-			.then(({ templates: nextTemplates }) => {
-				if (!cancelled) setTemplates(nextTemplates);
-			})
-			.catch(() => {
-				if (!cancelled) setTemplates([]);
+		const host = getTransport();
+		void Promise.allSettled([
+			host.request("template.list", location),
+			previewRef
+				? host.request("skill.list", { projectId: scopeProjectId, baseRef: previewRef })
+				: Promise.resolve([]),
+		]).then(([templates, skills]) => {
+			if (cancelled) return;
+			setResourceCatalog({
+				key: catalogKey,
+				templates: templates.status === "fulfilled" ? templates.value.templates : [],
+				skills: skills.status === "fulfilled" ? skills.value : [],
+				...(templates.status === "rejected" && skills.status === "rejected"
+					? { failed: true }
+					: {}),
 			});
+		});
 		return () => {
 			cancelled = true;
 		};
-	}, [open, scopeProjectId, slashActive, supportsProjectTemplatePreview]);
+	}, [
+		catalogKey,
+		open,
+		previewPending,
+		previewRef,
+		scopeProjectId,
+		slashActive,
+		supportsProjectTemplatePreview,
+	]);
 
 	const trustSummary = useProjectTrustSummary(selectedProjectId, open && !chat);
 
@@ -314,7 +405,7 @@ export function NewWorkspaceDialog({
 			})
 			.catch(() => {});
 		return cancel;
-	}, []);
+	}, [setModel, setThinkingLevel]);
 
 	const defaultOption: DefaultPairOption = {
 		resolved: hostDefault,
@@ -368,16 +459,17 @@ export function NewWorkspaceDialog({
 		};
 	}, [open, model, thinkingLevel]);
 
-	const prefetchBase = (ref: string) => {
-		if (!ref) return;
-		getTransport()
-			.request("git.prefetch", { projectId: selectedProjectId, ref })
+	const selectBase = (ref: string, prefetch: boolean) => {
+		const choice = { projectId: selectedProjectId, ref, refresh: 0 };
+		setBaseChoice(choice);
+		if (!ref || !prefetch) return;
+		void getTransport()
+			.request("git.prefetch", { projectId: choice.projectId, ref })
+			.then(({ ok }) => {
+				if (ok)
+					setBaseChoice((current) => (current === choice ? { ...choice, refresh: 1 } : current));
+			})
 			.catch(() => {});
-	};
-
-	const selectBaseRef = (ref: string) => {
-		setBaseRef(ref);
-		if (branches?.remote.includes(ref)) prefetchBase(ref);
 	};
 
 	const {
@@ -386,113 +478,147 @@ export function NewWorkspaceDialog({
 		refreshing,
 		refresh: refreshBranches,
 	} = useBranchList(open && !chat ? selectedProjectId : null, (list) => {
-		const initial = retryDraft?.baseRef ?? list.defaultBranch;
-		setBaseRef(initial);
-		prefetchBase(initial);
+		selectBase(retryDraft?.baseRef ?? list.defaultBranch, true);
 	});
-	const submitEnabled = !creating && !templatePending && attachedImages.pending === 0;
+	const retained = attachedImages.files.filter((entry) => "attachmentId" in entry);
+	const wrongTarget = retained.length > 0 && target !== "worktree";
+	const submitEnabled =
+		!creating && !templatePending && attachedImages.pending === 0 && !wrongTarget;
+	const changeOpen = (next: boolean) => {
+		if (!next && creatingRef.current) return;
+		if (!next && retained.length) void releaseAttachmentUploads(retained);
+		onOpenChange(next);
+	};
 
-	const create = async () => {
-		if (!submitEnabled) return;
+	const create = () => {
+		if (!submitEnabled || creatingRef.current) return;
+		const files = attachedImages.files.flatMap((entry) => ("file" in entry ? [entry.file] : []));
+		const controller = files.length ? fileUpload.begin() : null;
+		if (files.length && !controller) return;
+		creatingRef.current = true;
 		setCreating(true);
-		const text = finalizeTemplateSlotSession(prompt, slotSession).trim();
+		const signal = controller?.signal;
+		const promptText = finalizeTemplateSlotSession(prompt, slotSession).trim();
 		const attachments = attachedImages.images.map(({ name, content }) => ({ name, content }));
-		if (target === "chat") {
-			const started = await startProjectlessChat({
-				text,
-				images: attachments,
-				...(model && explicitPair ? { model: { model, thinkingLevel } } : {}),
-			});
-			setCreating(false);
-			if (started) onOpenChange(false);
-			return;
-		}
-		let workspace: Workspace;
-		if (target === "default") {
-			const def = await enterDefaultWorkspace(selectedProjectId);
-			if (!def) {
-				setCreating(false);
+		const run = async () => {
+			if (target === "chat") {
+				const started = await startProjectlessChat({
+					text: promptText,
+					images: attachments,
+					...(signal ? { upload: { files, signal } } : {}),
+					...(model && explicitPair ? { model: { model, thinkingLevel } } : {}),
+				});
+				if (started) onOpenChange(false);
 				return;
 			}
-			workspace = def;
-		} else if (protocolVersion !== null && protocolVersion >= WORKSPACE_CREATION_PROTOCOL_VERSION) {
-			const kickoff = {
-				text,
-				...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
-				...(model && explicitPair ? { model, thinkingLevel } : {}),
-			};
-			const started = async () =>
-				getTransport().request("workspace.startCreate", {
-					projectId: selectedProjectId,
-					...(baseRef ? { baseRef } : {}),
-					kickoff,
+			let workspace: Workspace;
+			if (target === "default") {
+				const def = await loadDefaultWorkspace(selectedProjectId, () => !signal?.aborted);
+				if (!def) return;
+				workspace = def;
+			} else if (
+				protocolVersion !== null &&
+				protocolVersion >= WORKSPACE_CREATION_PROTOCOL_VERSION
+			) {
+				const staged = signal ? await uploadPromptFiles(files, undefined, signal) : [];
+				const attachmentIds = [...retained, ...staged].map(({ attachmentId }) => attachmentId);
+				const startCreate = async () => {
+					signal?.throwIfAborted();
+					if (controller) fileUpload.finish(controller);
+					const creation = await getTransport().request("workspace.startCreate", {
+						projectId: selectedProjectId,
+						...(baseRef ? { baseRef } : {}),
+						kickoff: {
+							text: promptText,
+							...(attachmentIds.length ? { attachmentIds } : {}),
+							...(attachments.length ? { images: attachments.map((a) => a.content) } : {}),
+							...(model && explicitPair ? { model, thinkingLevel } : {}),
+						},
+					});
+					const store = useAppStore.getState();
+					store.applyWorkspaceCreation(creation, { text: promptText, attachments });
+					void refreshProjectWorkspaces(creation.projectId).catch(() => {});
+					store.selectCreation(creation.id);
+					onOpenChange(false);
+				};
+				await startCreate().catch((error: unknown) => {
+					if (staged.length) void releaseAttachmentUploads(staged);
+					if (!signal?.aborted)
+						toast.error(errorText(error), t("panels.newWorkspace.createFailed"));
 				});
-			const creation = await started().catch((err: unknown) => {
-				toast.error(errorText(err), t("panels.newWorkspace.createFailed"));
-				setCreating(false);
-				return null;
-			});
-			if (!creation) return;
+				return;
+			} else {
+				const created = await getTransport()
+					.request("workspace.create", {
+						projectId: selectedProjectId,
+						...(baseRef ? { baseRef } : {}),
+					})
+					.catch((error: unknown) => {
+						toast.error(errorText(error), t("panels.newWorkspace.createFailed"));
+						return null;
+					});
+				if (!created) return;
+				workspace = created;
+			}
+
+			const receipts = signal ? await uploadPromptFiles(files, workspace.id, signal) : [];
+			const text = withAttachedFiles(
+				promptText,
+				receipts.map(({ path }) => path),
+			);
 			const store = useAppStore.getState();
-			store.applyWorkspaceCreation(creation, { text, attachments });
-			void refreshProjectWorkspaces(creation.projectId).catch(() => {});
-			store.selectCreation(creation.id);
-			onOpenChange(false);
-			return;
-		} else {
-			const createWorktree = async () =>
-				getTransport().request("workspace.create", {
-					projectId: selectedProjectId,
-					...(baseRef ? { baseRef } : {}),
+			if (target === "worktree") {
+				void refreshProjectWorkspaces(workspace.projectId).catch(() => {});
+				store.activateWorkspace(workspace);
+			}
+			store.beginChatStart(workspace.id);
+			const startChat = async () => {
+				signal?.throwIfAborted();
+				if (controller) fileUpload.finish(controller);
+				const { result: session, syncedTick } = await createSessionWithSkillBaseline({
+					workspaceId: workspace.id,
+					...(model && explicitPair ? { model, thinkingLevel } : {}),
 				});
-			const created = await createWorktree().catch((err: unknown) => {
-				toast.error(errorText(err), t("panels.newWorkspace.createFailed"));
-				setCreating(false);
-				return null;
-			});
-			if (!created) return;
-			workspace = created;
-		}
-
-		const store = useAppStore.getState();
-		if (target === "worktree") {
-			void refreshProjectWorkspaces(workspace.projectId).catch(() => {});
-			store.activateWorkspace(workspace);
-		}
-		onOpenChange(false);
-
-		store.beginChatStart(workspace.id);
-		const startChat = async () => {
-			const { result: session, syncedTick } = await createSessionWithSkillBaseline({
-				workspaceId: workspace.id,
-				...(model && explicitPair ? { model, thinkingLevel } : {}),
-			});
-			store.openChatSession(
-				workspace.id,
-				session.sessionId,
-				session.model,
-				session.thinkingLevel,
-				syncedTick,
-			);
-			if (!text && attachments.length === 0) return;
-			store.appendUserMessage(
-				session.sessionId,
-				text,
-				attachments.length > 0 ? attachments : undefined,
-			);
-			getTransport()
-				.request("session.prompt", {
-					sessionId: session.sessionId,
+				if (target === "default") store.activateWorkspace(workspace);
+				store.openChatSession(
+					workspace.id,
+					session.sessionId,
+					session.model,
+					session.thinkingLevel,
+					syncedTick,
+				);
+				onOpenChange(false);
+				if (!text && attachments.length === 0) return;
+				store.appendUserMessage(
+					session.sessionId,
 					text,
-					...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
+					attachments.length ? attachments : undefined,
+				);
+				void getTransport()
+					.request("session.prompt", {
+						sessionId: session.sessionId,
+						text,
+						...(attachments.length ? { images: attachments.map((a) => a.content) } : {}),
+					})
+					.catch((err) => store.appendErrorTurn(session.sessionId, errorText(err)));
+			};
+			await startChat()
+				.catch((error: unknown) => {
+					if (receipts.length) void releaseAttachmentUploads(receipts, workspace.id);
+					if (!signal?.aborted)
+						toast.error(errorText(error), t("panels.newWorkspace.chatStartFailed"));
 				})
-				.catch((err) => store.appendErrorTurn(session.sessionId, errorText(err)));
+				.finally(() => useAppStore.getState().endChatStart(workspace.id));
 		};
-		await startChat()
-			.catch((err: unknown) =>
-				toast.error(errorText(err), t("panels.newWorkspace.chatStartFailed")),
-			)
-			.finally(() => useAppStore.getState().endChatStart(workspace.id));
+		void run()
+			.catch((error: unknown) => {
+				if (!signal?.aborted) toast.error(attachmentFailureText(error));
+			})
+			.finally(() => {
+				if (controller) fileUpload.finish(controller);
+				creatingRef.current = false;
+				setCreating(false);
+			});
 	};
 
 	const trustProject = async (notice: Extract<ProjectTrustNotice, { kind: "untrusted" }>) => {
@@ -510,19 +636,22 @@ export function NewWorkspaceDialog({
 			.finally(() => setTrusting(false));
 	};
 
-	const selectedProject = projects.find((p) => p.id === selectedProjectId);
 	const trustNotice = deriveProjectTrustNotice(chat ? undefined : selectedProject, trustSummary);
 	const trustEnables = trustNotice.kind === "untrusted" ? trustEnablesText(t, trustNotice) : null;
-	const isolated = target === "worktree";
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog open={open} onOpenChange={changeOpen}>
 			<DialogContent
 				ref={setDialogEl}
 				hideClose
 				data-testid="new-workspace-dialog"
 				className="max-w-[600px] gap-12 overflow-visible p-12"
 				onEscapeKeyDown={(event) => {
+					if (fileUpload.uploading) {
+						event.preventDefault();
+						fileUpload.cancel();
+						return;
+					}
 					if (slashCompletion.open) {
 						event.preventDefault();
 						slashCompletion.dismiss();
@@ -557,6 +686,7 @@ export function NewWorkspaceDialog({
 
 					<fieldset
 						data-testid="ws-target"
+						disabled={creating}
 						className="flex w-fit max-w-full flex-wrap items-center gap-2 rounded-md border border-control-border-default bg-control-bg p-2"
 					>
 						<legend className="sr-only">{t("panels.newWorkspace.targetLegend")}</legend>
@@ -598,7 +728,11 @@ export function NewWorkspaceDialog({
 								projects={repoProjects}
 								current={selectedProject?.name ?? t("panels.newWorkspace.projectFallback")}
 								container={dialogEl}
-								onSelect={setSelectedProjectId}
+								onSelect={(id) => {
+									if (creatingRef.current || id === selectedProjectId) return;
+									setBaseChoice(null);
+									setSelectedProjectId(id);
+								}}
 							/>
 						)}
 						{isolated ? (
@@ -611,7 +745,10 @@ export function NewWorkspaceDialog({
 								triggerClassName={`${PILL} max-w-[220px]`}
 								refreshing={refreshing}
 								container={dialogEl}
-								onSelect={selectBaseRef}
+								onSelect={(ref) => {
+									if (!creatingRef.current)
+										selectBase(ref, branches?.remote.includes(ref) === true);
+								}}
 								onRefresh={refreshBranches}
 							/>
 						) : null}
@@ -665,7 +802,18 @@ export function NewWorkspaceDialog({
 							<span className="min-w-0 wrap-anywhere">{promptNote}</span>
 						</p>
 					) : null}
-					<PromptImageChips controller={attachedImages} testId="ws-prompt-images" className="" />
+					<PromptImageChips
+						controller={attachedImages}
+						testId="ws-prompt-images"
+						className=""
+						locked={creating}
+						cancelUpload={fileUpload.uploading ? fileUpload.cancel : undefined}
+					/>
+					{wrongTarget ? (
+						<p className="text-feedback-error tr-text-metadata">
+							{t("chat.attachments.stagedTarget")}
+						</p>
+					) : null}
 				</div>
 
 				<div className="relative shrink-0">
@@ -674,7 +822,7 @@ export function NewWorkspaceDialog({
 						data-testid="ws-prompt"
 						value={prompt}
 						disabled={creating}
-						{...imagePasteDropHandlers(attachedImages)}
+						{...imagePasteDropHandlers(attachedImages, creating)}
 						onChange={(e) => {
 							const next = e.target.value;
 							const nextSlotSession = slotSession
@@ -723,6 +871,10 @@ export function NewWorkspaceDialog({
 							onNext={() => stepPromptSlot(1)}
 							className="absolute bottom-full left-8 z-50 mb-4"
 						/>
+					) : slashActive && refPreview && (catalog?.failed || branchesFailed) ? (
+						<p data-testid="ws-ref-preview-error" className="mt-4 text-text-muted tr-text-metadata">
+							{t("panels.newWorkspace.refPreviewUnavailable")}
+						</p>
 					) : prompt.trim() && isolated ? (
 						<p
 							data-testid="workspace-naming-hint"
@@ -730,18 +882,36 @@ export function NewWorkspaceDialog({
 						>
 							{t("panels.newWorkspace.namingHint")}
 						</p>
-					) : (
+					) : previewRef ? (
+						<p className="mt-4 text-text-muted tr-text-metadata">
+							<T
+								i18nKey="panels.newWorkspace.slashHintRef"
+								values={{ ref: previewRef }}
+								components={[
+									<span key="slash" className="tr-code-text" />,
+									<span key="ref" className="tr-code-text" />,
+								]}
+							/>
+						</p>
+					) : !refPreview ? (
 						<p className="mt-4 text-text-muted tr-text-metadata">
 							<T
 								i18nKey="panels.newWorkspace.slashHint"
 								components={[<span key="slash" className="tr-code-text" />]}
 							/>
 						</p>
-					)}
+					) : null}
 				</div>
 
 				<div className="flex shrink-0 flex-wrap items-center gap-8">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-8">
+						{acceptsFiles ? (
+							<AttachFilesButton
+								controller={attachedImages}
+								disabled={creating}
+								refocus={() => promptRef.current?.focus()}
+							/>
+						) : null}
 						<ModelEffortPicker
 							models={models}
 							current={model}

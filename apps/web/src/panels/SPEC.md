@@ -645,20 +645,26 @@ a project picker, the prompt hero, and the reused
   runnable by the held model by asking the host for pi's clamp (**`model.clampThinking`**) rather than
   deciding locally, so an explicit switch and a refresh that shrank a model's set resolve the same way
   pi would. `model.default` needs no adjustment: the host already returns a self-consistent pair.
-  Whenever a leading slash token becomes active, the dialog reads **`template.list({projectId})`**. It feeds templates into the shared
-  `prompt` module, so Create Workspace and live chat use the same filtering, menu, keyboard navigation,
-  race-safe template pick, and Tab-through placeholder state machine. Templates merge global + current-checkout project scope
-  with project precedence. Selecting a template reads
-  `template.get({projectId, name})`, replaces the complete draft with its body, and activates its placeholders.
+  Whenever a leading slash token becomes active, the dialog reads **`template.list({projectId, baseRef?})`**.
+  Worktree mode waits for the selected base branch and also calls **`skill.list({projectId, baseRef})`** at
+  protocol v132. Project templates and admitted Skill metadata come from the selected commit. Templates
+  merge global and project scopes with project precedence. Default and Chat retain their existing template
+  scopes. The shared `prompt` module handles filtering, menu navigation, template picks and Tab-through
+  placeholders. Selecting a Skill inserts its slash command without reading or running the Skill body.
+  Selecting a template reads `template.get({projectId, baseRef?, name, scope})`, replaces the complete
+  draft with its body, and activates its placeholders.
   Up/Down navigate, Enter/Tab select, Escape dismisses the menu; outside an open menu Tab/Shift+Tab cycle active
   template slots and Escape ends that session. Submission mirrors edited repeated slots and removes untouched
   markers before the finalized text becomes the first prompt. While a selected template body is loading,
-  submission is held but the prompt remains editable; editing cancels the delayed apply. Changing projects also
-  invalidates an in-flight pick, so a response from the previous checkout cannot populate the next project's
-  prompt. The first prompt is snapshotted before asynchronous workspace creation begins.
+  submission is held but the prompt remains editable. Editing cancels the delayed apply. The catalog
+  and template pick are keyed by their project, target, selected branch and connection. A trust change or
+  a successful prefetch for the current selection refreshes the catalog. The first prompt is snapshotted
+  before asynchronous workspace creation begins.
   Listing/get failures preserve the draft. Extension commands and `/compact` stay absent because no live
-  session exists. A caption under the prompt marks the catalog as **from the current checkout** (the created
-  worktree's session is authoritative if the selected base branch differs). The shared Skills manager and project-trust actions remain available before session creation. Resource loading does not bypass trust or change the selected workspace. The model picker, templates, target and branch choices remain available. When the menu is closed, **Enter submits** (matching the submit button's
+  session exists. The caption names the selected branch for a worktree preview and reports unavailable
+  branches without substituting the current checkout. The shared Skills manager and project-trust actions
+  remain available before session creation. The created worktree's session owns Skill admission and
+  execution. When the menu is closed, **Enter submits** (matching the submit button's
   `↵` affordance) and
   **Shift+Enter** inserts a newline. **Worktree-mode submit on a v103+ host** = `workspace.startCreate({
   projectId, baseRef, kickoff })`, where the kickoff always travels — text, any attached images, and the held
@@ -679,6 +685,11 @@ a project picker, the prompt hero, and the reused
   missing API key) surfaces as an `error` turn, after the user's message, in the chat the handoff opens; a
   failed chat start toasts instead. `retryDraft` (Edit & retry) reopens the dialog prefilled with the failed
   creation's prompt, images, model + effort and base branch.
+  The paperclip adds ordinary files to the same draft. A new Worktree uploads to temporary Host storage
+  and submits opaque attachment IDs with `workspace.startCreate`. The Host binds them before the kickoff
+  prompt. Default and standalone Chat upload directly once their destination workspace is known.
+  Cancellation keeps the upload draft for retry. Edit & retry retains staged attachments while editing
+  the Worktree submission. Removing a staged chip or dismissing the edit releases its stored bytes.
   **`WorkspaceCreation.tsx`** renders a creation in the two places the user waits: `WorkspaceCreationRow`
   under its project in `ProjectTree` — inside the live list right after the Default row(s), newest first,
   i.e. exactly where its workspace lands, so the handoff never moves the row (spinner + `Creating… N%` + a `<progress>` bar while running; failed:

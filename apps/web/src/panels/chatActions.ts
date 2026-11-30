@@ -3,17 +3,26 @@ import {
 	type ThinkingLevel,
 	type WireModel,
 	type Workspace,
+	withAttachedFiles,
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { requestContinuation } from "../chat/continuations";
 import type { ChatAttachment } from "../chat/types";
+import { randomUuid } from "../lib";
 import { selectWorkspaceTick, supportsProjectlessChats, toast, useAppStore } from "../store";
-import { errorText, getTransport, prewarmWorkspaceSkillLoad } from "../transport";
+import {
+	attachmentFailureText,
+	errorText,
+	getTransport,
+	prewarmWorkspaceSkillLoad,
+	uploadPromptFiles,
+} from "../transport";
 import { loadProjectWorkspaces } from "./workspaceActions";
 
 export interface ProjectlessChatStart {
 	readonly text?: string;
 	readonly images?: readonly ChatAttachment[];
+	readonly upload?: { files: readonly File[]; signal: AbortSignal };
 	readonly model?: { readonly model: WireModel; readonly thinkingLevel: ThinkingLevel };
 }
 
@@ -42,6 +51,24 @@ async function runProjectlessChatStart(start: ProjectlessChatStart): Promise<Wor
 		return null;
 	}
 	const { workspace } = created;
+	let text = start.text?.trim() ?? "";
+	let restoreDraft = false;
+	if (start.upload) {
+		try {
+			const receipts = await uploadPromptFiles(
+				start.upload.files,
+				workspace.id,
+				start.upload.signal,
+			);
+			text = withAttachedFiles(
+				text,
+				receipts.map(({ path }) => path),
+			);
+		} catch (error) {
+			restoreDraft = true;
+			if (!start.upload.signal.aborted) toast.error(attachmentFailureText(error));
+		}
+	}
 	const next = useAppStore.getState();
 	if (next.onboardingWizard !== "hidden") next.setOnboardingWizard("hidden");
 	next.expandProject(workspace.projectId);
@@ -65,9 +92,19 @@ async function runProjectlessChatStart(start: ProjectlessChatStart): Promise<Wor
 		selectWorkspaceTick(next, workspace.id),
 	);
 	void prewarmWorkspaceSkillLoad(workspace.id).catch(() => {});
-	const text = start.text?.trim() ?? "";
 	const attachments = start.images ?? [];
-	if (text || attachments.length > 0) {
+	if (restoreDraft && start.upload) {
+		next.setChatDraft(created.sessionId, text);
+		const { files } = start.upload;
+		next.updateChatPromptImages(created.sessionId, (current) => ({
+			...current,
+			images: [...current.images, ...attachments.map((image) => ({ id: randomUuid(), ...image }))],
+			files: [
+				...current.files,
+				...files.map((file) => ({ id: randomUuid(), name: file.name, file })),
+			],
+		}));
+	} else if (text || attachments.length > 0) {
 		next.appendUserMessage(
 			created.sessionId,
 			text,

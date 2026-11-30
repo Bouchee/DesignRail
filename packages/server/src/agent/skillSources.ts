@@ -4,7 +4,23 @@ import { join, resolve } from "node:path";
 
 export type CompatibilitySkillProvider = "claude" | "codex" | "github-copilot" | "gemini";
 
-const PROJECT_SKILL_ALIASES = "claude|github|gemini|raildesign|agents";
+export const NATIVE_PROJECT_SKILL_ROOTS = {
+	application: ".raildesign/skills",
+	agents: ".agents/skills",
+} as const;
+
+export const PROJECT_COMPATIBILITY_SKILL_ROOTS = [
+	{ path: ".claude/skills", provider: "claude" },
+	{ path: ".github/skills", provider: "github-copilot" },
+	{ path: ".gemini/skills", provider: "gemini" },
+] as const;
+
+const PROJECT_SKILL_ALIASES = [
+	...Object.values(NATIVE_PROJECT_SKILL_ROOTS),
+	...PROJECT_COMPATIBILITY_SKILL_ROOTS.map(({ path }) => path),
+]
+	.map((path) => path.slice(1, path.indexOf("/")))
+	.join("|");
 const PROJECT_SKILL_PATH = new RegExp(`^\\.(${PROJECT_SKILL_ALIASES})/skills(?:/|$)`);
 const PROJECT_SKILL_FOLDER = new RegExp(
 	`^\\.(${PROJECT_SKILL_ALIASES})(?:/skills(?:/[^./][^/]*)*)?$`,
@@ -88,13 +104,11 @@ export function candidateCompatibilitySkillRoots(
 	const geminiHome = resolveConfiguredPath(env.GEMINI_CLI_HOME?.trim() || homeDir, homeDir);
 
 	const candidates: CompatibilitySkillSource[] = [
-		{ path: join(projectRoot, ".claude", "skills"), scope: "project", provider: "claude" },
-		{
-			path: join(projectRoot, ".github", "skills"),
-			scope: "project",
-			provider: "github-copilot",
-		},
-		{ path: join(projectRoot, ".gemini", "skills"), scope: "project", provider: "gemini" },
+		...PROJECT_COMPATIBILITY_SKILL_ROOTS.map(({ path, provider }) => ({
+			path: join(projectRoot, path),
+			scope: "project" as const,
+			provider,
+		})),
 		{ path: join(claudeConfigDir, "skills"), scope: "user", provider: "claude" },
 		{ path: join(codexHome, "skills"), scope: "user", provider: "codex" },
 		{

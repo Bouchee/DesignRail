@@ -126,11 +126,13 @@ export interface TerminalTabsPush {
 }
 
 export type TemplateReadLocation =
-	| { workspaceId: string; projectId?: never }
-	| { projectId: string; workspaceId?: never }
-	| { workspaceId?: never; projectId?: never };
+	| { workspaceId: string; projectId?: never; baseRef?: never }
+	| { projectId: string; workspaceId?: never; baseRef?: string }
+	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 131;
+export const PROTOCOL_VERSION = 132;
+export const CHAT_ATTACHMENTS_PROTOCOL_VERSION = 132;
+export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 132;
 export const ARTIFACT_OUTPUTS_PROTOCOL_VERSION = 131;
 export const FS_REVEAL_PROTOCOL_VERSION = 131;
 export const SUBAGENT_CATALOG_PROTOCOL_VERSION = 130;
@@ -372,6 +374,7 @@ export type WorkspaceCreationPhase = "preparing" | "checking-out";
 export interface WorkspaceKickoff {
 	text: string;
 	images?: ImageContent[];
+	attachmentIds?: string[];
 	model?: WireModel;
 	thinkingLevel?: ThinkingLevel;
 }
@@ -947,7 +950,7 @@ export interface WsMethodMap {
 	"workspace.listCreations": { params: Record<string, never>; result: WorkspaceCreation[] };
 	"workspace.retryCreation": { params: { id: string }; result: WorkspaceCreation };
 	"workspace.dismissCreation": {
-		params: { id: string };
+		params: { id: string; keepAttachments?: boolean };
 		result: { kickoff?: WorkspaceKickoff };
 	};
 	"workspace.rename": { params: { id: string; name: string }; result: Workspace };
@@ -1187,7 +1190,7 @@ export interface WsMethodMap {
 		result: { closed: boolean; busy: boolean };
 	};
 	"dialog.selectDirectory": { params: Record<string, never>; result: { path: string | null } };
-	"skill.list": { params: { projectId: string }; result: SlashCommandInfo[] };
+	"skill.list": { params: { projectId: string; baseRef?: string }; result: SlashCommandInfo[] };
 	"skills.state": { params: { workspaceId: string }; result: SkillCatalogEntry[] };
 	"extension.list": { params: Record<string, never>; result: ExtensionCatalogEntry[] };
 	"webAccess.status": { params: Record<string, never>; result: WebAccessStatus };

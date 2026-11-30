@@ -24,6 +24,7 @@ import type {
 	ExtUiRequest,
 	ExtUiResponse,
 	Project,
+	SlashCommandInfo,
 	SubagentCatalogEntry,
 	Template,
 	TemplateInfo,
@@ -38,6 +39,8 @@ import type {
 } from "@thinkrail/contracts";
 import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
+	CHAT_ATTACHMENT_UPLOAD_HEADER,
+	CHAT_ATTACHMENTS_ROUTE,
 	INITIAL_TERMINAL_TAB_KEY,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -53,7 +56,7 @@ import {
 } from "../agent";
 import { reconcileArtifacts } from "../artifacts";
 import { sessionDirFor, writeFixtureSession } from "../history/testFixtures";
-import { saveProjects, saveWorkspaces } from "../persistence";
+import { saveProjects, saveWorkspaceCreations, saveWorkspaces } from "../persistence";
 import { addComment, getReviewSnapshot } from "../reviews";
 import { getConfig, resetConfigCache } from "../settings";
 import { listTerminals } from "../terminal";
@@ -67,6 +70,7 @@ import {
 	setWorkspaceCreationPublisher,
 	setWorkspaceReview,
 } from "../workspaces";
+import { serveChatAttachments } from "./attachments";
 import {
 	handleRequest,
 	openReviewForClient,
@@ -968,6 +972,113 @@ test("template reads resolve a project's current checkout and reject ambiguous l
 	}
 });
 
+test("base branch previews read committed templates and admitted skills without changing the checkout", async () => {
+	const templateDir = join(repo, ".raildesign", "prompts");
+	const skillDir = join(repo, ".agents", "skills", "branch-reader");
+	mkdirSync(templateDir, { recursive: true });
+	mkdirSync(skillDir, { recursive: true });
+	mkdirSync(join(dataDir, "prompts"));
+	writeFileSync(join(dataDir, "prompts", "global-only.md"), "Global body");
+	writeFileSync(join(templateDir, "release.md"), "Checkout template");
+	git(repo, "add", "-A");
+	git(repo, "commit", "-m", "checkout template");
+	const checkout = gitText(repo, "rev-parse", "HEAD");
+	git(repo, "switch", "-c", "release");
+	writeFileSync(
+		join(templateDir, "release.md"),
+		"---\ndescription: Release template\n---\nRelease body",
+	);
+	writeFileSync(
+		join(skillDir, "SKILL.md"),
+		"---\nname: branch-reader\ndescription: Release skill\n---\nPrivate body",
+	);
+	git(repo, "add", "-A");
+	git(repo, "commit", "-m", "branch resources");
+	const release = gitText(repo, "rev-parse", "HEAD");
+	git(repo, "switch", "main");
+	git(repo, "remote", "add", "origin", join(dataDir, "not-a-remote"));
+	git(repo, "update-ref", "refs/remotes/origin/release", release);
+	git(repo, "update-ref", "refs/heads/origin/release", checkout);
+	writeFileSync(join(templateDir, "release.md"), "Uncommitted template");
+
+	const scope = { projectId: "p1", baseRef: "origin/release" };
+	const templates = (await handleRequest("template.list", scope, CTX)) as {
+		templates: TemplateInfo[];
+	};
+	expect(templates.templates).toEqual([
+		expect.objectContaining({ name: "global-only", scope: "global" }),
+		{
+			name: "release",
+			description: "Release template",
+			scope: "project",
+			filePath: `${release}:.raildesign/prompts/release.md`,
+		},
+	]);
+	const chosen = (await handleRequest(
+		"template.get",
+		{ ...scope, name: "release" },
+		CTX,
+	)) as Template;
+	expect(chosen).toMatchObject({
+		filePath: `${release}:.raildesign/prompts/release.md`,
+		content: "---\ndescription: Release template\n---\nRelease body",
+	});
+	expect(
+		await handleRequest("template.get", { projectId: "p1", name: "release" }, CTX),
+	).toMatchObject({ content: "Uncommitted template" });
+	const skills = () => handleRequest("skill.list", scope, CTX) as Promise<SlashCommandInfo[]>;
+	expect((await skills()).some(({ name }) => name === "skill:branch-reader")).toBeFalse();
+	saveProjects([
+		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1, resourceTrust: "granted" },
+	]);
+	expect(await skills()).toContainEqual(
+		expect.objectContaining({
+			name: "skill:branch-reader",
+			description: "Release skill",
+			sourceInfo: expect.objectContaining({
+				path: `${release}:.agents/skills/branch-reader/SKILL.md`,
+				scope: "project",
+			}),
+		}),
+	);
+	expect(
+		await handleRequest("skill.list", { projectId: "p1", baseRef: "main" }, CTX),
+	).not.toContainEqual(expect.objectContaining({ name: "skill:branch-reader" }));
+	await expect(
+		handleRequest("template.list", { ...scope, baseRef: "origin/missing" }, CTX),
+	).rejects.toThrow("Base branch is unavailable");
+	await expect(handleRequest("skill.list", { ...scope, baseRef: "main~1" }, CTX)).rejects.toThrow(
+		"Invalid base branch",
+	);
+	await expect(handleRequest("template.list", { baseRef: "release" }, CTX)).rejects.toThrow(
+		"require projectId",
+	);
+	expect(gitText(repo, "rev-parse", "HEAD")).toBe(checkout);
+	expect(readFileSync(join(templateDir, "release.md"), "utf8")).toBe("Uncommitted template");
+});
+
+test.skipIf(process.platform === "win32")(
+	"base branch preview omits symlink and oversized resource blobs",
+	async () => {
+		const templateDir = join(repo, ".raildesign", "prompts");
+		mkdirSync(templateDir, { recursive: true });
+		writeFileSync(join(repo, "not-a-template.md"), "Outside the prompt root");
+		symlinkSync("../../not-a-template.md", join(templateDir, "link.md"));
+		writeFileSync(join(templateDir, "oversized.md"), Buffer.alloc(1024 * 1024 + 1));
+		writeFileSync(join(templateDir, "allowed.md"), "A regular prompt");
+		git(repo, "add", "-A");
+		git(repo, "commit", "-m", "preview file modes");
+		const scope = { projectId: "p1", baseRef: "main" };
+		const result = (await handleRequest("template.list", scope, CTX)) as {
+			templates: TemplateInfo[];
+		};
+		expect(result.templates.map((template) => template.name)).toEqual(["allowed"]);
+		await expect(
+			handleRequest("template.get", { ...scope, name: "link", scope: "project" }, CTX),
+		).rejects.toThrow("template not found");
+	},
+);
+
 test("a background create hands the finished workspace a terminal and the held chat", async () => {
 	const cleanup = await setupDefaultModel();
 	const removed: WorkspaceCreationRemoved[] = [];
@@ -1006,6 +1117,90 @@ test("a background create hands the finished workspace a terminal and the held c
 		disposeAllSessions();
 		cleanup();
 	}
+});
+
+async function stageFixture(name: string, body: string): Promise<string> {
+	const url = new URL(`${CHAT_ATTACHMENTS_ROUTE}${encodeURIComponent(name)}`, "http://localhost");
+	const response = await serveChatAttachments(
+		new Request(url, {
+			method: "PUT",
+			headers: { [CHAT_ATTACHMENT_UPLOAD_HEADER.name]: CHAT_ATTACHMENT_UPLOAD_HEADER.value },
+			body,
+		}),
+		url,
+	);
+	expect(response.status).toBe(200);
+	return ((await response.json()) as { attachmentId: string }).attachmentId;
+}
+
+test("background workspace creation imports the staged file before the first SDK prompt", async () => {
+	const cleanup = await setupDefaultModel();
+	const removed: WorkspaceCreationRemoved[] = [];
+	setWorkspaceCreationPublisher((event) => {
+		if (event.kind === "removed") removed.push(event.removed);
+	});
+	setWorkspaceCreationHandoff(workspaceCreationHandoff);
+	try {
+		const models = (await handleRequest("model.list", {}, CTX)) as WireModel[];
+		const selected = models.find((model) => model.provider === "handler");
+		if (!selected) throw new Error("handler test model was not available");
+		const attachmentId = await stageFixture("spec-begin.txt", "workspace-owned fixture");
+		const creation = (await handleRequest(
+			"workspace.startCreate",
+			{
+				projectId: "p1",
+				kickoff: { text: "Read this", attachmentIds: [attachmentId], model: selected },
+			},
+			CTX,
+		)) as WorkspaceCreation;
+		const workspace = await awaitWorkspaceCreation(creation.id);
+		const handoff = removed.find((event) => event.id === creation.id);
+		if (!handoff?.sessionId) throw new Error("workspace kickoff did not open a session");
+		expect(handoff.kickoffError).toBeUndefined();
+		const record = readSessionRecord(handoff.sessionId);
+		const attachmentPath = `.raildesign/context/attachments/${attachmentId}/spec-begin.txt`;
+		expect(record?.workspaceId).toBe(workspace.id);
+		expect(record?.messages.find((message) => message.role === "user")?.content).toBe(
+			`Read this\n\nAttached files:\n- ${attachmentPath}`,
+		);
+		expect(readFileSync(join(workspace.worktreePath, attachmentPath), "utf8")).toBe(
+			"workspace-owned fixture",
+		);
+		expect(existsSync(join(repo, attachmentPath))).toBe(false);
+		expect(existsSync(join(dataDir, "attachment-staging", attachmentId))).toBe(false);
+	} finally {
+		setWorkspaceCreationHandoff(null);
+		setWorkspaceCreationPublisher(null);
+		disposeAllSessions();
+		cleanup();
+	}
+});
+
+test("ordinary dismiss releases staging and Edit & retry carries its IDs forward", async () => {
+	const attachmentId = await stageFixture("restart.txt", "not yet bound");
+	const record = {
+		id: "failed-create",
+		projectId: "p1",
+		name: "Fixture",
+		branch: "fixture",
+		baseBranch: "main",
+		state: "failed" as const,
+		phase: "preparing" as const,
+		startedAt: Date.now(),
+		worktreePath: join(dataDir, "worktrees", "failed"),
+		kickoff: { text: "Retry", attachmentIds: [attachmentId] },
+	};
+	saveWorkspaceCreations([record]);
+	const staged = join(dataDir, "attachment-staging", attachmentId);
+	expect(
+		await handleRequest("workspace.dismissCreation", { id: record.id, keepAttachments: true }, CTX),
+	).toEqual({ kickoff: record.kickoff });
+	expect(existsSync(staged)).toBe(true);
+	saveWorkspaceCreations([record]);
+	expect(await handleRequest("workspace.dismissCreation", { id: record.id }, CTX)).toEqual({
+		kickoff: { text: "Retry" },
+	});
+	expect(existsSync(staged)).toBe(false);
 });
 
 test("model.default and new session creation share the AppConfig default resolution", async () => {

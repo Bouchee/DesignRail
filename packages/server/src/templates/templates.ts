@@ -26,10 +26,12 @@ export interface TemplateDirs {
 	projectDir?: string;
 }
 
+export const PROJECT_TEMPLATE_ROOT = ".raildesign/prompts";
+
 export function templateDirs(cwd?: string, directory: string = dataDir()): TemplateDirs {
 	return {
 		globalDir: join(directory, "prompts"),
-		...(cwd ? { projectDir: join(cwd, ".raildesign", "prompts") } : {}),
+		...(cwd ? { projectDir: join(cwd, PROJECT_TEMPLATE_ROOT) } : {}),
 	};
 }
 

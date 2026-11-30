@@ -15,7 +15,8 @@ configuration, credentials or prompt files. The host resolves the optional proje
 
 ## Public surface
 
-`TemplateDirs`, `templateDirs`, `listTemplates`, `getTemplate`, `saveTemplate`, `deleteTemplate`.
+`TemplateDirs`, `templateDirs`, `listTemplates`, `getTemplate`, `saveTemplate`, `deleteTemplate`,
+`PROJECT_TEMPLATE_ROOT`.
 
 ## Signatures
 
@@ -34,6 +35,10 @@ names; list results are sorted. Full file content is returned unchanged. A close
 header may provide string `description` and `argument-hint` (returned as `argumentHint`). Missing or
 incomplete headers have no metadata. Listing reads only an 8 KiB metadata head and skips invalid
 files; direct reads validate the full file. Files are limited to 1 MiB before reading or writing.
+
+The Host may supply `templateDirs` with a temporary directory backed by a selected base commit. It
+applies the same parser and precedence, describes project paths as Git object paths and keeps the global
+directory live. `PROJECT_TEMPLATE_ROOT` is the project directory used by both physical and ref reads.
 
 ## Validation and errors
 

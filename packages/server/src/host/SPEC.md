@@ -69,6 +69,21 @@ The key is stored outside AppConfig and never included in settings broadcasts.
   `Allow:GET, PUT`. No CORS headers are added. Upload size is checked before and during streaming.
 - `/speech` is a binary audio WebSocket tagged at upgrade and handled by the speech relay. It does
   not join JSON request replay, channel subscriptions or terminal ownership.
+- `/attachments/<encoded-name>` accepts bounded raw browser `PUT` bytes up to 100 MiB per file and
+  requires `X-ThinkRail-Request:attachment-upload`. The host serves no CORS preflight. A `workspace`
+  query binds the upload to that live workspace and returns its relative input path and a cleanup
+  receipt. Without a workspace the host returns a staging ID for `workspace.startCreate` kickoff.
+  `DELETE /attachments/<receipt>` takes the same header and, for an already written file, its exact
+  workspace. It only removes an unchanged file from that upload or an unclaimed staging ID.
+
+### Workspace kickoff attachments
+
+The background creation record owns the staged IDs once creation begins. The Host validates IDs
+before starting the job, imports the inputs into its registered workspace before the first prompt,
+and puts only workspace-relative paths in the prompt's `Attached files:` trailer. Dismissing a failed
+or interrupted job releases its staging unless the caller chose Edit & retry. Unclaimed staging is
+bounded and swept on later staging requests. Browser uploads and staging never grant access to an
+arbitrary Host path. Inputs are visible in Files under `.raildesign/context/attachments`.
 
 ## WebSocket request/replay contract
 

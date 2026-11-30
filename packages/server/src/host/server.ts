@@ -14,6 +14,7 @@ import type {
 } from "@thinkrail/contracts";
 import {
 	ARTIFACTS_PROTOCOL_VERSION,
+	CHAT_ATTACHMENTS_ROUTE,
 	CONTINUATION_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	IMAGES_ROUTE,
@@ -142,6 +143,7 @@ import {
 } from "../workspaces";
 import { createAbandonmentReporter } from "./abandonmentReporter";
 import { createArtifactEventMapper } from "./artifactEvents";
+import { serveChatAttachments } from "./attachments";
 import { seesChats } from "./chats";
 import {
 	clearContinuations,
@@ -426,6 +428,9 @@ async function createOwnedServer(options: CreateServerOptions): Promise<RunningS
 				}
 				if (url.pathname.startsWith(USER_FONTS_ROUTE)) {
 					return serveUserFonts(req, url.pathname);
+				}
+				if (url.pathname.startsWith(CHAT_ATTACHMENTS_ROUTE)) {
+					return serveChatAttachments(req, url);
 				}
 				if (staticDir) {
 					return serveStatic(url.pathname, staticDir);

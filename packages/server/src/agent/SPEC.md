@@ -376,6 +376,11 @@ host startup. This selects physical `host` and registry-extension content roots 
 extension factories; disabled extensions still withhold their Skill assets. Source runs use the
 existing package content roots.
 
+For the pre-worktree catalog, `previewProjectSkillRoots(admission)` supplies committed root candidates
+using the two project grants. `listSkillCommands` may read those project roots from a preview directory,
+with the same group, resource, alias and acknowledgement decisions and live personal/bundled sources.
+Preview does not read parent-directory project Skills or make those Skill bodies available to a session.
+
 `skillTools` loads applicable ancestor `AGENTS.md` files in parent-to-child order.
 The prompt also requires applicable nested instructions before a directory change.
 Instruction files have a combined 128 KiB limit.

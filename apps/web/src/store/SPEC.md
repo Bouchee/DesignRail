@@ -309,7 +309,7 @@ re-read while a server starts. The state vocabulary and the attention/active pre
   that survives the chat tab's unmount; written only by `chat` through `setChatReadingAnchor`) /
   **`composerFocusWonOver`** (browser-local: the tool call the session's host was waiting on when its last
   composer-focus request was served, else `null`; written only by `serveComposerFocusRequest`) /
-  **`promptImages`** (the composer's transient ready images, pending decodes, errors and a fresh generation
+  **`promptImages`** (the composer's transient ready images, selected ordinary `File` objects, pending decodes, errors and a fresh generation
   token; the pure model `PromptImagesState` + `newPromptImagesState` is the store's own
   `promptImageState.ts`, so runtime creation runs no `chat` code). `updateChatPromptImages(sessionId, update)` changes
   that draft atomically through the same existing-runtime-only boundary as text drafts. Remounts and

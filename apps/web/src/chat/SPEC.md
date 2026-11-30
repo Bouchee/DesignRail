@@ -1285,10 +1285,18 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   overflow then scrolls inside the textarea. Attachment chips, completion menus, slot hints, and QueueStrip
   keep their existing separate chrome. The slot-highlight backdrop must follow every dynamic textarea box
   change with the exact box-model and scroll-sync invariants under Template slots below.
-- **Composer voice input** (`Composer`) has no mic of its own: [[submodule-web-speech]]'s page-level layer
-  serves it like any field. The composer adds two things.
-  - Its textarea carries `data-dictation-fallback`, so ⌘⇧Space reaches it when nothing else owns the
-    keyboard.
+- **File attachments** share the image draft owner. The picker, paste and drop retain browser `File`
+  objects in the addressed chat's draft. `usePromptImages` keeps eligible raster images on the
+  existing image path and limits ordinary files by the contract's per-file size and count. The Send
+  gesture uploads ordinary files to the owning workspace before sending, steering or queueing the
+  existing prompt. The transmitted text lists the returned worktree-relative paths. During upload the
+  draft controls are held. Cancellation or upload failure retains the draft and releases early files
+  from that batch. An accepted prompt owns its paths through the existing queue and draft editing.
+  `/name` and `/compact` ask the user to remove ordinary attachments before invoking the command.
+- **Composer voice input** (`Composer`) uses [[submodule-web-speech]]'s page-level layer. The composer
+  adds two things.
+  - Its textarea carries `data-dictation-fallback`, which keeps the mic visible for each editable
+    chat composer without focus and lets ⌘⇧Space reach the composer when the keyboard has no other owner.
   - It listens for the field's `thinkrail:dictation` event and holds `canSubmit` while listening, so the
     send pill is inert as well as Enter.
 - **Composer click target** (`Composer`) — a primary-button press inside the input shell outside a control

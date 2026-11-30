@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
+import { WORKSPACE_ATTACHMENTS_DIR } from "@thinkrail/shared/paths";
 import {
 	buildGraph,
 	DEFAULT_GREP_LIMIT,
@@ -529,6 +530,25 @@ test("SpecIndex re-globs to pick up an externally added spec on the next read", 
 		writeFileSync(join(root, "new.md"), "---\nid: new\ntype: module-design\ntitle: New\n---\n");
 		expect([...index.graph().nodes.keys()]).toEqual(["new"]);
 		expect(index.pathForId("new")).toBe("new.md");
+	});
+});
+
+test("attachment metadata does not become a workspace spec", () => {
+	withIndexRoot((root) => {
+		mkdirSync(join(root, WORKSPACE_ATTACHMENTS_DIR, "batch"), { recursive: true });
+		mkdirSync(join(root, "docs", "attachments"), { recursive: true });
+		const input = `${WORKSPACE_ATTACHMENTS_DIR}/batch/SPEC.md`;
+		writeFileSync(
+			join(root, input),
+			"---\nid: input\ntype: module-design\ntitle: Foreign spec\n---\n",
+		);
+		writeFileSync(
+			join(root, "docs", "attachments", "SPEC.md"),
+			"---\nid: docs\ntype: module-design\ntitle: Project spec\n---\n",
+		);
+		expect([...new SpecIndex(root).graph().nodes.keys()]).toEqual(["docs"]);
+		expect(resolveSpecPath(root, input)).toHaveProperty("error");
+		expect(resolveSpecPath(root, "docs/attachments/SPEC.md")).toHaveProperty("rel");
 	});
 });
 

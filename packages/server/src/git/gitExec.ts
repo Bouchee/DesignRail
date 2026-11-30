@@ -50,6 +50,7 @@ export type GitSyncOptions = {
 
 type GitAsyncOptions = {
 	timeoutMs?: number;
+	maxOutputBytes?: number;
 	env?: Record<string, string | undefined>;
 	network?: boolean;
 	signal?: AbortSignal;
@@ -205,6 +206,7 @@ export async function gitAsync(
 	const run = await runBounded(["git", "-C", cwd, ...args], {
 		timeoutMs: opts.timeoutMs ?? NETWORK_TIMEOUT_MS,
 		env: opts.env ?? nonInteractiveGitEnv(),
+		...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
 		...(opts.signal ? { signal: opts.signal } : {}),
 		...(opts.idleTimeoutMs !== undefined ? { idleTimeoutMs: opts.idleTimeoutMs } : {}),
 		...(opts.onStderr ? { onStderr: opts.onStderr } : {}),
@@ -276,6 +278,7 @@ export async function gitAsyncBytes(
 		timeoutMs: opts.timeoutMs ?? NETWORK_TIMEOUT_MS,
 		env: opts.env ?? nonInteractiveGitEnv(),
 		stdout: "bytes",
+		...(opts.maxOutputBytes !== undefined ? { maxOutputBytes: opts.maxOutputBytes } : {}),
 		...(opts.signal ? { signal: opts.signal } : {}),
 	});
 	if (opts.redactStderr) run.err = opts.redactStderr(run.err);
