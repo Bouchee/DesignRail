@@ -86,6 +86,9 @@ replays join/return that work; conflicting fingerprints reject. A page acknowled
 A still-running request omitted/acked by the client becomes abandoned but remains tracked until its
 handler settles; it cannot execute again. The 60-second disconnected-client reap waits until no work
 is pending, then clears transport ownership. Disconnecting never cancels an agent session.
+Each ACK/resume batch that abandons requests logs per-method counts at debug. The host warns once per
+minute when the aggregate is nonempty and flushes remaining counts on stop. The counts exclude request
+IDs and payloads.
 
 The replay cache defaults to 512 live entries, 2048 tracked entries and a 16 MiB retained-answer byte
 budget. Overflow refuses new work. An oversized result may be sent once but is remembered as executed

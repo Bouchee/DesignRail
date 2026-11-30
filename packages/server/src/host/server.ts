@@ -140,6 +140,7 @@ import {
 	syncWorkspaceBranch,
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
+import { createAbandonmentReporter } from "./abandonmentReporter";
 import { createArtifactEventMapper } from "./artifactEvents";
 import { seesChats } from "./chats";
 import {
@@ -238,12 +239,6 @@ function formatReplayLoad(load: ReplayLoad): string {
 				`${method} ${pending} pending/${settled} settled/${abandoned} abandoned`,
 		)
 		.join(", ");
-}
-
-function countMethods(methods: readonly string[]): string {
-	const counts = new Map<string, number>();
-	for (const method of methods) counts.set(method, (counts.get(method) ?? 0) + 1);
-	return [...counts].map(([method, count]) => `${method} ×${count}`).join(", ");
 }
 
 function clientProtocolVersion(value: string | null): number {
@@ -347,10 +342,7 @@ async function createOwnedServer(options: CreateServerOptions): Promise<RunningS
 	const sockets = new Map<string, Bun.ServerWebSocket<SocketData>>();
 	const reapTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	const requestReplays = new RequestReplayCache<string>();
-	const reportAbandoned = (methods: readonly string[]): void => {
-		if (methods.length === 0) return;
-		log.warn(`requests abandoned before their handlers settled: ${countMethods(methods)}`);
-	};
+	const abandonmentReporter = createAbandonmentReporter(log);
 	const terminalBackpressured = new Set<string>();
 	let hostUpdateNotice: HostUpdateNotice | undefined;
 	let hostUpdateTimer: ReturnType<typeof setInterval> | undefined;
@@ -549,13 +541,13 @@ async function createOwnedServer(options: CreateServerOptions): Promise<RunningS
 					}
 					if (typeof req !== "object" || req === null) return;
 					if ("ack" in req && Array.isArray(req.ack)) {
-						reportAbandoned(
+						abandonmentReporter.record(
 							requestReplays.acknowledge(ws.data.clientKey, req.ack.filter(isRequestId)),
 						);
 						return;
 					}
 					if ("resume" in req && Array.isArray(req.resume)) {
-						reportAbandoned(
+						abandonmentReporter.record(
 							requestReplays.retain(ws.data.clientKey, req.resume.filter(isRequestId)),
 						);
 						return;
@@ -1004,10 +996,15 @@ async function createOwnedServer(options: CreateServerOptions): Promise<RunningS
 		}
 	}
 
+	const abandonmentSummaryTimer = setInterval(() => abandonmentReporter.flush(), 60_000);
+	abandonmentSummaryTimer.unref?.();
+
 	const stop = (): void => {
 		if (stopping) return;
 		stopping = true;
 		clearInterval(reviewRefreshTimer);
+		clearInterval(abandonmentSummaryTimer);
+		abandonmentReporter.flush();
 
 		stopHostUpdateChecks();
 
