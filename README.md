@@ -22,12 +22,16 @@ return focus to a nearby control; explicit Show and Jump actions focus their rev
 Mod+? opens a filterable keyboard reference with columns that adapt to the window. It is also available from the left rail. Settings → Keyboard edits app, extension and element shortcuts and imports or exports them as JSON.
 Tooltips show each button’s shortcut. The reference starts with the surface you were using.
 In a review, Tab to the diff, use arrows to pick a line or region, and press Enter to comment.
-Press F outside text entry to label clickable controls in Hint mode, or S in a sidebar tree to filter its rows.
+Press F outside text entry to label clickable controls, including hover-only actions, in Hint mode.
+S in a sidebar tree filters its rows.
 Search for a setting in Settings or the command palette to jump to its row.
 In Settings, arrows move between sections and rows. Enter opens a row's control, Right reaches its
 actions, Space toggles a switch, Delete resets a setting, and Escape steps back.
-From the chat input, Mod+Up enters transcript navigation; arrows or H/J/K/L walk messages and tools,
-C copies and O opens a tool’s file. Escape leaves a text field and moves from a side panel back to the main area. History entries offer keyboard menus.
+From the chat input, Mod+Up enters transcript navigation. Arrow keys or H/J/K/L walk messages and tools,
+and J/K scroll through a long message before stepping to the next item. Space pages and G/Shift+G
+reach the ends. C copies and O opens a tool’s file. Enter on a Files row opens the file for keyboard
+reading. The same reading keys work in supported file previews, and Escape returns to the file’s row.
+Escape also leaves a text field and moves from a side panel back to the main area. History entries offer keyboard menus.
 Sidebar trees use arrows, Home/End and type-ahead with one Tab stop per tree. Tab menus, the command
 palette and keyboard shortcuts share the same split, move, close and arrangement actions.
 

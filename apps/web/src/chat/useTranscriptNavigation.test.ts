@@ -39,6 +39,7 @@ class FakeElement extends EventTarget {
 	inert = false;
 	tabIndex = -1;
 	clientHeight = 100;
+	clientTop = 0;
 	parentElement: FakeElement | null = null;
 	dataset: { transcriptItem?: string } = {};
 	readonly kind: string;
@@ -201,6 +202,8 @@ beforeEach(() => {
 		},
 		revealElement: () => {},
 		leaveFollow: () => {},
+		scrollBy: () => {},
+		scrollPage: () => {},
 		scrollToLatest: () => {
 			latest++;
 		},

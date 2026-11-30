@@ -164,7 +164,7 @@ binding does.
 - **A local command** is `{ id, scope, chords }` acting only while focus is inside its element. The app
   declares them in `localKeys.ts` (`APP_LOCAL_COMMANDS`, ids `<scope>.<action>`, one direction per
   command) under `LOCAL_SCOPES` — `tabs`, `rails`, `trees`, `review`, `review.surface`, `transcript`,
-  `composer`, `history`, `palette`, `findInFiles`, `settings.nav` and `settings`, each titled for the editor (`where`, `inside`). An
+  `reader`, `composer`, `history`, `palette`, `findInFiles`, `settings.nav` and `settings`, each titled for the editor (`where`, `inside`). An
   extension command with a `scope` is local too ([[module-extension-api]]); its id and scope must start
   with `<extension name>.`, and the resolver drops any extension command, global or local, that does not
   (so none can shadow `trees.search` or `search.open`). Resource renderers add their own set:
@@ -175,6 +175,14 @@ binding does.
   `code`) are `@thinkrail/ui/keyboard`'s `ARROW_TWIN_COMMANDS`, declared once in scope `arrows`; `tabs`,
   `rails`, `trees`, `review.surface`, `transcript`, `settings.nav` and `settings` include it, so one rebind applies in every element.
   A scope another includes is not an element of its own: it never appears in the `local` map.
+- **Shared scope `reading`** (`@thinkrail/ui/reading`'s `READING_COMMANDS`: `reading.top` G and
+  `reading.bottom` Shift+G, by `code`) holds the letters that go to an end; `transcript` and `reader` include
+  it. **`reader`** is the element of a file being read ([[module-resource-renderers]], *Reading keys*: its
+  reading surfaces, the Markdown preview's scroller and the read-only editor declare
+  `data-key-scope="reader"`); it has no commands of its own and includes `arrows` and `reading`. The
+  catalog's `reader` surface ("Reading a file") lists them, its own locked rows (Space/Shift+Space and
+  PgUp/PgDn a page, Esc back to the Files tree), and the transcript's rows show the same twins; a twin row
+  points at an `arrows` or a `reading` command.
 - **Physical keys everywhere:** local letters match `code` (caps show US positions; Dvorak and Colemak
   users rebind). A typing local chord (no Mod/Ctrl/Alt, not Escape, not an F-key — `isTypingChord`)
   never matches in text entry; `Shift+Escape` or `Mod+Enter` still do.

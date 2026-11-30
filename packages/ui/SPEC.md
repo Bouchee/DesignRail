@@ -24,7 +24,16 @@ or typed key, exact modifiers, `Mod` = ⌘ on Apple and Ctrl elsewhere, no Alt c
 Apple — the app's keybinding matcher delegates to it, so the two cannot drift), `chordCaps`, `keyCap`,
 `codeLabel` (a code's US label), `ariaKeyShortcuts(chords, platform)` (one platform's modifier names, never
 Meta and Control both; the numpad Enter reads `Enter`, so a pair announces once), `isTypingChord`, `ARROW_TWIN_COMMANDS` (`arrows.left/down/up/right`, H/J/K/L
-by `code`, in shared scope `ARROW_TWINS_SCOPE`) and `twinArrow(id)` (the arrow a matched twin stands for). `./local-keys` is the seam an element matches its
+by `code`, in shared scope `ARROW_TWINS_SCOPE`) and `twinArrow(id)` (the arrow a matched twin stands for). `./reading` is the
+one definition of reading keys, shared by the chat transcript and the resource renderers' reading
+surfaces: `READING_COMMANDS` (`reading.top` G and `reading.bottom` Shift+G by `code`, shared scope
+`READING_SCOPE`), `readingCommand(event, keys, local?)` (a line, a page, an end or a step sideways from
+the arrows and their twins, Space/Shift+Space, PgUp/PgDn, Home/End and g/G; modified, shifted and composing
+presses pass), `READING_LINE` (40 px) and `readingPage` (the viewport less a line), the pure
+scroll-before-step geometry — `scrollBeforeStep` (scroll a line, clamped to the item's far edge, until
+that edge shows; then 0 and the cursor steps) and `stepRevealDelta` (the least scroll showing a stepped-to
+item: all of it when it fits, else its near edge plus a line) over `ReadingSpan`s, `spansOverlap` — and
+`readingScrollTarget` / `scrollReading` for a plain scroller. `./local-keys` is the seam an element matches its
 rebindable local keys through, whoever renders it (the app, resource renderers, an extension card):
 `useLocalKeys(scope, defaults)` returns `{ match(event, { ignoreShift, textEntry }), caps(id), label(id),
 aria(...ids) }` (`label` joins the caps the platform's way, `""` when unbound; `aria` lists every chord of
@@ -40,7 +49,10 @@ knows a press edits nothing, as the history search's `Delete` at the end of its 
 the one tabbable-control selector (`TABBABLE_SELECTOR`, which includes a `<details>` element's own
 `<summary>`, natively tabbable), `focusFirstControl(container)` (the first
 control, focused with `preventScroll`), shared by the app's focus recovery and reveal moves and the
-resource renderers' reveal of a comment card. `focusAndReveal(element)` moves focus and scrolls only the nearest vertical scroller to show the focused element and its outline. `whenFocusReady(attempt, frames, request)` shares a bounded
+resource renderers' reveal of a comment card. The shared default-focus rule uses `canFocus` for
+connected, rendered, non-inert and enabled elements that are tabbable or have a tabindex.
+`focusTarget` chooses the element or its first usable control. `defaultFocusTarget` prefers the
+innermost `FOCUS_DEFAULT_SELECTOR` marker for a region landing or a keyboard-opened tab. `focusAndReveal(element)` moves focus and scrolls only the nearest vertical scroller to show the focused element and its outline. `whenFocusReady(attempt, frames, request)` shares a bounded
 DOM-only wait controlled by the caller's `AbortController`; `watchFocusIntent(request)` protects a
 pending cold read without a rendering deadline. Completion, user key/pointer intent, blur or a new
 blocking modal (a temporary, request-scoped DOM observer) aborts the request and removes temporary listeners. Callers bind navigation, resource

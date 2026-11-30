@@ -4,7 +4,7 @@ import { fileName, tupleKey } from "../lib";
 import { selectAttentionCenterTab, selectWorkspaceById, toast, useAppStore } from "../store";
 import { errorText, getTransport, wsErrorCode } from "../transport";
 import { mentionText } from "./artifactsModel";
-import { openFileInTab } from "./openTabs";
+import { type OpenTabOptions, openFileInTab } from "./openTabs";
 import { guardComposerFocus } from "./revealFocus";
 
 export function selectArtifactMentionTarget(
@@ -122,8 +122,11 @@ export async function openArtifact(
 	workspaceId: string,
 	artifact: WorkspaceArtifact,
 	intent: "preview" | "keep",
+	options?: OpenTabOptions,
 ): Promise<void> {
-	if (artifact.state !== "deleted") return openFileInTab(workspaceId, artifact.path, intent);
+	if (artifact.state !== "deleted") {
+		return openFileInTab(workspaceId, artifact.path, intent, undefined, options);
+	}
 	const navigation = useAppStore.getState().beginCenterNavigation(workspaceId);
 	const restore = restoreDeletedArtifact(workspaceId, artifact);
 	if (
@@ -131,7 +134,7 @@ export async function openArtifact(
 		pendingRestores.get(tupleKey("artifact", workspaceId, artifact.path))?.restore !== restore
 	)
 		return;
-	await openFileInTab(workspaceId, artifact.path, intent, navigation);
+	await openFileInTab(workspaceId, artifact.path, intent, navigation, options);
 }
 
 export async function discardArtifact(workspaceId: string, path: string): Promise<void> {

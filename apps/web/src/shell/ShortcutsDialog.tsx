@@ -1,6 +1,7 @@
 import { RiAlertLine, RiKeyboardLine, RiSearchLine } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { Dialog, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
+import { canFocus } from "@thinkrail/ui/focus";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Keycaps } from "@thinkrail/ui/keycaps";
 import { cn } from "@thinkrail/ui/utils";
@@ -22,7 +23,6 @@ import {
 	useResolvedKeybindings,
 } from "./keybindingState";
 import { AuxiliaryRailActionButton, type AuxiliaryRailControlProps } from "./layout";
-import { canFocus } from "./regions";
 import { hasLayer, MODAL_LAYER_SELECTOR } from "./shortcutLayers";
 import { shortcutSurfaceOf } from "./shortcutSurface";
 import { hasNativeShortcuts } from "./useAppShortcuts";
