@@ -749,7 +749,7 @@ test("Stop after onHandoff and before the target commit publishes no switch", as
 	setSessionStatePublisher((record) => active.push(record.state.activeAgent));
 	const model = new ScriptedModel([transfer("builder", "h1"), bash("printf x > late.txt", "b1")]);
 	const sessionId = await session(model);
-	// Hazard: relies on @openai/agents 0.21.0 emitting agent_handoff after onHandoff and before the
+	// Hazard: relies on @openai/agents emitting agent_handoff after onHandoff and before the
 	// target's agent_start; the event-order assertion below fails instead of passing vacuously.
 	const original = Agent.prototype.emit;
 	const events: string[] = [];

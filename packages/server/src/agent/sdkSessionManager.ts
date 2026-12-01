@@ -18,6 +18,7 @@ import {
 	type RunStreamEvent,
 	type Tool,
 	tool,
+	Usage,
 } from "@openai/agents";
 import { filesystem, Manifest, SandboxAgent } from "@openai/agents/sandbox";
 import { UnixLocalSandboxClient, type UnixLocalSandboxSession } from "@openai/agents/sandbox/local";
@@ -1712,7 +1713,8 @@ async function childTools(entry: Entry, run: ActiveRun): Promise<Tool<SessionCon
 						diagnosticIdentity(child, childRun.id),
 						childRun.guardrails?.redact ?? runGuardrails(child).redact,
 					);
-					let hasChildOutcome = false;
+					let childResult: "suspended" | "completed" | undefined;
+					const childUsage = new Usage();
 					const childTool = agent.asTool({
 						toolName: "Agent",
 						toolDescription: "Run one foreground child task.",
@@ -1730,43 +1732,30 @@ async function childTools(entry: Entry, run: ActiveRun): Promise<Tool<SessionCon
 								},
 							},
 						},
-						onStream: ({ event }) => projectStream(child, childRun, event),
+						onStream: ({ event }) => {
+							if (event.type === "raw_model_stream_event" && event.data.type === "response_done") {
+								const { inputTokens, outputTokens, totalTokens, inputTokensDetails } =
+									event.data.response.usage;
+								childUsage.add(
+									new Usage({
+										inputTokens,
+										outputTokens,
+										totalTokens,
+										inputTokensDetails: inputTokensDetails ?? [],
+									}),
+								);
+							}
+							if (
+								event.type === "run_item_stream_event" &&
+								event.name === "tool_approval_requested"
+							)
+								childResult = "suspended";
+							projectStream(child, childRun, event);
+						},
 						customOutputExtractor: (result) => {
-							if (result.interruptions.length) childOutcome = "suspended";
-							const output = result.interruptions.length ? "" : (result.finalOutput ?? "");
+							const output = result.finalOutput ?? "";
 							if (typeof output !== "string") throw new Error("Ordinary child output must be text");
-							hasChildOutcome = true;
-							childRun.state = result.state;
-							const usage = result.state.usage;
-							const last = child.store.record.messages.findLast(
-								(message) => message.role === "assistant",
-							);
-							if (last?.role === "assistant") {
-								const accounted = statsFromRecord(child.store.record).tokens;
-								last.usage.input += usage.inputTokens - accounted.input;
-								last.usage.output += usage.outputTokens - accounted.output;
-								last.usage.totalTokens += usage.totalTokens - accounted.total;
-								last.usage.cacheRead +=
-									usage.inputTokensDetails.reduce(
-										(sum, part) =>
-											sum + (typeof part.cached_tokens === "number" ? part.cached_tokens : 0),
-										0,
-									) - accounted.cacheRead;
-								last.usage.cacheWrite +=
-									usage.inputTokensDetails.reduce(
-										(sum, part) =>
-											sum +
-											(typeof part.cache_write_tokens === "number" ? part.cache_write_tokens : 0),
-										0,
-									) - accounted.cacheWrite;
-								flush(child);
-							}
-							if (!result.interruptions.length) {
-								finishChild(child, "completed");
-								childRun.granted = false;
-								delete child.active;
-								delete child.store.historyGuardrails;
-							}
+							childResult = "completed";
 							return output;
 						},
 					});
@@ -1797,11 +1786,38 @@ async function childTools(entry: Entry, run: ActiveRun): Promise<Tool<SessionCon
 						() => {},
 						() => {},
 					);
-					const output = await invocation;
-					if (!hasChildOutcome)
+					const output = await invocation.finally(() => {
+						const last = child.store.record.messages.findLast(
+							(message) => message.role === "assistant",
+						);
+						if (last?.role === "assistant") {
+							last.usage.input += childUsage.inputTokens;
+							last.usage.output += childUsage.outputTokens;
+							last.usage.totalTokens += childUsage.totalTokens;
+							last.usage.cacheRead += childUsage.inputTokensDetails.reduce(
+								(sum, part) =>
+									sum + (typeof part.cached_tokens === "number" ? part.cached_tokens : 0),
+								0,
+							);
+							last.usage.cacheWrite += childUsage.inputTokensDetails.reduce(
+								(sum, part) =>
+									sum + (typeof part.cache_write_tokens === "number" ? part.cache_write_tokens : 0),
+								0,
+							);
+							flush(child);
+						}
+					});
+					if (!childResult || (childResult === "suspended" && output !== ""))
 						throw new Error(
 							typeof output === "string" ? output : "The child SDK run did not return an outcome",
 						);
+					if (childResult === "suspended") childOutcome = "suspended";
+					else {
+						finishChild(child, "completed");
+						childRun.granted = false;
+						delete child.active;
+						delete child.store.historyGuardrails;
+					}
 					return childOutput(child);
 				} catch (error) {
 					childOutcome = diagnosticFailure(
@@ -1811,7 +1827,7 @@ async function childTools(entry: Entry, run: ActiveRun): Promise<Tool<SessionCon
 					);
 					return failedForegroundChild(child, childRun, error);
 				} finally {
-					await childDiagnostics?.close(childOutcome);
+					childDiagnostics?.close(childOutcome);
 				}
 			},
 		}),
@@ -4124,7 +4140,7 @@ async function executeRun(
 					);
 			}
 		} finally {
-			await run.diagnostics?.close(
+			run.diagnostics?.close(
 				run.suspended
 					? "suspended"
 					: terminal.stopReason === "stop" || terminal.stopReason === "toolUse"
@@ -4653,7 +4669,7 @@ export async function compactSession(
 		summaryOutcome = diagnosticFailure(error, controller.signal);
 		throw error;
 	} finally {
-		await summaryDiagnostics?.close(summaryOutcome);
+		summaryDiagnostics?.close(summaryOutcome);
 		finishSummary();
 		if (entry.summaryController === controller) {
 			delete entry.summaryController;

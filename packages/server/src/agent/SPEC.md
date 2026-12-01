@@ -63,7 +63,7 @@ that call and accepts one existing regular worktree file. Path components use AS
 digits, `.`, `_` or `-`. Traversal, `.git` components and symbolic links are rejected. The target
 and approval are checked again immediately before execution. Other shell forms and malformed inputs
 return errors before a process or approval dialog. The existing `timeoutMs` is capped at one second
-for these commands. SDK 0.21.0 first registers a long-running process when execution yields. A yielded
+for these commands. The SDK first registers a long-running process when execution yields. A yielded
 process is stopped before the tool settles, including when Stop arrives during the initial wait.
 
 Unix-local shell commands run with host permissions. The manifest omits host credentials. Unix-local
@@ -72,7 +72,7 @@ the grant before abort, and settlement awaits SDK session disposal. Approval che
 application state. Restart creates a fresh runtime with the current grant. Chat mode changes require
 an idle session.
 
-The ordinary `apply_patch` FunctionTool describes its SDK 0.21.0 headerless V4A format in the
+The ordinary `apply_patch` FunctionTool describes its headerless SDK V4A format in the
 model-visible parameter schema: existing-file sections use `@@` followed by remove/add/context lines;
 new-file lines all start with `+`. Executable examples accompany the format. `original` is the entire
 exact file text, or null only for creation. These descriptions do not change SDK parsing, grants,
@@ -125,7 +125,7 @@ The registry supplies fresh SDK factories and generic argument/response policies
 
 Summary generation receives a detached older prefix only after full settlement without a checkpoint or
 pending interaction. Retain the whole newest exchange and paired ordinary FunctionTool records. A paired
-result that Stop or a run error closed as `incomplete` (the SDK 0.21.0 abort marker, as in its internal
+result that Stop or a run error closed as `incomplete` (the SDK abort marker, as in its internal
 `buildFunctionAbortResult`) can be summarized; only an `in_progress` result blocks. The Go
 model's published context budget minus output/system headroom uses the host's captured
 `autoSummaryThresholdPercent` (50/75/90, default 75) for eligibility; a save affects the next check and
@@ -163,7 +163,7 @@ recovery retains identity, original usage and once-only effects".
 
 `planReviewOutput.ts` owns one fixed public `StandardSchemaWithJSON<PlanReviewOutput>` adapter.
 Its input/output schemas describe the same natural optional DTO; synchronous validation delegates to
-the contracts guard without effects or transformations. SDK 0.21.0 makes optional wire properties
+the contracts guard without effects or transformations. The SDK makes optional wire properties
 required/nullable and removes synthetic nulls before that guard. Deterministic public Responses
 captures must freeze the converted schema and prove semantic rejection, rather than trusting raw
 JSON-schema parsing. Only `childRun.purpose:"review"` selects this output type.
@@ -222,7 +222,7 @@ redaction before a 256-character bound; the whole text is masked when it contain
 configured key. The execution guardrails retain their eight-character minimum for credential matching.
 
 One observational recorder per host run uses public Runner hooks; native foreground `Agent.asTool`
-uses the same recorder with public Agent hooks because SDK 0.21.0 does not expose its nested Runner.
+uses the same recorder with public Agent hooks because the SDK owns its nested Runner.
 The SDK keeps that child's spans under the parent tool span and trace. A diagnostics-local async
 scope captures child session/run/parent identity on span start without changing SDK trace IDs or
 parent links. Host-owned Runner invocations clear ambient SDK trace context through public
@@ -234,8 +234,8 @@ items; host settlement closes remaining items exactly once with success/error/le
 host outcome even when SDK agent-end preceded host output validation. Existing effect receipts,
 approval/Handoff commits and usage ownership stay unchanged. Disabled tracing produces no trace,
 span or lifecycle diagnostics; unrelated host logging is unaffected.
-Host settlement also ends only SDK traces created in its diagnostics scope through the public,
-idempotent `Trace.end`: SDK 0.21.0's non-streaming error path otherwise leaves a started trace open.
+The SDK owns trace settlement, including non-streaming exceptions. The host closes its local lifecycle
+records and detaches its observers.
 The foreground child's native `maxTurns` error handler observes the length outcome and returns void,
 preserving SDK error behavior. Its public input guardrail callbacks are observed once and restored
 when diagnostics close: arguments/results/errors and execution counts remain with the existing
@@ -243,7 +243,7 @@ SDK guardrails, while a tripwire remains identifiable after `asTool` converts th
 its default tool result. Responses spans expose no model/usage fields with sensitive data off;
 their IDs/duration remain available, and SDK task/turn spans carry numeric usage when supplied.
 
-Go requests identify the client as `DesignRail/0.1`. `createConfiguredModel(model, sessionId)` requires the application conversation ID and sends it as `x-opencode-session` through the public OpenAI client's `defaultHeaders`. Every run and approval continuation in that conversation uses the stored session ID, independent of run IDs and credentials. One-shot assistance allocates one UUID for its logical invocation. The fixed `responsesClientSettings` uses public `ModelSettings.providerData.extra_headers` for the user agent because Agents SDK 0.21.0 replaces the client default with its own per-request header. Model discovery sends the same client identity without inventing a conversation. This follows the [Go client requirements](https://opencode.ai/docs/console/go/#where-can-i-use-it), checked 2026-11-11 with Agents SDK 0.21.0 and OpenAI 7.55.0; generic SDK identification or a missing session header can reject a request before inference.
+Go requests identify the client as `DesignRail/0.1`. `createConfiguredModel(model, sessionId)` requires the application conversation ID and sends it as `x-opencode-session` through the public OpenAI client's `defaultHeaders`. Every run and approval continuation in that conversation uses the stored session ID, independent of run IDs and credentials. One-shot assistance allocates one UUID for its logical invocation. The fixed `responsesClientSettings` uses public `ModelSettings.providerData.extra_headers` for the user agent because the Responses adapter replaces the client default with its own per-request header. Model discovery sends the same client identity without inventing a conversation. This follows the [Go client requirements](https://opencode.ai/docs/console/go/#where-can-i-use-it), checked 2026-11-11 with Agents SDK 0.21.0 and OpenAI 7.55.0; generic SDK identification or a missing session header can reject a request before inference.
 
 ## Scenario: the first SDK workflow
 
@@ -395,7 +395,11 @@ The host expands `/skill:name` from actual admitted content.
 Manual-only Skills require an explicit user command before model access.
 
 Child execution uses SDK `Agent.asTool()` for foreground delegation and the same session owner for
-background tasks. Separate durable child records retain definition, parent, tool-call identity,
+background tasks. A foreground child's `tool_approval_requested` stream event signals suspension.
+Its output extractor runs only after completion. The child transcript adds usage from its own
+`response_done` events on each invocation. The parent SDK context retains aggregate usage.
+`sdkExecution.test.ts` checks distinct parent and child totals through approval and host restart.
+Separate durable child records retain definition, parent, tool-call identity,
 approval checkpoint, completion-delivery state and transcript. Current enable policy, project trust
 and concurrency limits apply on admission and execution. Definition tool and Skill allowlists narrow
 the actual SDK graph; children have no MCP or nested delegation tools. Standalone-chat children have
@@ -646,7 +650,7 @@ the public `RunState.toJSON().generatedItems` attribution, so pairs stay complet
 in the shared `callModelInputFilter` at every model request: after a transfer, on the next run
 admission, after an approval resume and with summaries in history. The SDK handoff `inputFilter` is not
 used: it replaces the run continuation for every later agent of the run, so an `all` agent after a
-`without_tools` agent would lose history, and the 0.21.0 `removeAllTools` helper is not exported by
+`without_tools` agent would lose history, and the `removeAllTools` helper is not exported by
 `@openai/agents`. `PersistentSession.history`, effects and the transcript keep every record. A summary
 receipt records `toolFree` when its prefix has no tool records and no tool-derived earlier summary;
 an absent value is not proof, so restricted views omit that summary.
@@ -671,7 +675,7 @@ only a provisional transfer. The SDK emits the target's synchronous `agent_start
 request; that listener rechecks authority and commits `activeNode` plus the transfer record
 `{id,runId,from,to,reason,timestamp}` through the synchronous Session update. A write failure or a
 late callback after Stop throws there, so the target never runs. The HA6 Stop test in
-`sdkHandoffs.test.ts` depends on SDK 0.21.0 emitting `agent_handoff` between `onHandoff` and the target
+`sdkHandoffs.test.ts` depends on the SDK emitting `agent_handoff` between `onHandoff` and the target
 `agent_start`; it asserts that order, so recheck it when the SDK version changes. `callModelInputFilter`, dynamic
 instructions and `agent_tool_start` reject an agent that is not the committed owner. A failed target
 remains the owner; Stop does not change it. The next prompt and drained queue input start at
@@ -728,9 +732,9 @@ Summaries, Handoff views and restored checkpoints read model history only. Guard
 approve or replace grants, containment or approval.
 
 G4 is a host output gate, not SDK output guardrail integration; the D01 output-guardrail part stays open.
-SDK 0.21.0 refuses to restore a saved approval state when an agent has an output guardrail and a
-non-default `toolUseBehavior` (`runner/blockedOutputPersistence.mjs:184`, `runState.mjs:3063`); the
-question terminate rule needs that function. `output.match` applies the built-in `secret` output matcher
+The question terminate rule uses a custom `toolUseBehavior`. For output-bearing approvals with an
+output guardrail and a Session, SDK 0.23.0 can reject restoration when it cannot establish the
+provenance of the persisted response (`runner/blockedOutputPersistence.mjs`). `output.match` applies the built-in `secret` output matcher
 and the `finalOutput` literals; `window` is the longest text a match can need (longest credential or
 literal, or 20 for token shapes). Three seams use it, in this order:
 1. Stream projection keeps the full text of the streaming message in `run.streamText` and publishes and

@@ -305,8 +305,8 @@ if (process.env.RAILDESIGN_DIAGNOSTICS_CASES === "1") {
 				}
 			}),
 		);
-		await diag.close("error");
-		await diag.close("success");
+		diag.close("error");
+		diag.close("success");
 		const entries = records();
 		const raw = JSON.stringify(entries);
 		for (const secret of [
@@ -603,7 +603,7 @@ if (process.env.RAILDESIGN_DIAGNOSTICS_CASES === "1") {
 			else expect(await observed.execute(args)).toBe(result);
 			expect(received).toBe(args);
 			expect(calls).toBe(1);
-			await diagnostic.close("error");
+			diagnostic.close("error");
 			expect(agent.inputGuardrails).toBe(original);
 			expect(records()).toContainEqual(
 				expect.objectContaining({
@@ -709,13 +709,9 @@ if (process.env.RAILDESIGN_DIAGNOSTICS_CASES === "1") {
 			}
 			if (outcome === "success") await compact;
 			else await expect(compact).rejects.toThrow();
-			expect(records()).toContainEqual(
-				expect.objectContaining({
-					event: "trace.end",
-					groupId: session.sessionId,
-					runId: "summary-operation",
-				}),
-			);
+			expect(records().filter((r) => r.event === "trace.end")).toEqual([
+				expect.objectContaining({ groupId: session.sessionId, runId: "summary-operation" }),
+			]);
 			expect(records()).toContainEqual(
 				expect.objectContaining({ lifecycle: "run.end", runId: "summary-operation", outcome }),
 			);
@@ -803,8 +799,8 @@ if (process.env.RAILDESIGN_DIAGNOSTICS_CASES === "1") {
 		};
 		runner.emit("agent_start", context, agent);
 		runner.emit("agent_tool_start", context, agent, candidate, details);
-		await diagnostic.close("cancel");
-		await diagnostic.close("error");
+		diagnostic.close("cancel");
+		diagnostic.close("error");
 		runner.emit("agent_tool_end", context, agent, candidate, "late", details);
 		expect(records().filter((r) => r.lifecycle === "tool.end")).toEqual([
 			expect.objectContaining({ outcome: "cancel", callId: "call" }),

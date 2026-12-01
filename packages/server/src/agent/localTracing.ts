@@ -7,7 +7,6 @@ import {
 	type Runner,
 	type SpanData,
 	setTraceProcessors,
-	type Trace,
 	withTraceContext,
 } from "@openai/agents";
 import { logger } from "../log";
@@ -31,7 +30,6 @@ export type DiagnosticOutcome =
 interface Scope {
 	ids: TraceIdentity;
 	redact: (text: string) => string;
-	traces: Set<Trace>;
 }
 let configured = false;
 const log = logger("sdk-trace");
@@ -104,10 +102,7 @@ export function configureLocalSdkTracing(): void {
 		{
 			onTraceStart(trace) {
 				const current = scope.getStore();
-				if (current) {
-					traceScopes.set(trace, current);
-					current.traces.add(trace);
-				}
+				if (current) traceScopes.set(trace, current);
 				return Promise.resolve();
 			},
 			onSpanStart(span) {
@@ -170,7 +165,7 @@ export function traceRunOptions(ids: TraceIdentity) {
 }
 
 function recorder(ids: TraceIdentity, redact: Scope["redact"]) {
-	const current: Scope = { ids, redact, traces: new Set() };
+	const current: Scope = { ids, redact };
 	const enabled = loadConfig().sdkTracingEnabled;
 	const agents = new Map<object, { itemId: string; agent: string }>();
 	const tools = new Map<string, { itemId: string; agent: string; tool: string; callId: string }>();
@@ -240,15 +235,13 @@ function recorder(ids: TraceIdentity, redact: Scope["redact"]) {
 		run<T>(fn: () => T): T {
 			return enabled ? scope.run(current, fn) : fn();
 		},
-		async close(outcome: DiagnosticOutcome) {
+		close(outcome: DiagnosticOutcome) {
 			if (closed) return;
 			if (inputBlocked && outcome === "error") outcome = "guardrail";
 			for (const key of tools.keys()) endTool(key, outcome);
 			for (const agent of agents.keys()) endAgent(agent, outcome);
 			write("run.end", { outcome });
 			closed = true;
-			for (const trace of current.traces) await trace.end();
-			current.traces.clear();
 		},
 	};
 }
@@ -289,8 +282,8 @@ export function attachRunDiagnostics(runner: Runner, ids: TraceIdentity, redact:
 		run<T>(fn: () => T): T {
 			return record.run(() => withTraceContext(null, fn));
 		},
-		async close(outcome: DiagnosticOutcome) {
-			await record.close(outcome);
+		close(outcome: DiagnosticOutcome) {
+			record.close(outcome);
 			runner
 				.off("agent_start", onStart)
 				.off("agent_end", onEnd)
@@ -342,8 +335,8 @@ export function attachAgentDiagnostics<TContext, TOutput extends AgentOutputType
 			.on("agent_tool_end", onToolEnd);
 	return {
 		run: record.run,
-		async close(outcome: DiagnosticOutcome) {
-			await record.close(outcome);
+		close(outcome: DiagnosticOutcome) {
+			record.close(outcome);
 			if (record.enabled) agent.inputGuardrails = inputGuardrails;
 			agent
 				.off("agent_start", onStart)

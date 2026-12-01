@@ -407,7 +407,20 @@ test("child agents disabled before a restored foreground child approval cannot r
 });
 
 test("foreground approval usage counts each model response once in both transcripts", async () => {
-	const parent = new ScriptedModel([agentCall(), done("parent complete")]);
+	const parent = new ScriptedModel([
+		modelResponse({
+			output: [
+				functionCall("Agent", JSON.stringify({ subagent_type: "worker", task: "Run the check." }), {
+					callId: "child-call",
+				}),
+			],
+			usage: new Usage({ inputTokens: 400, outputTokens: 40, totalTokens: 440 }),
+		}),
+		modelResponse({
+			output: [assistantMessage("parent complete")],
+			usage: new Usage({ inputTokens: 20, outputTokens: 8, totalTokens: 28 }),
+		}),
+	]);
 	const child = new ScriptedModel([
 		modelResponse({
 			output: [
@@ -425,14 +438,25 @@ test("foreground approval usage counts each model response once in both transcri
 	]);
 	const created = await createSession({ cwd, workspaceId: "workspace" });
 	configureAgentModelFactory((_model, id) => (id === created.sessionId ? parent : child));
-	setExtUiPublisher(approve);
-	await promptSession(created.sessionId, "Delegate");
+	setExtUiPublisher(() => {});
+	const running = promptSession(created.sessionId, "Delegate");
+	await until(() => getSessionState(created.sessionId).needsInput?.kind === "dialog");
+	const pending = getSessionState(created.sessionId).needsInput;
+	if (pending?.kind !== "dialog") throw new Error("Missing child approval");
 	const record = listSessionRecords().find(
 		(record) => record.childRun?.parentSessionId === created.sessionId,
 	);
 	if (!record) throw new Error("Missing child");
+	expect(getSessionStats(record.sessionId).tokens.total).toBe(120);
+	await removeSession(created.sessionId);
+	await running;
+	await getSessionMessages(created.sessionId, "workspace", cwd);
+	const restored = getSessionState(created.sessionId).needsInput;
+	if (restored?.kind !== "dialog") throw new Error("Missing restored approval");
+	approve(restored.request);
+	await until(() => getSessionState(created.sessionId).completion?.outcome === "succeeded");
 	expect(getSessionStats(record.sessionId).tokens.total).toBe(180);
-	expect(getSessionStats(created.sessionId).tokens.total).toBe(180);
+	expect(getSessionStats(created.sessionId).tokens.total).toBe(648);
 });
 
 test("Stop during child creation prevents a late detached model run", async () => {
