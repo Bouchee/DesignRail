@@ -470,7 +470,7 @@
     "@fontsource-variable/jetbrains-mono": "5.3.0",
     "@fontsource-variable/orbitron": "5.3.0",
     "@modelcontextprotocol/client": "2.4.0",
-    "@openai/agents": "0.23.0",
+    "@openai/agents": "0.23.1",
     "@pierre/highlights": "0.4.0",
     "@remixicon/react": "4.9.0",
     "@resvg/resvg-js": "2.6.2",
@@ -877,13 +877,13 @@
 
     "@nodelib/fs.walk": ["@nodelib/fs.walk@1.2.8", "", { "dependencies": { "@nodelib/fs.scandir": "2.1.5", "fastq": "^1.6.0" } }, "sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg=="],
 
-    "@openai/agents": ["@openai/agents@0.23.0", "", { "dependencies": { "@openai/agents-core": "0.23.0", "@openai/agents-openai": "0.23.0", "@openai/agents-realtime": "0.23.0", "openai": "^7.56.0" }, "peerDependencies": { "zod": "^4.0.0" } }, "sha512-va6ZoNSXEdNehmTDSmyRanYrouhS396LEDuvVtM17CqTz/VGn8b6AfeLh6pcVPQxF0JHOP+paODQhR7YfJtpOQ=="],
+    "@openai/agents": ["@openai/agents@0.23.1", "", { "dependencies": { "@openai/agents-core": "0.23.1", "@openai/agents-openai": "0.23.1", "@openai/agents-realtime": "0.23.1", "openai": "^7.56.0" }, "peerDependencies": { "zod": "^4.0.0" } }, "sha512-Slxp9z3OOo70Q60hX1UtTSaCABDGfq5RjTwb0CyI/PgeJSLl3Z1iaFp8cinAIC4++S8cgr2AnSI8fQprgmiNyw=="],
 
-    "@openai/agents-core": ["@openai/agents-core@0.23.0", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "debug": "^4.4.3", "openai": "^7.56.0", "tar": "7.5.22" }, "optionalDependencies": { "@modelcontextprotocol/client": "^2.0.0" }, "peerDependencies": { "zod": "^4.0.0" }, "optionalPeers": ["zod"] }, "sha512-X/CwfVVDYZ4hs2L21nPyTWtF/pBOSBkJBKlCvJ9+gLqwUO8P5UGq4MRvIQeLlhgBWa2EhQF9LQRSQ1OZODw0Ag=="],
+    "@openai/agents-core": ["@openai/agents-core@0.23.1", "", { "dependencies": { "@standard-schema/spec": "^1.1.0", "debug": "^4.4.3", "openai": "^7.56.0", "tar": "7.5.22" }, "optionalDependencies": { "@modelcontextprotocol/client": "^2.3.0" }, "peerDependencies": { "zod": "^4.0.0" }, "optionalPeers": ["zod"] }, "sha512-6+vknPBGwIJ667IvQiArCMEXVvt7dMnOgeXt6uTfpHEhIQC2lWnZD04v6ucDopbiKRVDsa2L2N5Qf6y93DMXLQ=="],
 
-    "@openai/agents-openai": ["@openai/agents-openai@0.23.0", "", { "dependencies": { "@openai/agents-core": "0.23.0", "openai": "^7.56.0" }, "peerDependencies": { "zod": "^4.0.0" } }, "sha512-ZNjvu2qYm9BWHYFpIsnwxKJy/kGqNsy6pvsAiKEDOjx6WUQyhoCN7tHjETERECmOzcK0j4YSbN/pAumEQYkCiQ=="],
+    "@openai/agents-openai": ["@openai/agents-openai@0.23.1", "", { "dependencies": { "@openai/agents-core": "0.23.1", "openai": "^7.56.0" }, "peerDependencies": { "zod": "^4.0.0" } }, "sha512-tmcsKxDjqC19WhlY1fpRwz63HHmoZwnOnZYHpK8h44uHpBrg7z9pggIIia0e+xkziY3adYNJAOMmQqK9+3WV2A=="],
 
-    "@openai/agents-realtime": ["@openai/agents-realtime@0.23.0", "", { "dependencies": { "@openai/agents-core": "0.23.0", "@types/ws": "^8.18.2", "openai": "^7.56.0", "ws": "^8.22.1" }, "peerDependencies": { "zod": "^4.0.0" } }, "sha512-SjK5sKX6SJbDjvpSWTiRlezOMe7j2l8co/sZLzMAcLynS1ynVPP+MMcmqMgmSTsYIdzXtOGcGj6TdRnnr6smmw=="],
+    "@openai/agents-realtime": ["@openai/agents-realtime@0.23.1", "", { "dependencies": { "@openai/agents-core": "0.23.1", "@types/ws": "^8.18.2", "openai": "^7.56.0", "ws": "^8.22.1" }, "peerDependencies": { "zod": "^4.0.0" } }, "sha512-eGTLbWTjfDM2hPHNNkmRBNxSzdWipibsthEXYyMN2+Ytd+OD28SrZApOpNFyZ9RycH54uSB5mJaUAJ72Um0uDA=="],
 
     "@oslojs/encoding": ["@oslojs/encoding@1.1.0", "", {}, "sha512-70wQhgYmndg4GCPxPPxPGevRKqTIJ2Nh4OkiMWmDAVYsTQ+Ta7Sq+rPevXyXGdzr30/qZBnyOalCszoMxlyldQ=="],
 
