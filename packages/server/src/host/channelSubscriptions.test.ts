@@ -32,10 +32,19 @@ test("every channel the host broadcasts is one every socket subscribes to at ope
 	expect([...published].filter((channel) => !subscribed.has(channel))).toEqual([]);
 });
 
+const nativePublishCall = /(?<!\.\.)\.\s*publish\s*(?:\?\.\s*)?\(/;
+
+test("the push guard distinguishes a member call from a spread of a local result", () => {
+	expect(nativePublishCall.test("({ ...publish(result) })")).toBe(false);
+	expect(nativePublishCall.test("server.publish(channel, message)")).toBe(true);
+	expect(nativePublishCall.test("server?.publish?.(channel, message)")).toBe(true);
+	expect(nativePublishCall.test("({ ...server.publish(result) })")).toBe(true);
+});
+
 test("no push bypasses the per-socket sender that closes a client past the buffer limit", async () => {
 	const files = await sourceFiles();
 	const nativePublishes = files.filter((file) =>
-		/\.publish\(\s*[^)\s]/.test(readFileSync(file, "utf8")),
+		nativePublishCall.test(readFileSync(file, "utf8")),
 	);
 	expect(nativePublishes).toEqual([]);
 });
