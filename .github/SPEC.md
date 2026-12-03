@@ -32,16 +32,15 @@ Workflow Bun setup reads the root `package.json` `packageManager` pin through `b
 Desktop's packaged runtime remains Electrobun-owned (see [[module-desktop]]).
 
 The maintained workflows use checkout v7, setup-node v7, cache v6 and upload-artifact v7. Their existing
-Node 22 build target and Bun version pin remain in place. Pi-package release and website deployment
-workflows stay retired; upgrading an action does not restore those workflows.
+Node 22 build target and Bun version pin remain in place. The website deployment workflow remains retired.
 
-PR and merge-queue gates cover dependency/boundary/seam/spec-surface conformance, lint/typecheck, unit and
+PR and merge-queue gates cover dependency, boundary and spec-surface checks, lint/typecheck, unit and
 no-agent browser tests. Linux and Windows run native CLI artifact smoke; Linux also runs browser tests
 against the compiled binary. Desktop coverage builds the Linux target, runs native-window and shared
 artifact probes under Xvfb with test-only software-rendering flags, and runs desktop-backed browser tests.
 Windows also builds the desktop app and runs its native smoke, without browser tests (below).
-The Linux binary and desktop suites and the Windows desktop smoke run on every merge group but on a PR
-only when its change can affect artifacts (change classifier below). Real-provider tests remain explicitly authorized and separate.
+The Linux binary and desktop suites and the Windows desktop smoke run for merge groups that change the app. On PRs
+they run when the change can affect artifacts (change classifier below). Real-provider tests remain explicitly authorized and separate.
 
 The three browser suites dominate wall time, so each runs as a matrix of Playwright shards on separate
 runners ([[module-browser-e2e]] owns the slicing). Shard counts trade runner minutes for wall time and are
@@ -59,8 +58,9 @@ six-hour default.
 **Change classifier.** A `changes` job diffs the PR or merge group against its base, counting a rename as
 both its old and new path. When every changed path lies outside the app — the website and its analytics
 package, the website workflows, README and PR screenshots, the root README, CONTRIBUTING, CODE_OF_CONDUCT
-and LICENSE, and GitHub's issue/PR templates, CODEOWNERS and this spec — the classifier skips the pi-package, browser, binary,
-Windows and desktop jobs; any other path, or a failed diff, runs them all. The exclusion list is a path
+and LICENSE, and GitHub's issue/PR templates, CODEOWNERS and this spec — the classifier skips the browser, binary,
+Windows and desktop jobs. An app change runs the source browser suite and the Windows unit-and-binary job.
+The artifact filter below governs the other jobs. A failed diff runs every job. The exclusion list is a path
 allow-list, never a file-type rule: Markdown is product input here (skills ship in the artifacts, specs feed
 conformance gates). In the merge queue it diffs against the target branch, not the event's `base_sha`: that
 is the previous entry's group head, and with HEADGREEN grouping a green head merges every entry ahead, so a
@@ -70,7 +70,7 @@ and desktop suites and the Windows desktop smoke; the Linux suites replay the no
 CI's runner time: on a PR they run only when a path feeds building or packaging — the CLI and desktop apps,
 artifact tests, shared's native icon set, its generator, release identity and Windows file identity, the
 server's build support and bundled-runtime registration, the artifact Playwright runners, CI workflows,
-actions and scripts, patches and the root manifests and lockfile — and in a merge group they always run,
+actions and scripts, patches and the root manifests and lockfile — and in a merge group they run for any app change,
 so main never lands an artifact they have not exercised. An artifact-only defect in an unrelated change
 therefore surfaces at enqueue time instead of on the PR; it was 1 in 56 failed runs before the split. That
 includes the shared no-agent specs and fixtures the artifact suites replay: only the artifact runners and

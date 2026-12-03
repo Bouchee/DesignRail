@@ -22,7 +22,6 @@ test("token adoption scans app, shared UI, and every extension web half only", (
 		"packages/ui/dist/index.ts",
 		"thinkrail-extensions/future/server/index.ts",
 		"thinkrail-extensions/future/web/args.test.ts",
-		"pi-extensions/visualize/index.ts",
 	];
 	try {
 		for (const path of [...included, ...excluded]) {

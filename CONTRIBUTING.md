@@ -18,9 +18,8 @@ bug reports, include:
 
 ## Development setup
 
-**Prerequisites:** [Bun](https://bun.sh) 1.4.4 (the repository's pinned package manager and runtime),
-Node.js ≥ 22.23.4 (the in-process `pi` engine needs ≥ 22.19; the website build and typecheck need
-≥ 22.23.4 for Astro 7.4), and an authenticated `pi` provider for agent work.
+Install [Bun](https://bun.sh) 1.4.4. The Astro 7.4 website build and typecheck require Node.js ≥ 22.23.4.
+For model calls, configure a Responses-compatible endpoint and model as described in the [development guide](README.md#develop-locally).
 
 ```bash
 git clone <repo-url>
@@ -44,8 +43,8 @@ bun run desktop:dev                  # package and open the Electrobun app
 bun run desktop:build                # package without opening it
 ```
 
-Desktop commands use the standard Electrobun CLI/configuration. Its pre-build hook builds the shared UI
-and stages ThinkRail's PI/native resources; Electrobun owns preload bundling and installer creation.
+Desktop commands use the standard Electrobun CLI/configuration. The pre-build hook builds the shared UI and stages
+bundled skills, the target platform's PTY library and the trash helpers. Electrobun bundles the preload and creates the installer.
 Create host-native installers with `bun run desktop:package:stable` or `bun run desktop:package:canary`;
 `canary` is Electrobun's internal name for the public **nightly** channel. Native/installer smoke and shared
 CLI/desktop probes live in `packages/artifact-tests`, outside the application packages. Run
@@ -86,14 +85,14 @@ bun run e2e:serial                                  # one-host debugging fallbac
 bun run e2e -- --shards=12                          # explicit 1–16 override
 bun run e2e:binary                                  # packaged CLI host (build first)
 bun run e2e:desktop                                 # packaged desktop host (build first)
-bun run e2e:full                                    # everything; needs pi auth
+bun run e2e:full                                    # includes live provider tests
 bun run e2e:agent                                   # only @agent; remains serial
 ```
 
 Use focused or last-failed runs while iterating, then run the complete `bun run e2e`
 once before handoff. On macOS, every public browser E2E command prevents idle system sleep for the
-runner's lifetime while allowing the display to sleep normally. Agent-driven specs are tagged `@agent`
-and run against a real provider on an **isolated** `pi` agent dir — never your real `~/.pi/agent`.
+runner's lifetime while allowing the display to sleep normally. Agent-driven specs are tagged `@agent` and use an isolated home and DesignRail data directory.
+Set `RAILDESIGN_E2E_CONFIG` to the protected live acceptance configuration before running them.
 
 ## Module boundaries
 

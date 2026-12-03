@@ -127,7 +127,7 @@ error.
 Web search and page reading use DeepSeek Search and Fetch with a separate
 host key configured in Extensions settings. Skill search, content reads, manual `/skill:name` commands
 and idle catalog reload share current trust and enable policy. The Extensions settings page manages bundled SDK
-extensions and their declared settings; Pi package installation and Pi built-in switches are retired.
+extensions and their declared settings.
 
 Agents can start independent workspace tasks and inspect their status. A chat without a project can
 continue in a repository workspace with a summary and a link back to its source. Adding a TODO by hand

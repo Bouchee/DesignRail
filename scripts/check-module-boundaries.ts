@@ -82,7 +82,7 @@ function normalized(path: string): string {
 
 function workspacePackages(root: string): Map<string, string> {
 	const packages = new Map<string, string>();
-	for (const base of ["apps", "packages", "pi-extensions", "thinkrail-extensions"]) {
+	for (const base of ["apps", "packages", "thinkrail-extensions"]) {
 		const basePath = join(root, base);
 		if (!existsSync(basePath)) continue;
 		for (const entry of readdirSync(basePath, { withFileTypes: true })) {
@@ -119,9 +119,6 @@ function moduleRules(packages: ReadonlyMap<string, string>): ModuleRule[] {
 				root,
 				allowed: ["packages/contracts", "packages/locales", "packages/ui"],
 			})),
-		...roots
-			.filter((root) => root.startsWith("pi-extensions/"))
-			.map((root) => ({ root, allowed: [] })),
 		...roots
 			.filter(
 				(root) =>
@@ -350,9 +347,7 @@ function sourceViolation(
 		rule.root === "packages/locales" ||
 		sdk ||
 		(extension && half === "web");
-	const piPackage =
-		target?.root.startsWith("pi-extensions/") ||
-		/^(?:@[^/]+\/)?pi-[^/]+(?:\/|$)/.test(target?.name ?? specifier);
+	const piPackage = /^(?:@[^/]+\/)?pi-[^/]+(?:\/|$)/.test(target?.name ?? specifier);
 	if (browserSafe && !typeOnly && piPackage)
 		return "creates forbidden pi value import in browser-safe sources";
 	return undefined;

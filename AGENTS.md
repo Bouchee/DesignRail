@@ -88,7 +88,7 @@ caused by the requested change, and rerun them without asking for approval at ea
   the complete `bun run e2e:full` suite: it spends real provider tokens and much more time.
 - Documentation/spec-only changes and test-harness-only changes use targeted checks unless they can
   affect the shipped runtime.
-- Fast gates: `bun run check:deps`, `bun run check:boundaries`, `bun run check:seams`, `bun run lint`,
+- Fast gates: `bun run check:deps`, `bun run check:boundaries`, `bun run lint`,
   and `bun run typecheck`. Unit tests are `bun run test`; `bun run check:spec-surface` validates enrolled
   spec/barrel public surfaces; `bun run check:compiler` fails when a web function newly bails out of the
   React Compiler (or starts compiling) against the committed census baseline.

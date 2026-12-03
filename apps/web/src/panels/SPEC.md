@@ -1047,7 +1047,7 @@ a project picker, the prompt hero, and the reused
   used that same workspace-scoped call for its Global group too, a shadowed global template would vanish
   from view entirely with no way to find, edit, or delete it
   (`data-testid="template-row"`: name + description, and — project rows only — an
-  **Open as file** action that opens `.pi/prompts/<name>.md` through the exact same `openTabs.ts`
+  **Open as file** action that opens `.raildesign/prompts/<name>.md` through the exact same `openTabs.ts`
   `openFileInTab` the file tree uses — at the **`keep`** intent, since a deliberate "open in editor" must
   not land in a preview slot a later click would silently replace — then closes Settings, and an
   **Edit** action; a global template has
@@ -1063,12 +1063,10 @@ a project picker, the prompt hero, and the reused
   the shared `prompt` module's `assembleTemplate`, the same helper `TemplateEditorDialog` uses) sequentially,
   then bumps `templatesVersion` once, the same invalidation the row list already refetches on — the
   offer disappears on its own next render once the list is non-empty, no dismiss state to track. The five
-  (review/explain/tests/commit/rename) are **the same set this repo checks into its own `.pi/prompts/`**:
-  those ship at *project* scope, so only a ThinkRail checkout ever sees them, and "the templates ThinkRail
-  ships" must mean one thing rather than two — change one, change the other. The composer's `/` menu
+  starter templates (review/explain/tests/commit/rename) are defined in `TemplatesSettings.tsx`. The composer's `/` menu
   carries the discoverability half (`chat/SPEC.md`: a `slash-templates-empty` footer nudge deep-linking
   here when no template exists anywhere), since this offer is otherwise two clicks deep in a dialog. The
-  project group's empty state is a plain, icon-less notice naming the project's `.pi/prompts/` — the offer is
+  project group's empty state is a plain, icon-less notice naming the project's `.raildesign/prompts/` — the offer is
   Global-only, since it only ever seeds global files. No server change. **`NotificationsSettings`** is the single master on/off control
   for out-of-app attention notifications (default on), persisting `{ notificationsEnabled }` through
   `settings.update`. While enabled it also surfaces the live browser permission via the

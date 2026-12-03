@@ -6,16 +6,9 @@
 		"packages": [
 			"apps/*",
 			"packages/*",
-			"pi-extensions/*",
 			"thinkrail-extensions/*"
 		],
 		"catalog": {
-			"@changesets/changelog-github": "1.0.1",
-			"@changesets/cli": "3.0.3",
-			"@earendil-works/pi-agent-core": "1.5.2",
-			"@earendil-works/pi-ai": "1.5.2",
-			"@earendil-works/pi-coding-agent": "1.5.2",
-			"@earendil-works/pi-tui": "1.5.2",
 			"@fontsource-variable/geist": "5.3.0",
 			"@fontsource-variable/jetbrains-mono": "5.3.0",
 			"@fontsource-variable/orbitron": "5.3.0",
@@ -90,16 +83,10 @@
 		"perf:render": "bun --preload ./e2e/idleSleepPreload.ts e2e/perf/run.ts",
 		"check:deps": "bun scripts/check-catalog.ts",
 		"check:boundaries": "bun test scripts/checkModuleBoundaries.test.ts && bun scripts/check-module-boundaries.ts",
-		"check:seams": "bun scripts/check-binary-seams.ts",
 		"check:spec-surface": "bun scripts/check-spec-surface.ts",
 		"check:i18n": "bun test scripts/checkI18n.test.ts scripts/i18nRenderReach.test.ts && bun scripts/check-i18n.ts",
 		"check:compiler": "bun --filter @thinkrail/web compiler:census:check",
-		"check:pi-packages": "bun scripts/check-pi-packages.ts",
 		"ci:flakes": "bun scripts/ci-flakes.ts",
-		"changeset": "changeset",
-		"release:version": "changeset version && bun install --no-frozen-lockfile",
-		"release:pack": "bun scripts/pack-pi-package.ts",
-		"release:publish": "bun scripts/publish-pi-packages.ts",
 		"typography:generate": "bun --filter @thinkrail/web typography:generate",
 		"typography:validate": "bun --filter @thinkrail/web typography:validate",
 		"typography:check": "bun --filter @thinkrail/web typography:check",
@@ -111,10 +98,7 @@
 		"compiler:census:generate": "bun --filter @thinkrail/web compiler:census:generate"
 	},
 	"devDependencies": {
-		"@changesets/changelog-github": "catalog:",
-		"@changesets/cli": "catalog:",
 		"@biomejs/biome": "2.6.3",
-		"@earendil-works/pi-coding-agent": "catalog:",
 		"@thinkrail/artifact-tests": "workspace:*",
 		"@thinkrail/contracts": "workspace:*",
 		"@thinkrail/ask-user-question": "workspace:*",
@@ -136,7 +120,6 @@
 	],
 	"patchedDependencies": {
 		"@pierre/diffs@1.6.4": "patches/@pierre%2Fdiffs@1.6.4.patch",
-		"@earendil-works/pi-ai@1.5.2": "patches/@earendil-works%2Fpi-ai@1.5.2.patch",
 		"react-virtuoso@4.18.19": "patches/react-virtuoso@4.18.19.patch"
 	}
 }

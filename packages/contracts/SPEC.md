@@ -294,8 +294,8 @@ the palette ranks with — kept here so host-side search can rank with the same 
     (the shared reader; it also reads the retired `ask-user-answers` shape — `details.result` — so answered
     questions in existing transcripts stay answered; the legacy literal is private to the reader). All in
     `wsProtocol`. The shapes name **no tool**: which tools are interactive is declared by the server
-    extension descriptor and the web renderer registration ([[module-extension-api]]); the tool's own
-    argument/result types live in its pi package (`@thinkrail/pi-ask-user-question/core`), not here.
+    extension descriptor and the web renderer registration ([[module-extension-api]]). The ask-user-question
+    argument and result types live in `@thinkrail/ask-user-question/core`.
     `WireCustomMessage.customType` itself stays
     `string` — the namespace is open (any pi extension can mint custom messages and they all cross the
     wire), so strictness lives at the producer + the guard, which validates the details *shape* (wire

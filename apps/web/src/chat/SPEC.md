@@ -1521,9 +1521,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   composer's `/` menu path is always fresh via `template.list`" claim true, unlike the typed-through
   `/name args` path's frozen create-time snapshot. **Picking a template** (`ChatView`'s `onPickTemplate`, a
   `Composer` prop): instead of the plain `/name ` insert, fetches `template.get`, splits
-  frontmatter client-side (the `prompt` module's shared `stripFrontmatter` — pi's own frontmatter parser is
-  server-only, never reaches the browser bundle, but the boundary rule is pinned to match it exactly; see
-  the Save-as-template bullet below), runs `parseTemplateSlots(body, argumentHint)`, and hands
+  frontmatter client-side with the `prompt` module's shared `stripFrontmatter` (see the Save-as-template
+  bullet below), runs `parseTemplateSlots(body, argumentHint)`, and hands
   the result to `Composer` via **`ComposerHandle.insertTemplate`** (alongside the existing
   `insertText`) — replaces the whole draft (like `pickSlash`, not `pickMention`: a slash command occupies
   the entire input) and, if the parse produced any slots, starts a **slot session** selecting slot 0; no
@@ -1617,17 +1616,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   - The `prompt` module's **template-text API** is the single shared frontmatter splitter/assembler — `stripFrontmatter`
     (`ChatView.tsx`'s composer-pick path + this dialog's body field), `assembleTemplate` (this dialog's
     save). It does **no YAML value parsing**: the dialog's description/argument-hint fields are populated
-    from the server-parsed `template.get` response (`Template` — pi's real YAML parser over the **full
-    file**, full scalar-style fidelity, pinned in
-    `packages/server/src/templates/templates.test.ts`), never from a browser-side reimplementation (an
-    earlier `splitTemplate` here handled only bare/double-quoted scalars, so a pi-native
-    `description: 'single-quoted'` loaded into the form with literal quotes and saved back corrupted).
-    Its boundary
-    rule mirrors pi's own `extractFrontmatter` (`@earendil-works/pi-coding-agent`'s
-    `dist/utils/frontmatter.js` + `dist/utils/text.js` of the catalog-pinned pi — the same facts
-    `packages/server/src/templates/SPEC.md` relies on server-side; re-verify both on a pi bump): strip
-    one leading UTF-8 BOM, normalize newlines, then end the frontmatter block at the FIRST later `\n---`
-    line; the body is everything after that fence run through `.trim()` — not a single optional `\n`.
+    from the server-parsed `template.get` response (`Template`). The server parses the YAML header from the
+    full file. Its scalar handling is covered by `packages/server/src/templates/templates.test.ts`.
+    The client retains the historical `extractFrontmatter` boundary rule from `@earendil-works/pi-coding-agent`.
+    It strips a leading UTF-8 BOM and normalizes newlines. If the text starts with `---`, the first later
+    `\n---` closes the header. The client trims the body after that fence.
     A prior version had two independently hand-rolled regex splitters (one per file), each consuming only
     one *optional* `\n` after the closing fence instead of trimming — a
     leading blank line leaked into the body on every pick and every edit-reopen, and **compounded** by one
@@ -1695,7 +1688,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     — the history path already covers "reuse what I already wrote"; a second entry point for the same
     "type it, then decide to save it" gesture would be redundant surface, not a distinct use case.
   - **Edit-as-file** — project-scoped rows only get an `Open as file` action (`panels/TemplatesSettings.tsx`),
-    reusing `openTabs.ts`'s exact `openFileInTab(workspaceId, ".pi/prompts/<name>.md", "keep")` (the same
+    reusing `openTabs.ts`'s exact `openFileInTab(workspaceId, ".raildesign/prompts/<name>.md", "keep")` (the same
     action file-tree clicks use) — at the **`keep`** intent deliberately, since an explicit "open in editor"
     must not land in the preview slot a later browse click would silently replace (see `panels/SPEC.md`'s
     Preview tabs bullet) — then `store.closeSettings()`. **Global rows are dialog-only** — a deliberate
