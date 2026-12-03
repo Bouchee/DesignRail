@@ -1,5 +1,6 @@
 import { version } from "@thinkrail/shared/version";
 import type { ElectrobunConfig } from "electrobun";
+import { desktopIdentifier } from "./src/appIdentity";
 
 // Hutch reads `build.bun.version` like the other toolchain versions, but ElectrobunConfig does not type
 // it, so the literal is kept out of the excess-property check. It must match the root packageManager pin.
@@ -10,7 +11,7 @@ export default {
 	app: {
 		name: "DesignRail",
 		urlSchemes: ["raildesign"],
-		identifier: "io.github.bouchee.raildesign",
+		identifier: desktopIdentifier,
 		version,
 	},
 	runtime: {

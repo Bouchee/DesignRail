@@ -523,8 +523,8 @@ and shows them as two taskbar buttons (blackboardsh/electrobun#514). The desktop
 itself:
 
 - **Process ID.** The first thing startup does, before any window, is set an explicit per-channel ID
-  derived from the product name: `JetBrains.DesignRail`, `JetBrains.DesignRail.Nightly`,
-  `JetBrains.DesignRail.Dev`. Stable and nightly stay separate apps.
+  based on the desktop bundle identifier. Stable uses `io.github.bouchee.raildesign`.
+  Nightly appends `.nightly` and dev appends `.dev`.
 - **Shortcut IDs.** Once the main window first reaches `dom-ready` and readiness is reported, the desktop
   writes the same ID onto every shortcut whose target is this install's `bin\launcher.exe`:
   - the Start-menu shortcut Electrobun records in `<channel root>\.electrobun-uninstall.json`

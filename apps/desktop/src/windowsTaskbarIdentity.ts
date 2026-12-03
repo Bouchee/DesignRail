@@ -1,11 +1,6 @@
 import { CFunction, dlopen, FFIType, type Pointer, read, toArrayBuffer } from "bun:ffi";
 import { type Dirent, existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, win32 } from "node:path";
-import { windowsProductName } from "@thinkrail/shared/windowsIdentity";
-
-export function desktopAppUserModelId(channel: string): string {
-	return `io.github.bouchee.${windowsProductName(channel).replaceAll(" ", ".").toLowerCase()}`;
-}
 
 export interface WindowsShortcut {
 	target(): string | null;

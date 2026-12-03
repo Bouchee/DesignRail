@@ -2,8 +2,8 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { desktopAppUserModelId } from "./appIdentity";
 import {
-	desktopAppUserModelId,
 	loadWindowsShellApi,
 	stampTaskbarShortcuts,
 	taskbarShortcutCandidates,

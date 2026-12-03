@@ -17,6 +17,7 @@ import Electrobun, {
 	PATHS,
 	Utils,
 } from "electrobun/main";
+import { desktopAppUserModelId } from "./appIdentity";
 import {
 	installDesktopApplicationMenu,
 	isNativeCommand,
@@ -74,7 +75,6 @@ import {
 } from "./windowChrome";
 import { loadWindowsFrameApi, restoreWindowsFrameControls } from "./windowsFrame";
 import {
-	desktopAppUserModelId,
 	loadWindowsShellApi,
 	stampTaskbarShortcuts,
 	taskbarShortcutCandidates,
