@@ -213,13 +213,13 @@ test("Open PR from the topbar composes from commits or the repository template",
 			body: await page.screenshot({ path: testInfo.outputPath("ship-compose.png") }),
 			contentType: "image/png",
 		});
-		await body.fill("## Problem\n\nThe topbar had no next step.");
+		await body.fill("## Problem\n\n保留简短的评审描述。");
 
 		const popup = page.waitForEvent("popup");
 		await page.getByTestId("open-pr-compose-submit").click();
 		const compare = new URL((await popup).url());
 		expect(compare.pathname).toContain("/acme/sample/compare/main...");
-		expect(compare.searchParams.get("body")).toBe("## Problem\n\nThe topbar had no next step.");
+		expect(compare.searchParams.get("body")).toBe("## Problem\n\n保留简短的评审描述。");
 		await expect(page.getByText("Branch pushed").first()).toBeVisible();
 		const branch = gitAs(workspace.worktreePath, "rev-parse", "--abbrev-ref", "HEAD");
 		expect(gitBare(bare, "rev-parse", `refs/heads/${branch}`)).toBe(
@@ -231,6 +231,76 @@ test("Open PR from the topbar composes from commits or the repository template",
 		rmSync(bare, { recursive: true, force: true });
 	}
 });
+
+for (const [forge, bodyKey] of [
+	["github.com", "body"],
+	["gitlab.com", "merge_request[description]"],
+] as const) {
+	test(`oversized review drafts on ${forge} stay available when clipboard access is denied`, async ({
+		page,
+		context,
+	}) => {
+		await page.addInitScript(() => {
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: {
+					writeText: () => {
+						document.documentElement.dataset.copyAttempts = String(
+							Number(document.documentElement.dataset.copyAttempts ?? 0) + 1,
+						);
+						return Promise.reject(new Error("denied"));
+					},
+				},
+			});
+		});
+
+		await openFixtureProject(page);
+		const { worktreePath } = await createWorkspaceViaDialog(page);
+		const bare = bareRemote();
+		const origin = `https://${forge}/acme/sample.git`;
+		await context.route(`https://${forge}/**`, (route) => route.fulfill({ body: "" }));
+		try {
+			commitFile(worktreePath, "ship.ts", "export const ship = 1;\n", "feat: ship segment");
+			gitAs(worktreePath, "remote", "add", "origin", origin);
+			gitAs(worktreePath, "config", `url.${bare}.pushInsteadOf`, origin);
+			gitAs(worktreePath, "config", "protocol.https.allow", "never");
+			await revalidate(page);
+			await page.getByTestId("scope-ship-review-primary").click();
+			const title = page.getByTestId("open-pr-compose-title");
+			const body = page.getByTestId("open-pr-compose-body");
+			const draft = "保留完整描述😀".repeat(600);
+			await title.fill("Edited title");
+			await body.fill(draft);
+			await page.getByTestId("open-pr-compose-submit").click();
+
+			const dialog = page.getByTestId("open-pr-setup-dialog");
+			const description = dialog.getByTestId("open-pr-omitted-body");
+			await expect(description).toHaveValue(draft);
+			const copy = dialog.getByTestId("open-pr-omitted-body-copy");
+			await copy.click();
+			await expect(page.locator("html")).toHaveAttribute("data-copy-attempts", "1");
+			await expect(copy).toHaveText("Copy description");
+			await description.press("ControlOrMeta+A");
+			expect(
+				await description.evaluate((el: HTMLTextAreaElement) =>
+					el.value.slice(el.selectionStart, el.selectionEnd),
+				),
+			).toBe(draft);
+			const link = dialog.getByTestId("open-pr-setup-compare");
+			const popup = page.waitForEvent("popup");
+			await link.click();
+			const url = new URL((await popup).url());
+			expect(url.hostname).toBe(forge);
+			expect(url.searchParams.has(bodyKey)).toBe(false);
+			await expect(dialog).toBeVisible();
+			await expect(description).toHaveValue(draft);
+		} finally {
+			gitAs(worktreePath, "config", "--unset", "protocol.https.allow");
+			gitAs(worktreePath, "config", "--unset", `url.${bare}.pushInsteadOf`);
+			rmSync(bare, { recursive: true, force: true });
+		}
+	});
+}
 
 test("an Open PR draft belongs to its workspace and closes when the scope moves", async ({
 	page,

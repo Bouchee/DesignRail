@@ -482,12 +482,12 @@ Quit confirmation runs the shared contracts `createQuitConfirmation` rule in bot
 
 `close-item` is never a window close: if a dismissible layer is open (modal or open Radix dialog/alertdialog/menu anywhere; a chat history overlay only inside the DOM-focused group, or anywhere when no group has focus; selectors and the xterm test shared with `useGlobalHotkeys` in `shortcutLayers.ts`), the hook dispatches `Escape` to the focused element so each layer keeps its own Escape semantics. The Escape is synthetic (untrusted), so each dismissible layer must catch Escape at document/window level or on an ancestor of focus and must not filter on `isTrusted`; Radix `DismissableLayer` (document capture) and `HistoryOverlay` (window capture) do, and e2e `close-quit-shortcuts` guards it. Otherwise it runs the active tab's `tab.close` through `workbenchCommands.ts` (`closeActiveItem`, shared with `Mod+Alt+W`; the provider is registered by the mounted workbench, so no render cascade and no stale request), and the workbench closes the selected tab of the region tracker's group, else of the last-focused center group, through the same `onRequestClose` path as the tab X (terminal confirmation included). Singleton tools, folded groups, and whole regions are never closed; nothing closable is a no-op. With no active workspace only the layer step applies. Each chord has one owner: a chord in the command table is never also bound in `useGlobalHotkeys` (the keybinding table only *shows* `Mod+W`, as a display-only chord of `tab.close`), and a chord the host forwards natively is never in the table for that platform.
 
-**Page zoom.** `nativePageZoom.ts` reads the optional `NativePageZoomBridge` (`__THINKRAIL_NATIVE_PAGE_ZOOM__`,
-[[module-contracts]]; desktop only) once per palette mount. Where it exists the palette lists `view.zoomIn` /
-`view.zoomOut` / `view.zoomReset` (Zoom in / Zoom out / Reset zoom), each calling `request("in" | "out" |
-"reset")`; a browser has no rows. Their shortcuts `Mod+=`, `Mod+-` and `Mod+Numpad0` (key cap `Num 0`, the
-Windows key name) are display-only — the desktop preload owns those chords ([[module-desktop]], *Native page zoom*), so they are in no web table, like
-the native menu's `Mod+,` on the Settings row. The web keeps no zoom state.
+**Page zoom.** `lib/nativePageZoom.ts` reads the optional desktop bridge (`__THINKRAIL_NATIVE_PAGE_ZOOM__`).
+The command palette subscribes to the native value, shows the percentage on `view.zoomReset`, and forwards
+`view.zoomIn`, `view.zoomOut` and `view.zoomReset` to the native owner. `Mod+=`, `Mod+-` and `Mod+Numpad0`
+are display-only ([[module-desktop]], *Native page zoom*). The shell replaces a single transient toast on
+keyboard, wheel, trackpad and palette changes. Appearance has the same native percentage and controls.
+Both surfaces are gated by the bridge.
 
 ## Esc leaves a text field
 
@@ -570,8 +570,10 @@ button's Esc still climbs. A new owner of Esc in a panel must prevent too.
 ## Focus recovery
 
 An action that removes, replaces or disables the focused control must not drop focus to `<body>`.
-`focusRecovery.ts`, installed once from `Shell` beside the region tracker, owns that for every surface;
-surfaces only emit the markup vocabulary ([[module-web]], *Get right*), never recovery code. On `focusin`
+Shared dialogs return to their opener in their close-autofocus lifecycle ([[module-ui]]); a removed or
+unavailable opener still needs recovery. `focusRecovery.ts`, installed once from `Shell` beside the
+region tracker, owns that fallback for every surface; surfaces only emit the markup vocabulary
+([[module-web]], *Get right*), never recovery code. On `focusin`
 it records the element with its context: for each enclosing `data-focus-list` (innermost first, bounded)
 the list key, the enclosing `data-focus-row` id and the ids of the next and previous rows of that logical
 list at that moment (refreshed while the element stays mounted and the page mutates), its slot

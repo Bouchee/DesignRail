@@ -113,7 +113,7 @@ internals**. The edges between them are owned here (see the dependency graph), n
 - `fs` -> `persistence`, `trash` (shared claim-and-trash service).
 - `changes` -> `git`, `fs`, `persistence`, `trash`; `turns` -> `git`, `persistence`, `log`.
   Host supplies agent events to turns; turns never imports agent.
-- `reviews` -> `workspaces`, `persistence`, `git`, `fs`; host composes review sends with agent and
+- `reviews` -> `workspaces`, `persistence`, `git` (scoped base blobs and worktree entries), `fs`; host composes review sends with agent and
   serializes changes/review mutations per workspace. Advanced review-tool execution is unavailable.
 - `todos` -> `workspaces` and the existing pure TodoStore. `spec` uses the existing pure graph core.
 - `search` -> `git`, `log`, with host-injected project/workspace/history/spec/plan/file readers.
@@ -140,7 +140,9 @@ process-free default terminal and clears a workspace creation marker only after 
 - Commands return direct results; application events and interaction cards use typed push channels.
 - Session storage is fresh DesignRail JSON. No pi import, old-record reader, migration or alternate
   execution fallback is supplied.
-- Tests use disposable directories and isolated home variables. They never use ambient developer
+- The server unit-test preload and E2E runners use the same case-insensitive model credential filter
+  from `@thinkrail/shared/ambientCredentials`. Tests use disposable directories and isolated home
+  variables. They never use ambient developer
   credentials or run a provider unless the focused live gate was explicitly selected.
 
 Stage 2 owns full session recovery, queues and summaries. Stage 3 owns advanced tools. Stage 4 owns

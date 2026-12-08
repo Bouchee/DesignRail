@@ -75,6 +75,18 @@ test("Session public history reads are detached and SDK pop/re-add remains valid
 	expect(readSessionRecord("safe-session-id")?.revision).toBe(4);
 });
 
+test("a running record without a host timestamp loads without attributing an older prompt to it", () => {
+	const saved = record();
+	saved.state.execution = "running";
+	saved.state.runId = "active";
+	saved.messages.push({ role: "user", id: "previous", content: "old prompt", timestamp: 1 });
+	const store = new PersistentSession(saved);
+	store.update(() => {});
+	const state = readSessionRecord(saved.sessionId)?.state;
+	expect(state?.runId).toBe("active");
+	expect(state?.runStartedAt).toBeUndefined();
+});
+
 test("invalid IDs and corrupt history or lifecycle data fail before attachment", () => {
 	for (const id of ["../escape", "/outside", "with/slash", ""])
 		expect(() => sessionRecordPath(id)).toThrow("Invalid session ID");

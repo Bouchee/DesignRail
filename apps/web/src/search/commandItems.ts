@@ -17,6 +17,7 @@ export function commandItems(
 		icon: command.icon,
 		...(command.keywords ? { keywords: command.keywords } : {}),
 		...(command.shortcut ? { shortcut: command.shortcut } : {}),
+		...(command.badge ? { badge: command.badge } : {}),
 		...(!isCommandEnabled(command, online)
 			? { disabledReason: t("search.palette.offlineReason") }
 			: command.disabledReason

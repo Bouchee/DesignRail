@@ -29,6 +29,7 @@ import {
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
@@ -68,7 +69,7 @@ export function isUnderChatsRoot(path: string): boolean {
 	return within(chatsRoot(), resolve(path));
 }
 
-function realThroughAncestors(path: string): string {
+export function realThroughAncestors(path: string): string {
 	const rest: string[] = [];
 	for (let current = resolve(path); ; ) {
 		try {
@@ -570,6 +571,8 @@ export type CreationOrigin = "agent";
 
 export type WorkspaceCreationRecord = Omit<WorkspaceCreation, "kickoff"> & {
 	worktreePath: string;
+	managedRoot: string;
+	directoryIdentity?: string;
 	renamed?: true;
 	baseOid?: string;
 	kickoff?: WorkspaceKickoff;
@@ -581,6 +584,9 @@ export function loadWorkspaceCreations(): WorkspaceCreationRecord[] {
 		(creation) => ({
 			...creation,
 			worktreePath: storedDirectory(creation.worktreePath),
+			managedRoot: isAbsolutePath(creation.managedRoot)
+				? creation.managedRoot
+				: realThroughAncestors(join(dataDir(), "worktrees")),
 		}),
 	);
 }
@@ -659,6 +665,7 @@ export function loadConfig(): AppConfig {
 	delete extensions.layout;
 	delete extensions.themeMode;
 	delete extensions.systemThemePair;
+	delete extensions.worktreeDirectory;
 	return {
 		...extensions,
 		...normalizeThemePreference(value),
@@ -727,6 +734,9 @@ export function loadConfig(): AppConfig {
 		terminalWindowsShell: isTerminalWindowsShell(value.terminalWindowsShell)
 			? value.terminalWindowsShell
 			: DEFAULT_CONFIG.terminalWindowsShell,
+		...(isWorktreeDirectory(value.worktreeDirectory) && isAbsolute(value.worktreeDirectory.trim())
+			? { worktreeDirectory: value.worktreeDirectory.trim() }
+			: {}),
 		settleIdleDays: isSettleIdleDays(value.settleIdleDays)
 			? value.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,

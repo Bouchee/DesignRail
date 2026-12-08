@@ -188,6 +188,7 @@ beforeEach(() => {
 		workspaces: {},
 		removedWorkspaceIds: {},
 		expandedProjectIds: {},
+		collapsedPanelSections: {},
 		selectedProjectId: null,
 		activeWorkspaceId: null,
 		workspaceSelectionHistory: [],
@@ -2828,6 +2829,32 @@ test("projects-rail expansion: gestures reveal, restore stays neutral, the chevr
 	expect(useAppStore.getState().expandedProjectIds).toEqual({});
 });
 
+test("panel-section collapse: the header toggles, reveal is idempotent, hydration seeds the mirror", () => {
+	const store = useAppStore.getState();
+
+	store.togglePanelSection("chats");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+	store.togglePanelSection("projects");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true, projects: true });
+	store.togglePanelSection("chats");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ projects: true });
+
+	const before = useAppStore.getState().collapsedPanelSections;
+	store.expandPanelSection("chats");
+	expect(useAppStore.getState().collapsedPanelSections).toBe(before);
+	store.expandPanelSection("projects");
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({});
+
+	store.hydrateCollapsedPanelSections(["chats"]);
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+
+	store.togglePanelSection("projects");
+	store.selectProject("p1");
+	expect(useAppStore.getState().collapsedPanelSections.projects).toBe(true);
+	store.selectProject("p1", { reveal: true });
+	expect(useAppStore.getState().collapsedPanelSections).toEqual({ chats: true });
+});
+
 test("hydrateExpandedProjects seeds the persisted mirror; the welcome snapshot prunes to the open rail", () => {
 	const p1 = project();
 	useAppStore.getState().hydrateExpandedProjects(["p1", "stale-closed-project"]);
@@ -3490,13 +3517,12 @@ test("updateWorkspace applies a pushed snapshot authoritatively: dropped fields 
 	expect(ws?.diffBase).toBeUndefined();
 	expect(ws?.skillOverrides).toBeUndefined();
 	expect(ws?.subagentsOverride).toBeUndefined();
-	expect(ws?.diffStats).toEqual({ added: 3, removed: 1 });
+	expect(ws?.diffStats).toBeUndefined();
 });
 
 test("updateWorkspace applies the pushed snapshot by id, keeping the computed diffStats aggregate", () => {
 	const { renamed: _renamed, ...unrenamed } = pushedWorkspace({
 		name: "workspace-1",
-		branch: "workspace-1",
 	});
 	useAppStore.setState({
 		workspaces: { p1: [{ ...unrenamed, diffStats: { added: 3, removed: 1 } }] },
@@ -3507,6 +3533,43 @@ test("updateWorkspace applies the pushed snapshot by id, keeping the computed di
 	expect(ws?.name).toBe("add-login-flow");
 	expect(ws?.renamed).toBe(true);
 	expect(ws?.diffStats).toEqual({ added: 3, removed: 1 });
+});
+
+test("a list asked without stats keeps each row's known diffStats; any other list replaces them", () => {
+	const { diffStats: _none, ...listed } = { ...pushedWorkspace(), diffStats: undefined };
+	const counted = { ...pushedWorkspace({ name: "old name" }), diffStats: { added: 3, removed: 1 } };
+	useAppStore.setState({ workspaces: { p1: [counted] } });
+	useAppStore.getState().setWorkspaces("p1", [listed], { withoutStats: true });
+	expect(useAppStore.getState().workspaces.p1?.[0]?.name).toBe("add-login-flow");
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toEqual({ added: 3, removed: 1 });
+
+	useAppStore.getState().setWorkspaces("p1", [listed]);
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toBeUndefined();
+});
+
+test("a stats reply sets or clears diffStats for the rows it returns and touches nothing else", () => {
+	const { diffStats: _none, ...omitted } = { ...pushedWorkspace(), diffStats: undefined };
+	const other = { ...pushedWorkspace({ id: "w-other" }), diffStats: { added: 9, removed: 9 } };
+	useAppStore.setState({
+		workspaces: { p1: [{ ...pushedWorkspace(), diffStats: { added: 3, removed: 1 } }, other] },
+	});
+	useAppStore
+		.getState()
+		.mergeWorkspaceDiffStats("p1", [
+			{ ...pushedWorkspace({ name: "stale name" }), diffStats: { added: 5, removed: 2 } },
+		]);
+	expect(useAppStore.getState().workspaces.p1?.[0]?.name).toBe("add-login-flow");
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toEqual({ added: 5, removed: 2 });
+
+	useAppStore.getState().mergeWorkspaceDiffStats("p1", [omitted]);
+	expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats).toBeUndefined();
+	expect(useAppStore.getState().workspaces.p1?.[1]?.diffStats).toEqual({ added: 9, removed: 9 });
+
+	useAppStore.setState({ workspaces: {} });
+	useAppStore
+		.getState()
+		.mergeWorkspaceDiffStats("p1", [{ ...omitted, diffStats: { added: 1, removed: 0 } }]);
+	expect(useAppStore.getState().workspaces.p1).toBeUndefined();
 });
 
 test("updateWorkspace is a no-op for a project whose list was never fetched", () => {
@@ -3640,6 +3703,7 @@ test("applyWorkspaceRemoved drops the row, clears its tabs, and returns the acti
 		},
 		changesRequest: { workspaceId: "w1", path: "a", navTick: 0, navigation: null },
 		specRequest: { workspaceId: "w1", path: "SPEC.md", navigation: null },
+		filesRevealRequest: { workspaceId: "w1", path: "src" },
 		chatLocationRequest: {
 			workspaceId: "w1",
 			projectId: "p1",
@@ -3685,6 +3749,7 @@ test("applyWorkspaceRemoved drops the row, clears its tabs, and returns the acti
 	expect(s.toasts[0]?.message).toContain("add-login-flow");
 	expect(s.changesRequest).toBeNull();
 	expect(s.specRequest).toBeNull();
+	expect(s.filesRevealRequest).toBeNull();
 	expect(s.chatLocationRequest).toBeNull();
 	expect(s.historyOpenRequest).toBeNull();
 	expect(s.reviewFocusRequest).toBeNull();
@@ -3816,6 +3881,53 @@ test("revealInFiles expands every ancestor folder and records the revealed file"
 	expect(view.seenActivePath).toBe("src/auth/login.ts");
 	useAppStore.getState().revealInFiles("w1", "src/auth/login.ts");
 	expect(selectFilesTreeView(useAppStore.getState(), "w1")).toBe(view);
+});
+
+test("revealFolderInFiles shows the folder in All files without touching the active-file reveal", () => {
+	useAppStore.setState({
+		filesTreeByWorkspace: {},
+		filesMode: "changed",
+		filesRevealRequest: null,
+		layoutIntents: [],
+		removedWorkspaceIds: nullProto<Record<string, true>>(),
+	});
+	useAppStore.getState().revealFolderInFiles("w1", "src/auth");
+	const state = useAppStore.getState();
+	expect(state.filesMode).toBe("all");
+	expect(selectFilesTreeView(state, "w1").expanded).toEqual(["src", "src/auth"]);
+	expect(selectFilesTreeView(state, "w1").seenActivePath).toBeNull();
+	expect(state.filesRevealRequest).toEqual({ workspaceId: "w1", path: "src/auth" });
+	expect(state.layoutIntents).toEqual([
+		expect.objectContaining({ kind: "reveal-tool", workspaceId: "w1", tool: "files" }),
+	]);
+	useAppStore.getState().clearFilesRevealRequest();
+	expect(useAppStore.getState().filesRevealRequest).toBeNull();
+
+	useAppStore.setState({
+		removedWorkspaceIds: { ...nullProto<Record<string, true>>(), gone: true },
+	});
+	useAppStore.getState().revealFolderInFiles("gone", "src");
+	expect(useAppStore.getState().filesRevealRequest).toBeNull();
+});
+
+test("a pending folder reveal is dropped once another workspace becomes active", () => {
+	const other = pushedWorkspace({ id: "w2", name: "w2" });
+	useAppStore.setState({
+		workspaces: { p1: [pushedWorkspace(), other] },
+		activeWorkspaceId: "w1",
+		filesRevealRequest: null,
+		removedWorkspaceIds: nullProto<Record<string, true>>(),
+	});
+	useAppStore.getState().revealFolderInFiles("w1", "src");
+	useAppStore.getState().activateWorkspace(pushedWorkspace());
+	expect(useAppStore.getState().filesRevealRequest).toMatchObject({ workspaceId: "w1" });
+	useAppStore.getState().activateWorkspace(other);
+	expect(useAppStore.getState().activeWorkspaceId).toBe("w2");
+	expect(useAppStore.getState().filesRevealRequest).toBeNull();
+
+	useAppStore.getState().revealFolderInFiles("w2", "src");
+	useAppStore.getState().selectMain();
+	expect(useAppStore.getState().filesRevealRequest).toBeNull();
 });
 
 test("selectActiveFilePath follows the active file tab and ignores other tabs", () => {
@@ -4297,6 +4409,19 @@ test("pushToast coalesces an identical live actionless toast", () => {
 	expect(useAppStore.getState().toasts).toHaveLength(3);
 });
 
+test("a toast in a slot replaces the slot's live toast under a fresh id and leaves others", () => {
+	const store = useAppStore.getState();
+	const action = { label: "Reset", onClick: () => {} };
+	const other = store.pushToast({ variant: "info", message: "fyi" });
+	const first = store.pushToast({ variant: "info", message: "Zoom 90%", action, slot: "zoom" });
+	const second = store.pushToast({ variant: "info", message: "Zoom 80%", action, slot: "zoom" });
+	expect(second).not.toBe(first);
+	expect(useAppStore.getState().toasts).toMatchObject([
+		{ id: other, message: "fyi" },
+		{ id: second, message: "Zoom 80%", slot: "zoom" },
+	]);
+});
+
 test("actionable toasts retain their inverse and never coalesce", () => {
 	const store = useAppStore.getState();
 	let calls = 0;
@@ -4401,6 +4526,27 @@ test("applyConfig installs the host's keybinding overrides, an older host's abse
 		keybindings: ["Mod+KeyK"],
 	} as unknown as AppConfig);
 	expect(useAppStore.getState().keybindingOverrides).toEqual({});
+});
+
+test("applyConfig installs the terminal's own font size, an older host's absence as following the code size", () => {
+	useAppStore.getState().applyConfig({ ...DEFAULT_CONFIG, codeFontSize: 15, terminalFontSize: 18 });
+	expect(useAppStore.getState()).toMatchObject({ codeFontSize: 15, terminalFontSize: 18 });
+
+	useAppStore
+		.getState()
+		.applyConfig({ ...DEFAULT_CONFIG, codeFontSize: 16, terminalFontSize: null });
+	expect(useAppStore.getState()).toMatchObject({ codeFontSize: 16, terminalFontSize: null });
+
+	useAppStore.getState().applyConfig({ ...DEFAULT_CONFIG, terminalFontSize: 18 });
+	const { terminalFontSize: _absent, ...older } = { ...DEFAULT_CONFIG, codeFontSize: 15 };
+	useAppStore.getState().applyConfig(older as AppConfig);
+	expect(useAppStore.getState()).toMatchObject({ codeFontSize: 15, terminalFontSize: null });
+
+	useAppStore.getState().applyConfig({
+		...DEFAULT_CONFIG,
+		terminalFontSize: 40,
+	} as unknown as AppConfig);
+	expect(useAppStore.getState().terminalFontSize).toBeNull();
 });
 
 test("applyConfig projects and validates the Windows terminal shell", () => {

@@ -94,6 +94,7 @@ import { selectDirectory } from "../dialog";
 import {
 	listAvailableEditors,
 	openEditor,
+	openWithDefaultApp,
 	revealInFileManager,
 	revealItemInFileManager,
 } from "../editors";
@@ -107,6 +108,7 @@ import {
 	readDir,
 	readFile,
 	renameWorktreeEntry,
+	resolveInWorktree,
 	resolveWorktreeFile,
 } from "../fs";
 import {
@@ -286,6 +288,7 @@ import {
 	scheduleLifecyclePass,
 	stampTerminalActivity,
 } from "./settledLifecycle";
+import { resolveTerminalPaths } from "./terminalPaths";
 import {
 	clearChangesRequestedIfResolved,
 	isItemUnderActiveReview,
@@ -457,6 +460,7 @@ async function sendToFileChat(
 			reused: true,
 		};
 	}
+	if (opts.sessionId) throw new Error("The selected chat is unavailable in this workspace.");
 	if (existing) {
 		log.warn(
 			`review ${workspaceId}: linked chat ${existing} is no longer on disk — starting a new review chat`,
@@ -869,6 +873,13 @@ const handlers: WsHandlers = {
 		revealItemInFileManager(resolveWorktreeFile(workspaceId, path));
 		return { ok: true };
 	},
+	"fs.openExternally": (params) => {
+		const { workspaceId, path } = z
+			.object({ workspaceId: z.string().min(1), path: z.string().min(1) })
+			.parse(params);
+		openWithDefaultApp(resolveInWorktree(workspaceId, path, true).real);
+		return { ok: true };
+	},
 	"artifacts.list": (params) => {
 		const p = z.object({ workspaceId: z.string().min(1) }).parse(params);
 		void ensureWatch(p.workspaceId);
@@ -969,6 +980,9 @@ const handlers: WsHandlers = {
 		resizeTerminal(p.id, p.cols, p.rows, ctx.clientKey);
 		return { ok: true } as const;
 	},
+	"terminal.resolvePaths": async (p, ctx) => ({
+		targets: await resolveTerminalPaths(p.id, p.candidates, ctx.clientKey),
+	}),
 	"terminal.close": (p) => {
 		return closeTerminalTab(p.workspaceId, p.tabKey, p.force ?? false);
 	},

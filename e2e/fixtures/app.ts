@@ -20,8 +20,15 @@ import { E2eWire } from "./wire";
 
 export const PHONE_VIEWPORT = { width: 390, height: 780 } as const;
 
+const SLOW_HOST_STEP_MS = 15_000;
+const SHELL_PROMPT_WAIT_MS = 3_000;
+
+export async function isAppleKeyboard(page: Page): Promise<boolean> {
+	return page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform ?? ""));
+}
+
 export async function pressPlatformShortcut(page: Page, key: string): Promise<void> {
-	const apple = await page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform ?? ""));
+	const apple = await isAppleKeyboard(page);
 	await page.keyboard.press(`${apple ? "Meta" : "Control"}+${key}`);
 }
 
@@ -168,7 +175,9 @@ export async function createWorkspaceViaDialog(page: Page): Promise<Workspace> {
 	}).toPass({ timeout: 30_000 });
 	await page.getByTestId("create-workspace").click();
 	await expect(dialog).toBeHidden();
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]').first()).toBeVisible();
+	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]').first()).toBeVisible({
+		timeout: SLOW_HOST_STEP_MS,
+	});
 	const created = loadPersistedWorkspaces().find((w) => !before.has(w.id) && w.kind !== "default");
 	if (!created) throw new Error("Workspace was not persisted after creation");
 	return created;
@@ -189,9 +198,11 @@ export async function openFixtureProject(page: Page): Promise<void> {
 	await openAppFresh(page);
 	await page.getByTestId("add-project-menu").click();
 	await page.getByTestId("menu-open-project").click();
-	await expect(page.getByTestId("project-item").first()).toBeVisible();
+	await expect(page.getByTestId("project-item").first()).toBeVisible({
+		timeout: SLOW_HOST_STEP_MS,
+	});
 	await expect(page.getByTestId("welcome")).toBeVisible();
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
+	await expect(defaultWorkspaceRow(page)).toBeVisible({ timeout: SLOW_HOST_STEP_MS });
 }
 
 export async function enterDefaultWorkspace(page: Page): Promise<void> {
@@ -208,8 +219,10 @@ export async function revealWorkbenchTool(
 	const railTool = tool === "changes" ? "files" : tool;
 	const control = page.getByTestId(`tool-rail-${railTool}`);
 	await expect(control).toBeVisible();
-	if ((await control.getAttribute("aria-pressed")) !== "true") await control.click();
-	await expect(control).toHaveAttribute("aria-pressed", "true");
+	await expect(async () => {
+		if ((await control.getAttribute("aria-pressed")) !== "true") await control.click();
+		await expect(control).toHaveAttribute("aria-pressed", "true", { timeout: 2_000 });
+	}).toPass({ timeout: SLOW_HOST_STEP_MS });
 	if (railTool !== "files") return;
 	const mode = page.getByTestId(tool === "changes" ? "files-mode-changed" : "files-mode-all");
 	if ((await mode.getAttribute("aria-pressed")) !== "true") await mode.click();
@@ -413,6 +426,16 @@ export async function openTerminal(page: Page): Promise<void> {
 }
 
 export async function runInTerminal(page: Page, command: string): Promise<void> {
+	const rows = visibleTerminalScreen(page).locator(":scope > *");
+	await expect
+		.poll(
+			async () => (await rows.allTextContents()).findLast((text) => text.trim())?.trimEnd() ?? "",
+			{
+				timeout: SHELL_PROMPT_WAIT_MS,
+			},
+		)
+		.toMatch(/[$%#>]$/)
+		.catch(() => {});
 	await visibleTerminal(page).locator(".xterm-helper-textarea").focus();
 	await page.keyboard.type(command);
 	await page.keyboard.press("Enter");

@@ -12,10 +12,14 @@ import {
 	isChatsContainer,
 	isChatsContainerId,
 	isChatWorkspace,
+	isChatWorkspaceId,
+	listAllWorkspaceRecords,
 	listWorkspaceRecords,
 	recordWorkspaceActivity,
 	setWorkspaceReview,
+	syncWorkspaceBranch,
 } from "../workspaces";
+import { trailingSingleFlight } from "./sessionStateList";
 
 const log = logger("settled-lifecycle");
 
@@ -28,6 +32,11 @@ const IDLE_REVIEW_REFRESH_MS = 30 * 60_000;
 const passesInFlight = new Map<string, Promise<void>>();
 type ReviewRefreshStamp = { branch: string; at: number };
 const reviewRefreshedAt = new Map<string, ReviewRefreshStamp>();
+type ReviewRefreshQueue = {
+	run: () => Promise<void>;
+	latest: Promise<void> | null;
+};
+const settledReviewRefreshes = new Map<string, ReviewRefreshQueue>();
 
 export function stampSessionActivity(record: SessionStateRecord): void {
 	if (record.state.execution !== "running") return;
@@ -43,12 +52,6 @@ export function stampTerminalActivity(workspaceId: string | null, data: string):
 	}
 }
 
-/**
- * Rows whose review state can still change the partition: live rows every pass, idle-settled rows at
- * most every 30 minutes (a PR opened from outside DesignRail must still surface), parked and complete
- * merged/closed rows never — the override wins regardless, incomplete terminal facts retry, and a reopened
- * complete review is caught on activation.
- */
 export function reviewRefreshRows(
 	rows: readonly Workspace[],
 	now = Date.now(),
@@ -56,13 +59,17 @@ export function reviewRefreshRows(
 ): Workspace[] {
 	const idleDays = getConfig().settleIdleDays;
 	return rows.filter((row) => {
-		if (row.kind === "default" || isChatWorkspace(row)) return false;
-		if (row.settledOverride === "settled") return false;
-		if (
-			(row.review?.state === "merged" || row.review?.state === "closed") &&
-			row.review.changedAt !== undefined
-		)
-			return false;
+		if (isChatWorkspace(row)) return false;
+		if (row.kind === "default") {
+			if (onBaseBranch(row)) return false;
+		} else {
+			if (row.settledOverride === "settled") return false;
+			if (
+				(row.review?.state === "merged" || row.review?.state === "closed") &&
+				row.review.changedAt !== undefined
+			)
+				return false;
+		}
 		if (row.settledOverride === "active" || row.review?.state === "open") return true;
 		const idle =
 			idleDays !== null &&
@@ -117,12 +124,36 @@ async function refreshReview(row: Workspace, fresh: boolean): Promise<void> {
 	try {
 		const outcome = await findWorkspaceReviewOutcome(row, { fresh });
 		if (outcome.reliable) {
+			syncWorkspaceBranch(row.id);
 			reviewRefreshedAt.set(row.id, { branch: row.branch, at: Date.now() });
 			setWorkspaceReview(row.id, outcome.value, row.branch);
 		}
 	} catch {
 		log.warn(`review refresh failed for workspace ${row.id}`);
 	}
+}
+
+export function refreshReviewAfterAgentSettled(workspaceId: string): Promise<void> {
+	if (isChatWorkspaceId(workspaceId)) return Promise.resolve();
+	let queue = settledReviewRefreshes.get(workspaceId);
+	if (!queue) {
+		queue = {
+			run: trailingSingleFlight(async () => {
+				syncWorkspaceBranch(workspaceId);
+				const row = listAllWorkspaceRecords().find((candidate) => candidate.id === workspaceId);
+				if (row && !isChatWorkspace(row)) await refreshReview(row, true);
+			}),
+			latest: null,
+		};
+		settledReviewRefreshes.set(workspaceId, queue);
+	}
+	const pending = queue.run();
+	queue.latest = pending;
+	return pending.finally(() => {
+		if (settledReviewRefreshes.get(workspaceId) === queue && queue.latest === pending) {
+			settledReviewRefreshes.delete(workspaceId);
+		}
+	});
 }
 
 async function forEachBounded<T>(
@@ -138,7 +169,7 @@ async function forEachBounded<T>(
 	);
 }
 
-/** Backfills missing activity stamps, then refreshes the review of every candidate-live row. */
+/** Backfills missing activity stamps, then refreshes the review of every candidate row. */
 export function scheduleLifecyclePass(
 	projectId: string,
 	opts: { fresh?: boolean } = {},
@@ -149,6 +180,9 @@ export function scheduleLifecyclePass(
 	const pass = (async () => {
 		const rows = listWorkspaceRecords(projectId);
 		await forEachBounded(rows, REVIEW_REFRESH_CONCURRENCY, backfillActivity);
+		for (const row of rows) {
+			if (row.kind === "default") syncWorkspaceBranch(row.id);
+		}
 		const candidates = reviewRefreshRows(listWorkspaceRecords(projectId));
 		await forEachBounded(candidates, REVIEW_REFRESH_CONCURRENCY, (row) =>
 			refreshReview(row, opts.fresh === true),

@@ -1,7 +1,11 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import type { GitStatus } from "@thinkrail/contracts";
 import { act, type ReactNode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { useAppStore } from "../store";
+import { selectDiffScope, useAppStore } from "../store";
+import { RequestError } from "../transport";
+import * as wireTransport from "../transport/wireTransport";
+import { useGitStatus } from "./useGitStatus";
 import { useLiveTabContent } from "./useLiveTabContent";
 import { useWorkspaceRead } from "./useWorkspaceRead";
 
@@ -163,4 +167,49 @@ test("a tab that moves to another file drops the old file's answer", async () =>
 	await host.pending[1]?.settle("b contents");
 	expect(applied).toEqual(["b contents"]);
 	await view.unmount();
+});
+
+test("a stale Git status cannot change the panel scope or display a stale branch after reconnect", async () => {
+	const workspaceId = "wr-git-status";
+	const commit = { kind: "commit", sha: "aabbcc" } as const;
+	const store = useAppStore.getState();
+	store.setStatus("connected");
+	store.setDiffScope(workspaceId, commit);
+	const requests: Array<ReturnType<typeof Promise.withResolvers<GitStatus>>> = [];
+	const spy = spyOn(wireTransport, "getTransport").mockReturnValue({
+		request: () => {
+			const next = Promise.withResolvers<GitStatus>();
+			requests.push(next);
+			return next.promise;
+		},
+	} as unknown as ReturnType<typeof wireTransport.getTransport>);
+	let observed: ReturnType<typeof useGitStatus> | undefined;
+	function Files() {
+		observed = useGitStatus(workspaceId);
+		return null;
+	}
+	const view = await mount(<Files />);
+	try {
+		expect(requests).toHaveLength(1);
+		await tick(workspaceId, ["a.txt"]);
+		await act(async () => requests[0]?.reject(new RequestError("UNKNOWN_COMMIT", "old scope")));
+		expect(selectDiffScope(useAppStore.getState(), workspaceId)).toEqual(commit);
+		expect(observed?.error).toBeNull();
+		expect(requests).toHaveLength(2);
+		await act(async () => {
+			store.setStatus("disconnected");
+			store.setStatus("connected");
+		});
+		await act(async () => requests[1]?.resolve({ branch: "old", changes: [] }));
+		expect(observed?.status).toBeNull();
+		expect(requests).toHaveLength(3);
+		await act(async () => requests[2]?.resolve({ branch: "fresh", changes: [] }));
+		expect(observed?.status?.branch).toBe("fresh");
+		await act(async () => observed?.reload());
+		await act(async () => requests[3]?.reject(new RequestError("UNKNOWN_COMMIT", "gone")));
+		expect(selectDiffScope(useAppStore.getState(), workspaceId)).toEqual({ kind: "branch" });
+	} finally {
+		await view.unmount();
+		spy.mockRestore();
+	}
 });

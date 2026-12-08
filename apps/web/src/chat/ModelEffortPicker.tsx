@@ -32,13 +32,13 @@ import {
 	CommandGroup,
 	CommandInput,
 	CommandItem,
-	CommandList,
 } from "@thinkrail/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { type CSSProperties, forwardRef, useImperativeHandle, useMemo, useState } from "react";
 import { ModelEffortPill, TONE_TEXT } from "./ModelEffortLabel";
+import { ModelIdCopy, ModelOptionList } from "./ModelOptionList";
 import {
 	COSTLY_LEVELS,
 	costLabel,
@@ -65,6 +65,7 @@ import {
 	pickerEmptyState,
 	pickerFilter,
 	pickerGroups,
+	pickerShortlist,
 	rowValue,
 	toggleGroup,
 } from "./pickerGroups";
@@ -320,6 +321,14 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 			initialGroupExpansion(null, []),
 		);
 
+		const { initialRow, recents, shortlist } = pickerShortlist(
+			models,
+			current,
+			preferences.favorites,
+			preferences.recents,
+			defaultOption?.active === true,
+		);
+
 		const openWith = (next: string) => {
 			setQuery(next);
 			setExpansion(initialGroupExpansion(current, preferences.favorites));
@@ -336,7 +345,6 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 		};
 
 		const providers = useMemo(() => groupByProvider(t, models).map((g) => g.provider), [t, models]);
-		const shortlist = preferences.favorites.length > 0 || preferences.recents.length > 0;
 		const folded = shortlist && !showAll && query.trim() === "";
 		const searching = query !== "";
 		const groups = pickerGroups(t, models, {
@@ -374,7 +382,9 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 					data-testid="model-option"
 					data-model-id={model.id}
 					data-provider={model.provider}
-					title={describeAuth(t, model) ?? undefined}
+					title={[model.name, `${model.provider}/${model.id}`, describeAuth(t, model)]
+						.filter(Boolean)
+						.join("\n")}
 					onSelect={() => pickModel(model)}
 					className={cn(
 						"group/row items-start gap-8 py-4",
@@ -390,6 +400,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 						<RowMeta model={model} withProvider={!grouped} />
 					</span>
 					{isCurrent ? <Check className="mt-2 size-14 shrink-0 text-primary" /> : null}
+					<ModelIdCopy id={model.id} />
 					{preferences.supported ? (
 						<IconButton
 							icon={favorite ? StarFill : StarLine}
@@ -496,15 +507,17 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 					className="flex max-h-[var(--radix-popover-content-available-height)] w-[min(360px,calc(100vw-16px))] flex-col p-0"
 				>
 					<Command
+						label={t("chat.modelPicker.searchWithLevel")}
 						className="min-h-0 flex-1 bg-transparent"
 						filter={pickerFilter(groups, groupRow)}
+						defaultValue={query === "" ? initialRow : ""}
 					>
 						<CommandInput
 							placeholder={t("chat.modelPicker.searchWithLevel")}
 							value={query}
 							onValueChange={setQuery}
 						/>
-						<CommandList className="max-h-340 min-h-0 flex-1">
+						<ModelOptionList className="max-h-340 min-h-0 flex-1">
 							{emptyState === "no-match" ? (
 								<CommandEmpty>{t("chat.modelPicker.noMatch")}</CommandEmpty>
 							) : null}
@@ -552,9 +565,9 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 									{preferences.favorites.map((m) => renderModel(m, "fav"))}
 								</CommandGroup>
 							) : null}
-							{preferences.recents.length > 0 ? (
+							{recents.length > 0 ? (
 								<CommandGroup heading={t("chat.modelPicker.recent")}>
-									{preferences.recents.map((m) => renderModel(m, "recent"))}
+									{recents.map((m) => renderModel(m, "recent"))}
 								</CommandGroup>
 							) : null}
 							{folded ? (
@@ -582,7 +595,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 									</CommandGroup>
 								))
 							)}
-						</CommandList>
+						</ModelOptionList>
 					</Command>
 					{current && effortLevels.length > 0 ? (
 						<EffortSlider

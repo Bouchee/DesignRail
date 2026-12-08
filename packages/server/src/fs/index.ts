@@ -10,9 +10,14 @@ export {
 	readableFileSize,
 	readDir,
 	readFile,
+	readRegularFileBytes,
+	readWorktreeFileBytes,
+	resolveInWorktree,
 	resolveWorktreeEntry,
 	resolveWorktreeFile,
+	resolveWorktreePath,
 	workspaceRelativePath,
+	worktreeEntryKind,
 } from "./files";
 export {
 	copyWorktreeEntry,

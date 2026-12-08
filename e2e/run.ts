@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
-import { stripAmbientModelCredentials } from "./ambientCredentials";
+import { stripAmbientModelCredentials } from "@thinkrail/shared/ambientCredentials";
 import { LIVE_AGENT_E2E_ENV } from "./fixtures/sdkAgent";
 import { holdE2eIdleSleep } from "./idleSleep";
 import {
@@ -139,7 +139,9 @@ async function runShards(
 	const reports = readdirSync(reportDir).filter((name) => name.endsWith(".zip"));
 	let mergeCode = 1;
 	if (reports.length > 0) {
-		const reporters = process.env.CI ? "github,html" : "dot";
+		const reporters = process.env.CI
+			? `github,html,${join(rootDir, "e2e", "flakyReporter.ts")}`
+			: "dot";
 		mergeCode = await run([
 			bun,
 			"x",

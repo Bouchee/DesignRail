@@ -2,6 +2,7 @@ import {
 	RiFileCopyLine as Copy,
 	RiFileCopy2Line as CopyEntry,
 	RiScissorsCutLine as Cut,
+	RiArrowRightUpLine as OpenTab,
 	RiClipboardLine as Paste,
 	RiDeleteBinLine as Trash,
 } from "@remixicon/react";
@@ -39,10 +40,16 @@ import {
 	pasteInto,
 	supportsFileMutations,
 } from "./fileTreeActions";
-import { type ResolvedFolderChain, resolveFolderChain } from "./folderChains";
+import {
+	folderRevealMissed,
+	folderRevealPaths,
+	listingMissesReveal,
+	type ResolvedFolderChain,
+	resolveFolderChain,
+} from "./folderChains";
 import { OpenInBrowserMenuItem } from "./OpenInBrowserButton";
 import { KEYBOARD_OPEN, type OpenTabOptions, openFileInTab, treeOpenFocus } from "./openTabs";
-import { RevealInFileManagerMenuItem } from "./RevealMenuItems";
+import { RevealInFileManagerMenuItem, useFileManagerReveal } from "./RevealMenuItems";
 import { TreeRow } from "./TreeRow";
 import { Tree, treeRowKey, useTreeKeys } from "./treeNavigation";
 import { useWorkspaceRead } from "./useWorkspaceRead";
@@ -56,9 +63,13 @@ interface DeleteRequest {
 	open: boolean;
 }
 
+export interface RevealTarget {
+	path: string;
+}
+
 interface TreeFocus {
 	activePath: string | null;
-	revealTarget: string | null;
+	revealTarget: RevealTarget | null;
 	onRevealed: () => void;
 }
 
@@ -80,18 +91,31 @@ export function FileTree({
 	const setPathsExpanded: SetPathsExpanded = (paths, next) =>
 		useAppStore.getState().setFilesTreeExpanded(workspaceId, paths, next);
 
-	useWorkspaceRead(
+	const { revealTarget, onRevealed } = focus;
+	const reloadedFor = useRef<RevealTarget | null>(null);
+	const { reload } = useWorkspaceRead(
 		workspaceId,
 		(id) => getTransport().request("fs.readDir", { workspaceId: id, path: "." }),
 		{
 			onResult: (result) => setNodes(result),
-			onFailure: () => setNodes((prev) => prev ?? []),
+			onFailure: () => {
+				setNodes((prev) => prev ?? []);
+				if (revealTarget && reloadedFor.current === revealTarget) onRevealed();
+			},
 			onSwitch: () => setNodes(null),
 		},
 	);
 
 	const loading = nodes === null;
 	useEffect(() => (loading ? holdEditorWarm() : undefined), [loading]);
+	useEffect(() => {
+		if (nodes === null || !revealTarget || !listingMissesReveal(nodes, revealTarget.path)) return;
+		if (reloadedFor.current === revealTarget) onRevealed();
+		else {
+			reloadedFor.current = revealTarget;
+			reload();
+		}
+	}, [nodes, revealTarget, onRevealed, reload]);
 
 	if (nodes === null) return <LoadingRegion rows={8} className="px-4 py-4" />;
 	if (nodes.length === 0) return <EmptyTree workspaceId={workspaceId} />;
@@ -228,6 +252,9 @@ function FileNodeRow({
 				pendingExpand.current = false;
 				setPathsExpanded(result.paths, true);
 			},
+			onFailure: () => {
+				if (!listingMissesReveal([node], focus.revealTarget?.path ?? null)) focus.onRevealed();
+			},
 			onSwitch: () => {
 				pendingExpand.current = false;
 				setDirectory(null);
@@ -250,10 +277,26 @@ function FileNodeRow({
 	const fileStatus = isDir ? undefined : marks.files.get(node.path);
 	const dirChanged = isDir && marks.dirs.has(directory?.path ?? node.path);
 	const ignored = (directory?.deepest ?? node).gitignored === true;
+	const revealPath = focus.revealTarget?.path ?? null;
+	const revealedFolder = directory ? folderRevealPaths(directory, revealPath) : null;
+	const { revealTarget, onRevealed } = focus;
+	const reloadedFor = useRef<RevealTarget | null>(null);
+	useEffect(() => {
+		if (!directory || !revealTarget || !folderRevealMissed(directory, revealTarget.path)) return;
+		if (reloadedFor.current === revealTarget) onRevealed();
+		else {
+			reloadedFor.current = revealTarget;
+			reload();
+		}
+	}, [directory, revealTarget, onRevealed, reload]);
 	const revealRow =
-		!isDir && focus.revealTarget === node.path
+		revealedFolder || (!isDir && revealPath === node.path)
 			? (row: HTMLButtonElement | null) => {
 					if (!row) return;
+					if (revealedFolder && !expanded) {
+						setPathsExpanded(revealedFolder, true);
+						reload();
+					}
 					row.scrollIntoView({ block: "nearest" });
 					focus.onRevealed();
 				}
@@ -363,6 +406,7 @@ function FileTreeMenu({
 	const treeKeys = useTreeKeys();
 	const [open, setOpen] = useState(false);
 	const mutations = useAppStore((s) => supportsFileMutations(s.protocolVersion));
+	const reveals = useFileManagerReveal().state !== "unsupported";
 	const moves = useAppStore((s) => supportsArtifacts(s.protocolVersion));
 	const canPaste = useAppStore((s) => s.fileClipboard !== null);
 	return (
@@ -382,17 +426,27 @@ function FileTreeMenu({
 			</ContextMenuTrigger>
 			<ContextMenuContent data-testid="file-tree-actions">
 				{kind === "file" ? (
-					<OpenInBrowserMenuItem
-						workspaceId={workspaceId}
-						path={path}
-						testId="file-tree-open-in-browser"
-					/>
+					<>
+						<ContextMenuItem
+							data-testid="file-tree-open-in-tab"
+							onSelect={() => void openFileInTab(workspaceId, path, "keep")}
+						>
+							<OpenTab />
+							{t("viewer.preview.openInTab")}
+						</ContextMenuItem>
+						<OpenInBrowserMenuItem
+							workspaceId={workspaceId}
+							path={path}
+							testId="file-tree-open-in-browser"
+						/>
+					</>
 				) : null}
 				<RevealInFileManagerMenuItem
 					workspaceId={workspaceId}
 					path={path}
 					testId="file-tree-reveal-os"
 				/>
+				{kind === "file" || reveals ? <ContextMenuSeparator /> : null}
 				<ContextMenuItem
 					data-testid="file-copy-path"
 					onSelect={() => copyWorkspacePath(workspaceId, path, true)}

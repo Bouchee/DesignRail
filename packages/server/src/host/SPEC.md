@@ -32,7 +32,12 @@ Low-level `stop()` closes resources immediately while starting that same drain.
 `bootHost` initializes local logging/crash recording and applies the stored environment. Login-shell
 import requires explicit `resolveShellEnv:true`; an ordinary embedder/test keeps its given environment.
 Exact port mode rejects a taken port; free mode searches upward. SIGINT/SIGTERM await shutdown. Fatal
-uncaught faults are written locally, echoed to stderr and terminate the process; no telemetry is sent.
+uncaught faults append a local record to `<dataDir>/logs/crash.log` and echo it to stderr. The formatter
+masks nested credential fields, common credential assignments, authorization and cookie headers, URL
+userinfo and private keys. Each record fits 64 KiB of UTF-8, including its header and truncation marker.
+POSIX directories and files use owner-only permissions (0700 and 0600), including on reuse. A linked
+log directory, linked file or non-regular file prevents the append. Later faults join pending stderr writes.
+The host waits up to one second for stderr before exiting with code 1. No telemetry is sent.
 
 ## Web access key methods
 
@@ -109,7 +114,8 @@ The replay cache defaults to 512 live entries, 2048 tracked entries and a 16 MiB
 budget. Overflow refuses new work. An oversized result may be sent once but is remembered as executed
 without retaining its answer; its replay reports that the answer is unavailable, never re-executes.
 Method diagnostics log only known method names or fixed `unknown method`, never raw parameters or
-unregistered names. Handler errors return a typed failure and a coded error where supplied.
+unregistered names. Handler errors return the original failure text with the supplied code and optional
+structured details. Replayed failures preserve the same response.
 
 ## Outbound backpressure
 
@@ -203,9 +209,13 @@ mutations reactivate a workspace before network work and bind returned review id
 actually used. Branch status measures the push repository for split origins, reporting unknown when
 that target cannot be read. Listing/five-minute maintenance refreshes mutable PR states with bounded
 concurrency; idle-settled rows are paced at 30 minutes, user-parked rows are left alone. Detached
-maintenance failures are logged and cannot become unhandled promises.
+maintenance failures are logged and cannot become unhandled promises. The periodic pass checks a Default
+workspace on a feature branch, including previously merged and closed reviews. An SDK `agent_settled` event
+requests a fresh lookup for that workspace. Overlapping settlements coalesce into one trailing lookup.
+The host checks the current checkout before assigning a reliable result. Unavailable provider data leaves the
+last review in place. The host injects the managed-worktree root from the current settings for each new creation.
 
-Host composes review sends with agent sessions and serializes review/change operations per workspace.
+Host composes review sends with agent sessions and serializes review/change operations per workspace. A chat card or the reviewer’s explicit destination supplies the existing session ID to send the selected drafts together. An unavailable explicit destination fails before drafts change status. A send without a destination follows the existing file discussion routing.
 Files tree `fs.copy` (on the destination workspace) and `fs.delete` use the same change lock as
 `change.revert`/`change.undo`. The agent stays live; filesystem per-step identity checks and Changes CAS
 guard concurrent writes. Successful copy/delete explicitly invalidates every written path or a deleted
@@ -215,6 +225,10 @@ transcripts; historical message text grants no access. History
 scope labels/readers are injected by host, as are search readers and filesystem preflight checks.
 Settings changes persist in their owner and broadcast a full merged config. Layout/focus/placement
 stay frontend-local. Native actions remain in their own services rather than agent/Git/PTY execution.
+
+Terminal path lookup checks the caller's PTY attachment before and after resolving a bounded batch. The
+foreground and shell working directories and the worktree root provide lookup bases. Only existing files
+and folders owned by that worktree become links. Path lookups leave activity unchanged.
 
 Terminal output uses addressed sends, bounded batching and a backpressure latch. Drain is the fast
 resume path; a one-second reconciler also resumes latched clients whose buffered byte count is zero,
@@ -282,4 +296,7 @@ artifacts.list/restore/discard require live open workspace ownership; restore/di
 The artifact event mapper projects canonical session messages and tool results into the workspace artifact index. Child tools retain an openable parent chat owner.
 
 `fs.reveal` resolves an existing entry in the named worktree before opening the host's file manager.
-The workspace's containment rules apply to the full symlink chain. This request leaves the worktree unchanged.
+The workspace's containment rules apply to the full symlink chain. `fs.openExternally` (v135)
+resolves the named workspace's contained real path, rejects missing and non-regular files and hands
+the file to the host's default application. Both methods enforce the worktree's Git metadata
+restriction and use the request's workspace ID.

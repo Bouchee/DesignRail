@@ -131,7 +131,7 @@ The generator derives one class per semantic style, mechanically:
 | `ui.default` · `ui.metadata` | `.tr-text-ui` · `.tr-text-metadata` |
 | `ui.eyebrow` · `ui.labelPill` · `ui.caption` · `ui.action` · `ui.button` · `ui.emphasis` | `.tr-text-eyebrow` · `.tr-text-label-pill` · `.tr-text-caption` · `.tr-text-action` · `.tr-text-button` · `.tr-text-emphasis` |
 | `body.reading` | `.tr-text-reading` |
-| `code.text` · `code.block` · `code.editor` · `code.document` · `code.otp` · `code.textSmall` | `.tr-code-text` · `.tr-code-block` · `.tr-code-editor` · `.tr-code-document` · `.tr-code-otp` · `.tr-code-text-small` |
+| `code.text` · `code.block` · `code.editor` · `code.terminal` · `code.document` · `code.otp` · `code.textSmall` | `.tr-code-text` · `.tr-code-block` · `.tr-code-editor` · `.tr-code-terminal` · `.tr-code-document` · `.tr-code-otp` · `.tr-code-text-small` |
 | `proseSystems.<id>.*` | `.tr-prose-<id>` + one element selector each |
 
 Primitive tokens are also emitted as custom properties — `--tr-font-family-code`,
@@ -266,7 +266,8 @@ typography value; the font picker's preview rows are the one [permitted exceptio
 |---|---|---|
 | `--tr-font-family-interface` | `var(--tr-font-family-interface-default)` (`userSelectable`) | every interface style, the `<body>` base, preflight |
 | `--tr-font-family-code` | `var(--tr-font-family-code-default)` (`userSelectable`) | every code style, Monaco, xterm, Pierre, mermaid, preflight |
-| `--tr-font-size-code` | `var(--tr-font-size-s13)` (`codeSize`) | fenced code in both prose systems (`code.block`, `code.document`), the terminal |
+| `--tr-font-size-code` | `var(--tr-font-size-s13)` (`codeSize`) | fenced code in both prose systems (`code.block`, `code.document`) |
+| `--tr-font-size-terminal` | `var(--tr-font-size-code)` | terminal rows and command output (`code.terminal`) |
 | `--tr-font-weight-offset` | `0` | every weight primitive but `fontWeightOffset.exclude` (`brand`): `calc(<base> + offset)` |
 | `--tr-font-ligatures-code` | `none` (`fontFamilies.code.ligatures`) | `font-variant-ligatures` of every style on the code family; Pierre via `.pierre-code-surface` |
 | `--tr-code-row-height` | `14px` (`codeRow`, pre-rounded) | Pierre's rows and virtualizer; the runtime rewrites it, rounded in JS, with the code size |

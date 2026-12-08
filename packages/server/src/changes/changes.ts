@@ -111,11 +111,14 @@ function worktreeState(abs: string, path: string): FileState {
 	} catch (error) {
 		const code =
 			typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+		if (code === "ENOTDIR") unsupported(path, "has a parent that is no longer a directory.");
 		if (code === "ENOENT") return { bytes: null, mode: null };
 		throw error;
 	}
 	if (stat.isSymbolicLink())
 		unsupported(path, "is a symbolic link, which change mutations do not support.");
+	if (stat.isDirectory())
+		unsupported(path, "is a directory, which change mutations do not support.");
 	return { bytes: readFileSync(abs), mode: stat.mode & 0o777 };
 }
 
@@ -146,11 +149,10 @@ function writeAtomic(abs: string, state: FileState): void {
 }
 
 async function trashWorktreeFile(abs: string, parent: string): Promise<string> {
-	const claimed = join(dirname(abs), `.thinkrail-revert-${receiptId()}`);
+	const folder = join(dirname(abs), `.thinkrail-revert-${receiptId()}`);
 	const recovery = join(dirname(abs), `.thinkrail-recovery-${receiptId()}`);
 	const { dev, ino } = lstatSync(abs, { bigint: true });
-	await claimAndTrashFile(abs, claimed, recovery, { parent, dev, ino });
-	return claimed;
+	return claimAndTrashFile(abs, folder, recovery, { parent, dev, ino });
 }
 
 function record(change: {
@@ -204,14 +206,17 @@ async function originalSide(params: RevertChangeParams): Promise<FileState> {
 		);
 	}
 	if (!range.resolvedOriginalOid) return { bytes: null, mode: null };
-	const [bytes, gitMode] = await Promise.all([
-		readBlobBytesAtAsync(ws.worktreePath, range.resolvedOriginalOid, params.path),
-		readPathModeAtAsync(ws.worktreePath, range.resolvedOriginalOid, params.path),
-	]);
+	const gitMode = await readPathModeAtAsync(
+		ws.worktreePath,
+		range.resolvedOriginalOid,
+		params.path,
+	);
+	const mode = permissionsForGitMode(params.path, gitMode);
+	const bytes = await readBlobBytesAtAsync(ws.worktreePath, range.resolvedOriginalOid, params.path);
 	if ((bytes === null) !== (gitMode === null)) {
 		throw new Error(`Could not read a consistent original side for ${params.path}`);
 	}
-	return { bytes, mode: permissionsForGitMode(params.path, gitMode) };
+	return { bytes, mode };
 }
 
 function assertSameView(

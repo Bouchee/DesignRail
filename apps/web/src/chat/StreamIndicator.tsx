@@ -1,5 +1,7 @@
 import { type Translator, useT } from "@thinkrail/locales/react";
+import { useEffect, useState } from "react";
 import { RunningIcon } from "@/components/RunningIcon";
+import { formatElapsed } from "./SessionStatsBar";
 import type { ChatTurn, ToolResultState } from "./types";
 
 export const CHAT_STATUS_SLOT_HEIGHT = 40;
@@ -9,6 +11,7 @@ export type StreamPhase = "working" | "thinking" | "running-tool" | "writing" | 
 export interface StreamStatus {
 	phase: StreamPhase;
 	toolName?: string;
+	startedAt?: number;
 }
 
 export function streamStatus(
@@ -51,6 +54,47 @@ export function phaseLabel(t: Translator, { phase, toolName }: StreamStatus): st
 	}
 }
 
+const ELAPSED_VISIBLE_MS = 500;
+
+export function nextElapsedTickMs(startedAt: number, now: number): number {
+	return 1000 - ((((now - startedAt + 500) % 1000) + 1000) % 1000);
+}
+
+export function elapsedText(t: Translator, startedAt: number | null, now: number): string | null {
+	if (startedAt === null || now - startedAt < ELAPSED_VISIBLE_MS) return null;
+	return formatElapsed(t, now - startedAt);
+}
+
+function LiveElapsed({ startedAt }: { startedAt: number }) {
+	const t = useT();
+	const [now, setNow] = useState(Date.now);
+	useEffect(() => {
+		let timer: ReturnType<typeof setTimeout>;
+		const schedule = (from: number) => {
+			timer = setTimeout(
+				() => {
+					const current = Date.now();
+					setNow(current);
+					schedule(current);
+				},
+				nextElapsedTickMs(startedAt, from),
+			);
+		};
+		schedule(Date.now());
+		return () => clearTimeout(timer);
+	}, [startedAt]);
+	const elapsed = elapsedText(t, startedAt, now);
+	return elapsed ? (
+		<span
+			data-testid="stream-elapsed"
+			aria-hidden="true"
+			className="shrink-0 whitespace-nowrap text-text-subtle tabular-nums"
+		>
+			({elapsed})
+		</span>
+	) : null;
+}
+
 export function StreamIndicator({ status }: { status: StreamStatus }) {
 	const t = useT();
 	return (
@@ -65,6 +109,9 @@ export function StreamIndicator({ status }: { status: StreamStatus }) {
 				<RunningIcon className="size-16 text-primary" />
 			</span>
 			<span className="min-w-0 truncate">{phaseLabel(t, status)}</span>
+			{status.startedAt !== undefined ? (
+				<LiveElapsed key={status.startedAt} startedAt={status.startedAt} />
+			) : null}
 		</div>
 	);
 }

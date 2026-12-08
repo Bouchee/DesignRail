@@ -2,7 +2,7 @@ import { t as globalT, useT } from "@thinkrail/locales/react";
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { openFindInFiles } from "../findInFiles";
-import { chatDisplayName, copyText } from "../lib";
+import { chatDisplayName, copyText, readNativePageZoomBridge, useNativePageZoom } from "../lib";
 import { canStartProjectlessChat, startProjectlessChat } from "../panels/chatActions";
 import { enterDefaultWorkspace } from "../panels/defaultWorkspace";
 import { startChatInTab } from "../panels/openChat";
@@ -68,7 +68,6 @@ import {
 } from "./chordActions";
 import { useResolvedKeybindings } from "./keybindingState";
 import { collectCenterGroups } from "./layout";
-import { readNativePageZoomBridge } from "./nativePageZoom";
 import { type HostHitTargets, openHostHit } from "./openHostHit";
 import {
 	buildCommands,
@@ -162,6 +161,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	const [nativeShortcuts] = useState(hasNativeShortcuts);
 	const keybindings = useResolvedKeybindings();
 	const [pageZoom] = useState(readNativePageZoomBridge);
+	const pageZoomValue = useNativePageZoom(pageZoom);
 	const [tabActions] = useState(activeTabActions);
 
 	const online = useAppStore(selectHostReachable);
@@ -251,6 +251,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			nativeShortcuts,
 			keybindings,
 			pageZoom,
+			pageZoomValue,
 			findInFilesAvailable: supportsTextSearch(protocolVersion) && textSearchScoped,
 			changesAvailable: activeWorkspace !== null && !isChatWorkspace(activeWorkspace),
 			centerGroupCount: activeLayout ? collectCenterGroups(activeLayout.center).length : 0,
@@ -335,6 +336,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		nativeShortcuts,
 		keybindings,
 		pageZoom,
+		pageZoomValue,
 		tabActions,
 		options,
 		contextProject,

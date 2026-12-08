@@ -107,6 +107,27 @@ export interface GroupExpansion {
 	collapsedWhileSearching: ReadonlySet<string>;
 }
 
+export function pickerShortlist(
+	models: readonly WireModel[],
+	current: WireModel | null,
+	favorites: readonly WireModel[],
+	recents: readonly WireModel[],
+	followsDefault: boolean,
+) {
+	const shortlist = favorites.length > 0 || recents.length > 0;
+	if (followsDefault) return { initialRow: "default:pair", recents, shortlist };
+	const listed = models.find((model) => sameModel(model, current));
+	if (!listed) return { initialRow: "", recents, shortlist };
+	if (favorites.some((model) => sameModel(model, listed)))
+		return { initialRow: rowValue("fav", listed), recents, shortlist };
+	if (!shortlist) return { initialRow: rowValue("all", listed), recents, shortlist };
+	return {
+		initialRow: rowValue("recent", listed),
+		recents: recents.some((model) => sameModel(model, listed)) ? recents : [listed, ...recents],
+		shortlist,
+	};
+}
+
 export function initialGroupExpansion(
 	selected: ModelRef | null,
 	pinned: readonly ModelRef[],

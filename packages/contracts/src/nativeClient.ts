@@ -128,8 +128,14 @@ export interface NativeShortcutsBridge {
 
 export type NativePageZoomAction = "in" | "out" | "reset";
 
+export type NativePageZoomRequestSource = "shortcut" | "wheel" | "palette" | "settings";
+
+export type NativePageZoomSource = NativePageZoomRequestSource | "gesture" | "restore";
+
 export interface NativePageZoomBridge {
-	request(action: NativePageZoomAction): void;
+	request(action: NativePageZoomAction, source?: NativePageZoomRequestSource): void;
+	current(): number | null;
+	subscribe(listener: (zoom: number, source: NativePageZoomSource) => void): () => void;
 }
 
 /** Translated labels for the desktop's custom native menu items, keyed by catalog key. */

@@ -27,7 +27,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_ref }}
           OUTSIDE_APP: ^(apps/website/|packages/website-analytics/|\.github/workflows/site(-preview|-preview-cleanup)?\.yml$|\.github/(readme-assets/|pr-assets/|ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE\.md$|CODEOWNERS$|SPEC\.md$)|(README|CONTRIBUTING|CODE_OF_CONDUCT)\.md$|LICENSE$)
-          ARTIFACT_PATHS: ^(apps/cli/|apps/desktop/|packages/artifact-tests/|packages/shared/(assets/|scripts/generate-icons\.ts$|src/(version|windowsIdentity)\.ts$)|packages/server/src/(buildSupport|agent/skills|extensions/skills)\.ts$|e2e/(run-binary|run-desktop|artifactPlaywright|playwright\.(binary|desktop)\.config)\.ts$|\.github/(workflows|actions|scripts)/|patches/|(package\.json|bun\.lock|turbo\.json)$)
+          ARTIFACT_PATHS: ^(apps/cli/|apps/desktop/|packages/artifact-tests/|packages/shared/(assets/|scripts/generate-icons\.ts$|src/(version|windowsIdentity)\.ts$)|packages/server/src/(buildSupport|agent/skills|extensions/skills)\.ts$|e2e/(run-binary|run-desktop|desktopStartup|artifactPlaywright|flakyReporter|playwright\.(binary|desktop)\.config)\.ts$|\.github/(workflows|actions|scripts)/|patches/|(package\.json|bun\.lock|turbo\.json)$)
         run: |
           if git fetch --no-tags --depth=1 origin "$BASE" && files=$(git diff --name-only --no-renames FETCH_HEAD HEAD); then
             if grep -qvE "$OUTSIDE_APP" <<< "$files"; then app=true; else app=false; fi
@@ -114,7 +114,7 @@ jobs:
         env:
           THINKRAIL_E2E_SKIP_BUILD: "1"
       - name: Upload Playwright report
-        if: ${{ failure() }}
+        if: ${{ failure() || hashFiles('playwright-report/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ matrix.shard }}
@@ -155,7 +155,7 @@ jobs:
         env:
           THINKRAIL_E2E_JOB_SHARD: ${{ matrix.shard }}/4
       - name: Upload Playwright report
-        if: ${{ failure() }}
+        if: ${{ failure() || hashFiles('playwright-report-binary/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-binary-${{ matrix.shard }}
@@ -260,7 +260,7 @@ jobs:
         env:
           THINKRAIL_E2E_JOB_SHARD: ${{ matrix.shard }}/4
       - name: Upload Playwright report
-        if: ${{ failure() }}
+        if: ${{ failure() || hashFiles('playwright-report-desktop/FLAKY.txt') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-desktop-${{ matrix.shard }}

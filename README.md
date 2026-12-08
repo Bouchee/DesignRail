@@ -15,8 +15,10 @@ Artifacts opens on Outputs, the finished files the agent explicitly publishes in
 Tree show workspace artifacts with their writing chat. Opening a deleted artifact restores its latest
 kept copy. The default delivery location is `.raildesign/context`. When you request a different path
 within the worktree, the agent keeps the file there and links it in chat. Files, Specs, and Artifacts
-can reveal existing entries in the host's file manager. Files and Artifacts share Cut/Paste, rename, and
-move. Ignored build outputs are listed without kept copies.
+can reveal existing entries in the host's file manager. File and diff tabs offer the same action from
+their menus and the command palette. Files tree rows can open a file in a kept tab. The binary viewer
+can open the worktree file in the host's default application or download a separate copy. Files and
+Artifacts share Cut/Paste, rename, and move. Ignored build outputs are listed without kept copies.
 An accent line marks the focused workbench region; keyboard arrivals briefly show a frame.
 F6 first highlights the current region, then cycles regions while the frame is visible; Mod+L focuses
 the chat input, Mod+0 Projects, Mod+1–9 a center group, and Ctrl+Backquote the terminal. The command
@@ -25,7 +27,10 @@ return focus to a nearby control; explicit Show and Jump actions focus their rev
 The command palette lists recent visits, including workspaces with an empty chat. In the desktop app,
 Ctrl+Tab returns to the previous workspace. Hold Ctrl to choose from the recent workspace list.
 Mod+? opens a filterable keyboard reference with columns that adapt to the window. It is also available from the left rail. Settings → Keyboard edits app, extension and element shortcuts and imports or exports them as JSON.
+In panel toolbars, Tab enters the group and Left/Right or Home/End moves among its controls.
 Tooltips show each button’s shortcut. The reference starts with the surface you were using.
+Diffs adapt between Split and Inline as the pane and code font change. Choose a segment to pin the
+tab's layout. The source diff toolbar also lets you wrap long lines across reviews and comparisons.
 In a review, Tab to the diff, use arrows to pick a line or region, and press Enter to comment.
 Press F outside text entry to label clickable controls, including hover-only actions, in Hint mode.
 S in a sidebar tree filters its rows.
@@ -175,6 +180,11 @@ Encode the absolute file path in `file`; it must belong to an open project or wo
 column numbers start at one.
 
 ## Identity and local data
+
+After a fatal host error, DesignRail saves a report to `logs/crash.log` in its data directory
+and writes the same record to stderr. Each record is limited to 64 KiB. Credential fields and common
+credential formats are masked. The report can contain project text. POSIX permissions restrict the
+file and its directory to the owner.
 
 DesignRail's application identifier is `io.github.bouchee.raildesign`. Its default state directory is
 `~/.raildesign`. Set `THINKRAIL_DATA_DIR` to use a different directory. An unset or whitespace-only

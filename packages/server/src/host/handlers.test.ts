@@ -1,16 +1,17 @@
-import { afterEach, beforeEach, expect, onTestFinished, test } from "bun:test";
+import { afterEach, beforeEach, expect, onTestFinished, spyOn, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
 	assistantMessage,
@@ -42,6 +43,7 @@ import {
 	CHAT_ATTACHMENT_UPLOAD_HEADER,
 	CHAT_ATTACHMENTS_ROUTE,
 	INITIAL_TERMINAL_TAB_KEY,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import {
@@ -591,6 +593,81 @@ test.skipIf(process.platform === "win32")(
 		await expect(
 			handleRequest("fs.reveal", { workspaceId: "wa", path: "shortcut.md" }, CTX),
 		).rejects.toThrow(/escapes the worktree/);
+	},
+);
+
+test("fs.openExternally launches only a regular file in the named worktree", async () => {
+	const other = join(dataDir, "other");
+	mkdirSync(other);
+	mkdirSync(join(other, "folder"));
+	const path = "图 纸, report.bin";
+	const file = join(other, path);
+	writeFileSync(file, new Uint8Array([0, 1, 2]));
+	writeFileSync(join(repo, path), "same name in the other workspace");
+	saveWorkspaces([
+		{ id: "wa", projectId: "p1", name: "a", branch: "a", baseBranch: "main", worktreePath: repo },
+		{ id: "wb", projectId: "p1", name: "b", branch: "b", baseBranch: "main", worktreePath: other },
+	]);
+
+	const spawn = spyOn(Bun, "spawn").mockReturnValue({ unref: () => {} } as ReturnType<
+		typeof Bun.spawn
+	>);
+	onTestFinished(() => spawn.mockRestore());
+	for (const [workspaceId, target, error] of [
+		["missing", path, /Unknown workspace/],
+		["wa", `../other/${path}`, /escapes the worktree/],
+		["wa", ".git/HEAD", /not readable/],
+		["wb", "missing.bin", /Not found/],
+		["wb", "folder", /Not a regular file/],
+	] as const) {
+		await expect(
+			handleRequest("fs.openExternally", { workspaceId, path: target }, CTX),
+		).rejects.toThrow(error);
+	}
+	expect(spawn).not.toHaveBeenCalled();
+
+	expect(await handleRequest("fs.openExternally", { workspaceId: "wb", path }, CTX)).toEqual({
+		ok: true,
+	});
+	const realPath = realpathSync(file);
+	const argv =
+		process.platform === "win32"
+			? ["explorer", `"${win32.normalize(realPath)}"`]
+			: [process.platform === "darwin" ? "open" : "xdg-open", realPath];
+	expect(spawn).toHaveBeenCalledTimes(1);
+	expect(spawn.mock.calls[0]?.[0]).toEqual(argv);
+	expect(spawn.mock.calls[0]?.[1]).toMatchObject({
+		windowsHide: false,
+		windowsVerbatimArguments: process.platform === "win32",
+	});
+});
+
+test.skipIf(process.platform === "win32")(
+	"fs.openExternally refuses links outside the worktree, into Git metadata, or with no target",
+	async () => {
+		const outside = join(dataDir, "outside.bin");
+		writeFileSync(outside, "outside");
+		symlinkSync(outside, join(repo, "outside-link.bin"));
+		symlinkSync(join(repo, ".git", "HEAD"), join(repo, "metadata-link.bin"));
+		symlinkSync(join(repo, "missing.bin"), join(repo, "dangling-link.bin"));
+		saveWorkspaces([
+			{ id: "wa", projectId: "p1", name: "a", branch: "a", baseBranch: "main", worktreePath: repo },
+		]);
+
+		const spawn = spyOn(Bun, "spawn").mockReturnValue({ unref: () => {} } as ReturnType<
+			typeof Bun.spawn
+		>);
+		onTestFinished(() => spawn.mockRestore());
+		for (const [path, error] of [
+			["outside-link.bin", /escapes the worktree/],
+			["metadata-link.bin", /not readable/],
+			["dangling-link.bin", /Not a regular file/],
+		] as const) {
+			await expect(
+				handleRequest("fs.openExternally", { workspaceId: "wa", path }, CTX),
+			).rejects.toThrow(error);
+		}
+		expect(spawn).not.toHaveBeenCalled();
 	},
 );
 
@@ -1187,7 +1264,8 @@ test("ordinary dismiss releases staging and Edit & retry carries its IDs forward
 		state: "failed" as const,
 		phase: "preparing" as const,
 		startedAt: Date.now(),
-		worktreePath: join(dataDir, "worktrees", "failed"),
+		worktreePath: join(dataDir, "worktrees", "repo", "fixture"),
+		managedRoot: join(dataDir, "worktrees"),
 		kickoff: { text: "Retry", attachmentIds: [attachmentId] },
 	};
 	saveWorkspaceCreations([record]);
@@ -1259,6 +1337,27 @@ test("settings.update merges extension settings per key and rejects a malformed 
 			CTX,
 		),
 	).rejects.toThrow("extensionSettings must map extension names to boolean settings");
+});
+
+test("settings.update keeps the terminal size through an older client's font saves", async () => {
+	const current = { ...CTX, protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION };
+	const older = { ...CTX, protocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION - 1 };
+	await handleRequest("settings.update", { config: { terminalFontSize: 18 } }, current);
+	const config = (await handleRequest(
+		"settings.update",
+		{ config: { codeFontSize: 16, codeLigatures: true } },
+		older,
+	)) as AppConfig;
+	expect(config).toMatchObject({ codeFontSize: 16, terminalFontSize: 18, codeLigatures: true });
+	await expect(
+		handleRequest("settings.update", { config: { terminalFontSize: 30 } }, current),
+	).rejects.toThrow("terminalFontSize must be a whole number from 10 to 24, or null");
+	const cleared = (await handleRequest(
+		"settings.update",
+		{ config: { terminalFontSize: null } },
+		current,
+	)) as AppConfig;
+	expect(cleared).toMatchObject({ codeFontSize: 16, terminalFontSize: null });
 });
 
 test("extension.list reflects disabledExtensions written through settings.update", async () => {
@@ -1415,6 +1514,19 @@ test("a review send that names its chat lands every file's drafts there as one p
 				body: `about ${path}`,
 			});
 		const ids = [(await draft("README.md")).id, (await draft("NOTES.md")).id];
+
+		await expect(
+			handleRequest(
+				"review.sendBatch",
+				{ workspaceId: workspace.id, sessionId: "missing-review-chat" },
+				CTX,
+			),
+		).rejects.toThrow("selected chat is unavailable");
+		expect(
+			(await getReviewSnapshot(workspace.id)).comments
+				.filter((comment) => ids.includes(comment.id))
+				.map((comment) => comment.status),
+		).toEqual(["draft", "draft"]);
 
 		const sent = (await handleRequest(
 			"review.sendBatch",

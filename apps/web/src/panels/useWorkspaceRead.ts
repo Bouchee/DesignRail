@@ -3,6 +3,7 @@ import { selectWorkspaceTick, useAppStore } from "../store";
 import { createSingleFlight, type SingleFlight } from "./singleFlight";
 
 interface WorkspaceReadHandlers<T> {
+	currentVersion?: ReadTick;
 	onResult: (value: T, workspaceId: string) => void;
 	onFailure?: (workspaceId: string, error: unknown) => void;
 	onSwitch?: (workspaceId: string) => void;
@@ -17,7 +18,7 @@ export function useWorkspaceRead<T>(
 	read: (workspaceId: string, readKey: string | undefined) => Promise<T>,
 	handlers: WorkspaceReadHandlers<T>,
 	readKey?: string,
-	readTick: ReadTick = selectWorkspaceTick,
+	readTick: ReadTick = handlers.currentVersion ?? selectWorkspaceTick,
 ): { reload: () => void } {
 	const latest = useRef({ read, handlers, workspaceId, readKey, readTick });
 	latest.current = { read, handlers, workspaceId, readKey, readTick };
@@ -25,21 +26,24 @@ export function useWorkspaceRead<T>(
 
 	const runRead = useCallback((flight: SingleFlight, id: string, key: string | undefined) => {
 		if (isRemoved(id)) return;
-		const live = () =>
-			!flight.isStopped() &&
-			latest.current.workspaceId === id &&
-			latest.current.readKey === key &&
-			!isRemoved(id);
-		flight.run(() =>
-			latest.current
+		flight.run(() => {
+			const version = latest.current.handlers.currentVersion;
+			const started = version?.(useAppStore.getState(), id);
+			const live = () =>
+				!flight.isStopped() &&
+				latest.current.workspaceId === id &&
+				latest.current.readKey === key &&
+				!isRemoved(id) &&
+				(!version || version(useAppStore.getState(), id) === started);
+			return latest.current
 				.read(id, key)
 				.then((value) => {
 					if (live()) latest.current.handlers.onResult(value, id);
 				})
 				.catch((error: unknown) => {
 					if (live()) latest.current.handlers.onFailure?.(id, error);
-				}),
-		);
+				});
+		});
 	}, []);
 
 	useEffect(() => {

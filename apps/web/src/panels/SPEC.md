@@ -40,6 +40,9 @@ sensitive content.
 The layout-agnostic, store-driven feature views. A panel fills its container and never knows its
 arrangement (so the mobile shell is an additive layer, not a rewrite).
 
+Files, Artifacts, Review and the file and diff headers use one Tab stop per toolbar. Left/Right
+moves between available controls, with Home/End for the endpoints. Menu triggers keep their menu keys.
+
 Files (both modes) and Review keep their fixed toolbars outside a panel-owned `components/QuietScrollArea`
 (Files through `RememberedScrollArea`); Projects and Specs expose content for the shell-owned scroll wrapper
 described in `shell/SPEC.md`.
@@ -264,14 +267,48 @@ treatment.
   right default). Rows whose persisted expansion outlives this client's fetched lists
   (a fresh reload) fetch their missing `workspace.list` lazily; an already-fetched list is refreshed on
   an explicit expand gesture and by transport after a new welcome/reconnect generation, never refetched in
-  a loop. The active workspace must
+  a loop.
+  - **Loading.** Rows come from a list asked without diff stats (`includeDiffStats: false`), so they never
+    wait on per-row `git diff`; that list keeps known stats for the same comparison. A row snapshot changed by a push during the request takes precedence. A second, stats-bearing request then
+    sets or clears only `diffStats` (`mergeWorkspaceDiffStats`). The sidebar does not show them; the plan
+    header's `+/−` badge updates a moment later.
+  - **Failure.** A failed first load replaces the loading skeleton with one row: "Couldn't load workspaces"
+    and **Retry** (`workspace-list-error`). When the error has a message, hovering or focusing the text
+    shows it in a tooltip. The failure is local to `ProjectTree` and stops the lazy fetch for that project,
+    so a broken repository is not re-asked on every render. Retry, re-expanding the project and a new
+    connection generation clear it and ask again. There is no timer-based retry.
+
+  The active workspace must
   also stay visible: when `ProjectTree` mounts with an active workspace, or the active workspace's derived
   owning project changes or first becomes resolvable, it expands that parent project — this reveal applies
   *on top of* the persisted baseline (a persisted collapse never hides the active workspace). A manual collapse
   remains respected while the owning project is unchanged; ordinary `workspace.updated` snapshots and
   same-project workspace switches do not force it open again. Navigation restore is neutral: a reload
-  re-selects the routed project without touching expansion (the persisted state *is* the view). Workspace
-  creation expands its project
+  re-selects the routed project without touching expansion (the persisted state *is* the view).
+
+  **Section collapse is the same per-browser view state at a coarser grain**
+  (`store.collapsedPanelSections`, `PanelSectionId` `chats`/`projects`): the two top-level headers are
+  disclosure headers (chevron + a collapsed-only plain count; the `+` action stays available and never
+  toggles), persisted by `panels/panelSectionCollapse` — native stable preferences first, host-qualified
+  localStorage fallback, because the desktop host's port-0 origin changes every launch. A section never
+  hides the active workspace: activating a chat reveals Chats and activating a repo workspace reveals
+  Projects (a chat's `projectId` is the container, so the Projects reveal is gated on a non-chat active
+  workspace); `selectProject`'s reveal gesture expands Projects in the same atomic write, while a
+  project-home reload stays expansion-neutral. This visibility rule is deliberately coarser than
+  project-row expansion: a same-project workspace switch reveals the Projects section but still does not
+  force a collapsed project row open. The reveal applies on top of the persisted baseline, on mount as
+  well as on activation — a persisted collapse never hides the active workspace, so a remount with an
+  active workspace re-reveals its section; a manual collapse stays respected while the active destination
+  is unchanged and the rail is not remounted.
+
+  A collapsed section never hides a cue either. Its header rolls up the attention dot and the running icon
+  of the rows it holds, using the same selectors as a collapsed project row: any chat needing attention or
+  running for Chats, any project for Projects (`data-attention`, `data-running`). An expanded section
+  leaves them to its rows. Two gestures that land in Projects reveal it too: the settled notice's "Show",
+  and an active workspace creation, whose row is the active one until the workspace exists. The header
+  row is one button with the shelf toggle's hover background, so a click on its whitespace visibly toggles.
+
+  Workspace creation expands its project
   explicitly. Selecting or creating a workspace also selects its owning project, keeping project-home and
   active-workspace context coherent even when the create dialog's project picker targets another project.
   **Opening a project lands on that project's Welcome** — deliberately **no auto-enter** into any
@@ -290,9 +327,10 @@ treatment.
   spare; a Windows bootstrap has no host deadline, so one that outlasts the wait reports a timeout while the
   host finishes and publishes the project. The native picker remains the local fast path and keeps its raised
   timeout because it waits on a human; if the host cannot present it, the rejection instead opens an
-  **Open project from host path** dialog carrying the reason and an autofocused path field. The dialog says
-  the path belongs to the computer running ThinkRail, accepts a host-absolute path or `~` / `~/…`, and
-  submits through this same open/inspect/init flow. **Enter host path…** is also always present beside Open
+  **Open project by path** dialog carrying the reason and an autofocused path field. The dialog says the
+  path belongs to the computer running DesignRail and `~/` refers to the home folder of the account
+  running DesignRail. It accepts a host-absolute path or `~` / `~/…` and submits through this same
+  open/inspect/init flow. **Enter folder path…** is also always present beside Open
   project in `AddProjectMenu`: a remote client cannot tell whether a successful native picker opened on an
   unseen host display, so recovery cannot be failure-only. Every open gesture starts one client-wide
   last-intent generation shared by both mounted `useOpenProject` instances. The flow rechecks that generation
@@ -330,7 +368,10 @@ treatment.
   the unknown-commit scope fallback) and feeds `ChangesPanel` and the **All** marks from it, so count, marks
   and the Changed list cannot disagree. Both `git.status` readers — `useGitStatus` and `ChangesReviewPane` —
   read through `gitStatusCache.readGitStatus`, which records each result keyed by *(workspace, scope, target
-  ref)*; the review tab starts from that entry, then refreshes it with its own read. That way, opening a scope
+  ref)*. Concurrent reads of the same key share a pending request while connection status, connection
+  generation and that workspace's filesystem tick match. Both readers refresh on a version change. A stale
+  result or error cannot update the cache, the visible status, or the selected scope. The review tab starts from the cached
+  entry and requests a refresh. Opening a scope
   the panel has already read renders its sections on first paint, not after a skeleton round-trip. The cache
   is a bounded LRU (32 entries), a reply never overwrites one from a later request, a removed workspace's
   entries are dropped, and an `UNKNOWN_COMMIT` rejection forgets the entry, so a vanished scope is never
@@ -350,10 +391,12 @@ treatment.
   reveals only if the active file differs from the persisted `seenActivePath`, and then skips the scroll
   restore so the two cannot fight. Auto-reveal never switches the side tab or the mode. Clicks still open
   the editor. Right-clicking a file or folder row (a touch long-press, or the Context Menu key / Shift+F10 on
-  a focused row) opens its menu: **Open in browser** first for an HTML file from a host at
-  `BROWSER_VIEW_PROTOCOL_VERSION` (v127; `OpenInBrowserMenuItem`, also in the Artifacts row menu after
-  Reveal, and `OpenInBrowserButton` in the file tab's toolbar and, through `ResourceHost.OpenInBrowser`, in
-  every framed preview), then **Copy path** (absolute, through `joinWorkspacePath`) and **Copy relative
+  a focused row) opens its menu. **Open in tab** on file rows keeps the tab instead of opening a
+  preview. **Open in browser** follows for an HTML file from a host at `BROWSER_VIEW_PROTOCOL_VERSION`
+  (v127; `OpenInBrowserMenuItem`, also in the Artifacts row menu after Reveal, and `OpenInBrowserButton`
+  in the file tab's toolbar and, through `ResourceHost.OpenInBrowser`, in every framed preview).
+  System Reveal follows the open actions. Next come **Copy path** (absolute, through
+  `joinWorkspacePath`) and **Copy relative
   path** (worktree-relative). "Open in browser" opens the host's `/view/` URL with `window.open(…,
   "noopener,noreferrer")`: a new tab on the web, the system browser on the desktop
   ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). A compacted folder copies its deepest path, matching its label, and copying
@@ -476,7 +519,7 @@ project folder"; **project + no specs** → a spec-first **"Set up project"** (p
 "Start a new project", it's the only possible action; once a project is shown, opening another is the projects-rail **"+"** (the same
 dropdown), so Welcome stays the *work-in-this-project* surface. That card hangs the shared
 **`AddProjectMenu`** dropdown off it (same menu as the projects-rail "+": Start a new project… (when the
-caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter host
+caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter folder
 path… / Clone repository… (from `PROJECT_CLONE_PROTOCOL_VERSION`) / Recents). Recents is the store's `recentProjects`: one last-opened path list
 containing open + closed records with no status badge (the server omits closed records
 whose folders are gone); selecting either runs the shared open flow and lands at Project Home, with a
@@ -553,8 +596,9 @@ provides the absolute path preview and rejects existing destinations; only a pre
 fields enables submission, and clone validates again before writing. The dialog uses host Git credentials,
 not GitHub login. During cloning fields are locked, status is announced, and Cancel requests
 `project.cancelClone`; the original request settles only after process exit and cleanup. Cancel returns to
-the editable form, with values retained. Errors stay inline; cleanup failures explicitly require manual
-removal. Closing an idle dialog dismisses it, while Escape/backdrop cannot dismiss an active clone. Unmount
+the editable form, with values retained. Errors stay inline. Known project error codes and reasons are
+localized through `transport/errorText.ts`. Git diagnostics stay intact, and cleanup failures identify the
+folder that requires manual removal. Closing an idle dialog dismisses it, while Escape/backdrop cannot dismiss an active clone. Unmount
 requests cancellation. A reconnect replays the pending operation. Success adopts Project Home through the
 same last-intent fence as opening a local project, without starting a chat. A late result cannot steal a
 newer open-project selection.
@@ -727,7 +771,9 @@ a project picker, the prompt hero, and the reused
   its row. From a search result's row, Escape returns to the results. From other rows it returns to
   the tablist, where Escape closes the dialog. Search and navigation yield to an active IME. Use
   `confirmChoice` on an expensive radio group such as interface language to require Enter to apply
-  a keyboard preview and return to the row. The Settings header keeps a fixed height so the pane
+  a keyboard preview and return to the row. A pending choice keeps its warning fill on hover.
+  Disabled choice cards use the disabled fill, border and text roles, including their labels and icons.
+  The Settings header keeps a fixed height so the pane
   and navigation dividers align on CSS pixels.
   **Shared Settings primitives** keep every page one shape (shell's injected Layout section reuses them):
   `SettingsPageContainer` stacks a page's groups with spacing and a divider drawn only between children
@@ -752,12 +798,15 @@ a project picker, the prompt hero, and the reused
   a long layout name can't be swiped sideways in its field).
   Free-text settings and the font weight slider share one **auto-save input pattern**
   (`settingsDraft.useSettingsDraft`). Enter, blur or a slider release saves a valid, changed value once.
+  After a host update or Reset, Enter and blur do not resend a draft the user has not edited.
   A valid Enter in Settings also returns focus to the row. An invalid draft stays visible with
   `aria-invalid` and a range message linked by
   `aria-describedby`, and is never sent; Escape reverts to the authoritative value; the input carries
   `data-settings-draft-input`; a host echo never overwrites an edit in progress or rolls back to a value a
   newer in-flight save replaces; a rejected save toasts and the field returns to the authoritative value. **`McpSettings`** is the **MCP servers** section
-  (hidden below `MCP_PROTOCOL_VERSION`). It describes the active workspace's project
+  (hidden below `MCP_PROTOCOL_VERSION`). The add and edit forms name text fields and segmented
+  groups in the interface language. They associate each visible field label with its control.
+  The section describes the active workspace's project
   (no active workspace → "Open a workspace to manage its MCP servers") and reads `mcp.list` through
   `transport`'s `watchMcpWorkspace` — on mount, every welcome, a project-trust change, and with bounded
   backoff while a live chat still reports a server `starting`, because the host pushes no connected edge.
@@ -885,8 +934,8 @@ a project picker, the prompt hero, and the reused
   `github.authStatus()` shown as `settings-gh-status[data-connected]`: Connected + login, or a Not connected
   notice naming `gh auth login`; Refresh (`github.refresh`) is offered in both states. Only an answered
   probe is a status, and only the latest request's: reopening the section shows the last answer while it
-  re-probes, and a failed request never reads as signed out — it keeps the answer, or with none shows a
-  could-not-check notice. Before any answer the block is a skeleton; `data-connected` exists only once
+  re-probes. A failed request or unverified account check keeps the last confirmed answer. With no
+  answer, it shows a could-not-check notice. Before any answer the block is a skeleton; `data-connected` exists only once
   gh has answered);
   **`LanguageSettings`** (gated by `LOCALES_PROTOCOL_VERSION`; a store-integrating container over the
   props-driven `LanguagePage`, whose derivations come from [[submodule-web-i18n]]): one radio list — **System**
@@ -938,6 +987,7 @@ a project picker, the prompt hero, and the reused
   info notice under the slider says so and points at variable fonts, and one that changes only one way says
   it moves in steps) and a **Code** sub-heading
   (Font picker listing monospaced fonts only; **Size**, 10–24 on the auto-save input pattern with − / +;
+  **Terminal size** (10–24, defaults to the code size when empty, applies to PTY and command output),
   **Ligatures**), and an **Advanced** disclosure with Interface and Code **fallback fonts** as chips added
   through the same picker. A row whose value differs from its default carries a reset button named for its
   setting. The props-driven picker (`FontPicker.tsx`) groups Built-in / Custom / Installed, draws each name
@@ -995,6 +1045,9 @@ a project picker, the prompt hero, and the reused
   (the Settings shell includes its row only when content is provided; `panels` neither discovers native nor
   host update capabilities. If a later welcome removes injected content while Updates is selected, Appearance
   is rendered and highlighted rather than leaving no active row);
+  The **Worktree directory** row from wire v134 offers a host folder picker and an absolute path field.
+  Enter or blur commits the field. Reset or an empty field clears the override. Existing checkouts keep
+  their locations, and changes apply to the next workspace creation.
   **`WorkspacesSettings`** (the **Workspaces** section, listed only at
   `protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION`) — one `SettingsRadioCards` group, **Settle idle
   workspaces after**: 1 / 3 / 7 (default) / 14 days / Never, written as `settings.update { settleIdleDays }`
@@ -1025,7 +1078,8 @@ a project picker, the prompt hero, and the reused
   whichever text field has focus;
   **`TerminalSettings`** — a **Scrollback** segmented control (`store.terminalReplayKb`, five presets from
   Off to 1 MB; a valid non-preset host value selects none rather than a wrong preset;
-  `settings.update { terminalReplayKb }`, applies to terminals opened from now on) and, on
+  `settings.update { terminalReplayKb }`, applies to terminals opened from now on), a device-local
+  **Copy on select** switch (off by default, applies to open tabs), and, on
   Windows hosts at `protocolVersion >= WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION`, a **Windows shell** picker
   (Auto / PowerShell 7 (pwsh) / Windows PowerShell / Command Prompt,
   `settings.update { terminalWindowsShell }` — see `submodule-server-terminal`'s shell-selection decision
@@ -1416,7 +1470,7 @@ own section. The kebab menu (`plan-menu`, a
   `allowCached: true`, while omission on focus preserves the wire's original force-fresh behavior for
   older clients, so a PR closed/merged on GitHub drops out of the chip, label, and stepper on that
   refetch instead of sticking until remount. Focus received while disconnected latches that fresh
-  intent and spends it on reconnect rather than falling back to a cache-eligible activation read. The
+  intent and spends it on reconnect rather than falling back to a cache-eligible activation read. A focus still re-reads the review fresh, but fetches origin at most once per five minutes per mount (`FOCUS_FETCH_COOLDOWN_MS`): a focus inside that window sends `skipFetch: true`, so a PR closed on GitHub still drops out while repeated window switches stop triggering an SSH authorization each time on an agent that confirms every use; an explicit refresh and a reconnect always fetch. The
   workspace's `fsChanged` tick re-reads with `allowCached: true` (`reload`): the host drops its cached
   answer on a `.git` meta nudge, so a PR opened or pushed from a terminal still surfaces, while a fresh
   read would `git fetch`, write `.git`, nudge again, and loop. Cache-eligible reads (activation,
@@ -1436,7 +1490,15 @@ own section. The kebab menu (`plan-menu`, a
   generation, so a refresh that times out cannot wipe the cached answer that arrived while it ran. The
   URL is kept across refetches while the review number matches. A `compare` result opens the prefilled
   GitHub
-  compare page (`window.open`); every outcome toasts, uncommitted files get a separate info toast.
+  compare page (`window.open`); every outcome toasts, uncommitted files get a separate info toast. A
+  `compare` result that carries **`omittedBody`** means the description did not fit the URL: the runner
+  opens `PrSetupDialog` instead of the tab (`compare-body`, or the `gh` variant carrying the same body) so
+  the full text sits in a selectable box with a copy button — no auto-open, no claim that the form is
+  prefilled. The copy button is a convenience: it reports "copied" only from `copyText`'s own answer, so a
+  plain-HTTP remote client or a denied permission leaves the text on screen, per `lib/SPEC.md`. When the
+  `gh` setup dialog shows the omitted body, it does not also show the prefill hint. With an omitted body
+  the in-dialog link opens the page but leaves the dialog open and keeps `lastSubmit`, so the text stays
+  copyable after the page opens and Open PR again restores the edits; X or Esc closes it.
   The `pr.open` request runs with a **180s timeout** (push + gh mutation can outlast the transport's
   60s default) and the header button wears a spinner while any PR work is in flight — the
   **Pushing…** label only during the actual submit (a preview fetch is not a push, and its failure
@@ -1815,9 +1877,9 @@ own section. The kebab menu (`plan-menu`, a
   `SendReviewButton` take an optional chat session id: without it the host routes each file to its pinned
   review chat, creating one on its first send. Open tabs never supply an implicit override: a sidebar or
   file-pane send must not move an existing discussion into an unrelated chat, and Send all must preserve
-  per-file routing. With an explicit id — a file shown in a chat tool card, whose `ResourcePreview` reads
-  the chat's scope — that `sessionId` wins over the pinned chat, so feedback lands in the chat that showed
-  the file. This does not infer file authorship from turn snapshots, which cover the whole workspace's
+  per-file routing. Beside the file and batch send buttons, a reviewer can choose an open chat in
+  this workspace to receive those drafts together. Dismissing the menu sends nothing. A send from
+  a chat tool card keeps the card's own session as its explicit destination. This does not infer file authorship from turn snapshots, which cover the whole workspace's
   interval rather than exclusive writes. The shell's `AppResourceHost` exposes exactly these (bound per call) as the
   renderers' `FileReview` / `ReviewSend` host capabilities.
   A batch answers with EVERY session it touched (one per group), so a multi-file batch opens every chat
@@ -1850,7 +1912,9 @@ own section. The kebab menu (`plan-menu`, a
   follow-up with the latest inputs. Each tick otherwise started its own request, and a slow host (a stalled
   `git`) let them pile up until the transport's per-client replay cap refused every request. A read whose
   identity (workspace, `readKey`) is unchanged still delivers its result or failure even with a follow-up
-  queued; dropping it would starve the view whenever ticks arrive faster than the read. An identity change
+  queued; dropping it would starve the view whenever ticks arrive faster than the read. For Git status,
+  the handlers supply `currentVersion` to refresh on connection and filesystem changes and deliver
+  only outcomes from the current version. An identity change
   or unmount silences it. A `null` workspaceId reads nothing, which is also how a component expresses a
   *paused* read. A visible `FileTree` directory probes while collapsed only as far as needed to identify
   its compact single-directory run; descendants below the run's deepest directory mount and read only
@@ -2015,9 +2079,15 @@ menu has closed, because a closing menu returns focus to its row; disabled
   per client (`shell/artifactsPreference.ts`). "Update the DesignRail host" shows only once a welcome reports
   a host older than v125; between sockets the panel keeps its last snapshot.
 - **Reveal in the system file manager** is available for existing file and folder rows in Files and Specs,
-  and live Artifacts and Outputs rows on a v131 host. The same menu action uses the visible row's
-  workspace and path in `fs.reveal` and opens the file manager on the host. Artifacts also keeps Reveal
-  in Files to locate a row within the workbench.
+  and live Artifacts and Outputs rows on a v131 host. File and diff tab menus use the clicked tab's
+  current worktree path. The palette's **Active tab** command uses the active tab's path. The shared
+  action sends the target workspace and path in `fs.reveal`. It uses the host's platform label,
+  hides from connected hosts without support, and stays disabled until the host is reachable. The
+  request helper rechecks reachability and protocol support at dispatch.
+  Artifacts also keeps **Reveal in Files** to locate a row within the workbench.
+- The binary viewer's **Open externally** uses `fs.openExternally` on v135 hosts to open the file in
+  place and reports a rejected request in a toast. It follows the same host availability rules as
+  system Reveal. **Download a copy** continues to use the resource's byte URL.
 - **Chat deep-links remain arrangement-agnostic.** A shell-owned **`LayoutIntent`** names the singleton tool;
   the shell resolves its current side/group, reveals it in place, and selects it locally. `changesRequest`
   and `specRequest` add the one path to focus/open without naming a layout destination. A divider chip that
@@ -2190,7 +2260,9 @@ menu has closed, because a closing menu returns focus to its row; disabled
   toggle (stacked layout) or its header itself (single-file layout, `tabIndex=-1` and the section's
   `data-focus-row-primary`, so a diff cursor's Esc and focus recovery land there too; never the header's
   first control, which there is Revert file, so a following Enter or Space cannot revert), or the finding card
-  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself); the
+  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself). A newer step cancels
+  pending header focus. If virtualization drops focus to the list or body, the settling reveal refocuses
+  the remounted card. A deliberate move to another control keeps focus there. The
   `Prev / Next`, guide and bottom-bar buttons keep focus, so they can be pressed again (the reveal reaches
   the renderer as a review focus with `moveFocus: false`: it scrolls to a finding without focusing it), and
   one that disables at the end hands focus to its nearest enabled sibling through the shell's recovery
@@ -2236,8 +2308,12 @@ menu has closed, because a closing menu returns focus to its row; disabled
   whitespace, modified-side copy, and **Split | Inline** only when the selected renderer advertises the
   corresponding capability. It renders one `view-toggle-<renderer suffix>` segment per candidate when the
   registry returns more than one. Renderer choice replaces the old markdown-only `rendered` state; layout
-  and whitespace remain independent diff state. The review tab's toolbar carries the same whitespace and
-  `Split | Inline` controls for every section at once — but, because that toggle is pane-level across every
+  and whitespace remain independent diff state. A tab without an explicit Split/Inline selection
+  adapts to the measured width of its pane in code-font columns. A small dead band preserves the
+  current layout around the threshold. The review pane resolves one layout for its visible content
+  and passes it to every section. A comparison tab follows the same rule. The review tab's toolbar
+  carries the same whitespace, source line wrapping and `Split | Inline` controls for every section
+  at once — but, because that toggle is pane-level across every
   section rather than per-renderer, they follow `DiffPane`'s capability gates collectively: each control
   shows only when at least one file in the scope resolves (by path, through `diffRendererCapabilities`) to a
   renderer advertising it, so an all-Markdown/image/PDF/rich scope hides them instead of offering inert
@@ -2341,7 +2417,8 @@ menu has closed, because a closing menu returns focus to its row; disabled
     carries `data-focus-default`, so F6, `Mod+0` and `Mod+Shift+E/G` land on it ([[submodule-web-shell]]
     prefers the innermost default; its focusable test counts `tabIndex=-1` buttons, so without the marker
     landing took the first row). Of Chats and Projects only the tree holding the active workspace marks
-    its default (Projects when none is active); of the Artifacts tool's, Artifacts when it has rows, else
+    its default (Projects when none is active; with Projects collapsed there is no tree, and F6 and
+    `Mod+0` land on the first section header); of the Artifacts tool's, Artifacts when it has rows, else
     Other agent files.
   - **Keys** are the tree's own, not global chords: ↑/↓ and the arrow twins (`j`/`k` by default),
     Home/End; → / `l` expands, else enters the first child; ← / `h` collapses, else goes to the parent. The
@@ -2459,6 +2536,12 @@ menu has closed, because a closing menu returns focus to its row; disabled
   `MarkdownPreview` retains the document typography, frontmatter stripping, alerts, Mermaid rendering,
   source-line stamps, review commenting, and bounded reading measure described above. These are renderer
   behavior, not dispatch policy.
+- **Terminal selection and navigation.** When enabled in Terminal settings, copy-on-select writes to the
+  clipboard once a primary-button selection finishes. Cached path lookups and visible links belong to
+  the current connection, PTY attachment and terminal output line. Cmd+click on Apple platforms or
+  Ctrl+click elsewhere opens a printed HTTP(S) link or a host-confirmed worktree path. Files use the common
+  file/line entry point and folders reveal via Files, including compacted folder rows. Ordinary clicks and
+  drag selection keep their terminal behavior.
 - **Terminal renderer + font measurement.** `TerminalInstance` runs xterm's **default DOM renderer** on
   purpose — `addon-webgl` is *not* loaded, and loading it would be a regression (see `architecture.md`
   Decision #11: the DOM renderer is a prerequisite for touch, and `WebglAddon.dispose()` leaks its WebGL2
@@ -2477,7 +2560,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   the pane; on expiry the stale relayout is neutralized first (disposing the addon skips its re-measuring
   `fontFamily` toggle), so a font that finishes loading late cannot re-lay-out an already-attached terminal.
   A **font settings change** is the one later re-measure: through `@thinkrail/ui/fonts`' `watchFont` the
-  terminal resolves the generated `.tr-code-block` style (family, code size, weight), waits for that face to
+  terminal resolves the generated `.tr-code-terminal` style (family, terminal size, weight), waits for that face to
   load, sets the three options and re-fits, which resyncs the PTY grid. Only the latest change applies; one
   that leaves family, size and weight alone is skipped unless the custom face set changed (a replaced file
   keeps its family name but not its metrics), and a ligatures-only change never re-measures. Each apply sets

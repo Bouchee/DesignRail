@@ -39,7 +39,7 @@ export {
 	WorkspaceCreationStopped,
 } from "./creations";
 export { withRefResourcePreview } from "./refPreview";
-export { resolveWorkspacePath } from "./resolvePath";
+export { matchWorkspacePaths, resolveWorkspacePath } from "./resolvePath";
 export {
 	backfillWorkspaceActivity,
 	branchMoveOwed,
@@ -65,6 +65,7 @@ export {
 	setWorkspaceSkillOverride,
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
+	setWorktreeDirectoryResolver,
 	syncWorkspaceBranch,
 	unsettleWorkspace,
 	type WorkspaceLifecycleEvent,

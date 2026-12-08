@@ -18,7 +18,12 @@ import {
 	useState,
 } from "react";
 import { supportsWorkspaceSettling, toast, useAppStore } from "../store";
-import { errorText, getTransport, prewarmWorkspaceSkillLoad } from "../transport";
+import {
+	errorText,
+	getTransport,
+	loadWorkspaceRows,
+	prewarmWorkspaceSkillLoad,
+} from "../transport";
 
 const PREWARM_WORKSPACE_LIMIT = 8;
 
@@ -28,9 +33,10 @@ export function goToProjectHome(projectId: string): void {
 }
 
 export async function loadProjectWorkspaces(projectId: string): Promise<Workspace[]> {
-	const rows = await getTransport().request("workspace.list", { projectId });
+	const rows = await loadWorkspaceRows(projectId, (rows) =>
+		useAppStore.getState().setWorkspaces(projectId, rows, { withoutStats: true }),
+	);
 	const store = useAppStore.getState();
-	store.setWorkspaces(projectId, rows);
 	if (store.selectedProjectId === projectId) {
 		for (const workspace of rows.slice(0, PREWARM_WORKSPACE_LIMIT)) {
 			void prewarmWorkspaceSkillLoad(workspace.id).catch(() => {});

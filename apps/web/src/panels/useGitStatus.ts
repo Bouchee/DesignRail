@@ -10,7 +10,7 @@ import {
 } from "../store";
 import { errorText, wsErrorCode } from "../transport";
 import { scopeKey } from "./changesModel";
-import { readGitStatus } from "./gitStatusCache";
+import { readGitStatus, selectGitStatusVersion } from "./gitStatusCache";
 import { useWorkspaceRead } from "./useWorkspaceRead";
 
 /** `null` reads nothing: a chat without a project has no git status to ask for. */
@@ -29,6 +29,7 @@ export function useGitStatus(workspaceId: string | null) {
 		workspaceId,
 		(id) => readGitStatus(id, scope, targetRef),
 		{
+			currentVersion: selectGitStatusVersion,
 			onResult: (result) => {
 				setStatus(result);
 				setError(null);

@@ -71,6 +71,7 @@ import {
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
@@ -186,6 +187,8 @@ export interface FileClipboard {
 }
 
 export type ArtifactsView = "outputs" | "list" | "tree" | "smart";
+
+export type PanelSectionId = "chats" | "projects";
 
 export interface ArtifactsPreferences {
 	seen: Record<string, number>;
@@ -489,6 +492,7 @@ export interface Toast {
 	title?: string;
 	durationMs?: number;
 	action?: { label: string; onClick: () => void };
+	slot?: string;
 }
 
 const MAX_TOASTS = 5;
@@ -1151,6 +1155,7 @@ interface AppState {
 	/** The operations this client started: the one that follows the new chat when the host reports `started`. */
 	initiatedContinuations: Record<string, true>;
 	expandedProjectIds: Record<string, true>;
+	collapsedPanelSections: Record<string, true>;
 	workspaceSettlingSupported: boolean;
 	settledShelfExpanded: Record<string, true>;
 	settledShelfShown: Record<string, number>;
@@ -1218,6 +1223,7 @@ interface AppState {
 		line?: number;
 		navigation: CenterNavigationStamp | null;
 	} | null;
+	filesRevealRequest: { workspaceId: string; path: string } | null;
 	specsByWorkspace: Record<string, SpecGraphNode[]>;
 	artifactsByWorkspace: Record<string, WorkspaceArtifactsSnapshot>;
 	artifactsTickByWorkspace: Record<string, number>;
@@ -1255,8 +1261,10 @@ interface AppState {
 	disabledSubagents: string[];
 	sdkTracingEnabled: boolean;
 	subagentMaxConcurrent: number;
+	worktreeDirectory: string | null;
 	settleIdleDays: number | null;
 	terminalReplayKb: number;
+	terminalCopyOnSelect: boolean;
 	terminalWindowsShell: TerminalWindowsShell;
 	composerGrowthLimit: ComposerGrowthLimit;
 	autoSummaryThresholdPercent: AppConfig["autoSummaryThresholdPercent"];
@@ -1267,6 +1275,7 @@ interface AppState {
 	fileLineWidthBounded: boolean;
 	voiceInputEnabled: boolean;
 	chatMessageOrder: ChatMessageOrder;
+	diffWrapLines: boolean;
 	markdownOutlineVisible: boolean | null;
 	markdownOutlineSide: MarkdownOutlineSide;
 	defaultModel: WireModel | undefined;
@@ -1290,6 +1299,7 @@ interface AppState {
 	interfaceFont: FontChoice;
 	codeFont: FontChoice;
 	codeFontSize: number;
+	terminalFontSize: number | null;
 	codeLigatures: boolean;
 	fontWeightOffset: number;
 	userFonts: UserFontsSnapshot | null;
@@ -1316,7 +1326,12 @@ interface AppState {
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
 	applyProjectUpdated: (project: Project) => void;
-	setWorkspaces: (projectId: string, workspaces: Workspace[]) => void;
+	setWorkspaces: (
+		projectId: string,
+		workspaces: Workspace[],
+		options?: { withoutStats?: boolean },
+	) => void;
+	mergeWorkspaceDiffStats: (projectId: string, workspaces: readonly Workspace[]) => void;
 	addWorkspace: (workspace: Workspace) => void;
 	updateWorkspace: (workspace: Workspace) => void;
 	removeWorkspace: (projectId: string, workspaceId: string) => void;
@@ -1330,6 +1345,9 @@ interface AppState {
 	showMoreSettled: (projectId: string, count: number) => void;
 	expandProject: (projectId: string) => void;
 	hydrateExpandedProjects: (projectIds: readonly string[]) => void;
+	togglePanelSection: (section: PanelSectionId) => void;
+	expandPanelSection: (section: PanelSectionId) => void;
+	hydrateCollapsedPanelSections: (sections: readonly PanelSectionId[]) => void;
 	selectMain: () => void;
 	activateWorkspace: (workspace: Pick<Workspace, "id" | "projectId">) => void;
 	activateWorkspaceFromRoute: (
@@ -1452,6 +1470,8 @@ interface AppState {
 	setFilesTreeExpanded: (workspaceId: string, paths: readonly string[], expanded: boolean) => void;
 	collapseAllFiles: (workspaceId: string) => void;
 	revealInFiles: (workspaceId: string, path: string) => void;
+	revealFolderInFiles: (workspaceId: string, path: string) => void;
+	clearFilesRevealRequest: () => void;
 	setChangedTreeCollapsed: (
 		workspaceId: string,
 		paths: readonly string[],
@@ -1633,7 +1653,9 @@ interface AppState {
 	openShortcuts: () => void;
 	closeShortcuts: () => void;
 	setDoubleShiftSearch: (enabled: boolean) => void;
+	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
+	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
 	setMarkdownOutlineSide: (side: MarkdownOutlineSide) => void;
 	applyConfig: (config: AppConfig) => void;
@@ -1677,6 +1699,15 @@ function sortRecentProjects(projects: Project[]): Project[] {
 	return [...projects].sort((a, b) => b.lastOpened - a.lastOpened);
 }
 
+export function sameWorkspaceComparison(a: Workspace, b: Workspace): boolean {
+	return (
+		a.branch === b.branch &&
+		a.baseBranch === b.baseBranch &&
+		a.diffBase === b.diffBase &&
+		a.worktreePath === b.worktreePath
+	);
+}
+
 function normalizeWorkspaceTurns(turns: readonly TurnChangeSet[]): TurnChangeSet[] {
 	return [...new Map(turns.map((turn) => [turn.id, turn])).values()]
 		.sort((a, b) => a.startedAt - b.startedAt)
@@ -1698,6 +1729,9 @@ function configPatch(config: AppConfig) {
 		subagentMaxConcurrent: isSubagentMaxConcurrent(config.subagentMaxConcurrent)
 			? config.subagentMaxConcurrent
 			: DEFAULT_CONFIG.subagentMaxConcurrent,
+		worktreeDirectory: isWorktreeDirectory(config.worktreeDirectory)
+			? config.worktreeDirectory.trim()
+			: null,
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
@@ -1898,9 +1932,10 @@ function withPathMembership(
 	return list.filter((path) => !removed.has(path));
 }
 
-function revealChangedFilesPatch(
+function revealFilesPatch(
 	state: Pick<AppState, "layoutIntents">,
 	workspaceId: string,
+	filesMode: FilesMode,
 ): Pick<AppState, "layoutIntents" | "filesMode"> {
 	return {
 		layoutIntents: appendLayoutIntent(state.layoutIntents, {
@@ -1908,7 +1943,7 @@ function revealChangedFilesPatch(
 			workspaceId,
 			tool: "files",
 		}),
-		filesMode: "changed",
+		filesMode,
 	};
 }
 
@@ -2570,6 +2605,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	chatContinuations: {},
 	initiatedContinuations: {},
 	expandedProjectIds: nullProto<Record<string, true>>(),
+	collapsedPanelSections: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
 	settledShelfExpanded: nullProto<Record<string, true>>(),
 	settledShelfShown: nullProto<Record<string, number>>(),
@@ -2634,6 +2670,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	modelsFresh: false,
 	changesRequest: null,
 	specRequest: null,
+	filesRevealRequest: null,
 	specsByWorkspace: {},
 	artifactsByWorkspace: {},
 	artifactsTickByWorkspace: {},
@@ -2675,8 +2712,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
 	sdkTracingEnabled: DEFAULT_CONFIG.sdkTracingEnabled,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
+	worktreeDirectory: null,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
+	terminalCopyOnSelect: false,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
 	composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit,
 	autoSummaryThresholdPercent: DEFAULT_CONFIG.autoSummaryThresholdPercent,
@@ -2687,6 +2726,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	fileLineWidthBounded: DEFAULT_CONFIG.fileLineWidthBounded,
 	voiceInputEnabled: DEFAULT_CONFIG.voiceInputEnabled,
 	chatMessageOrder: "oldest-first",
+	diffWrapLines: false,
 	markdownOutlineVisible: null,
 	markdownOutlineSide: "right",
 	customLayoutPresets: DEFAULT_CONFIG.customLayoutPresets,
@@ -2711,6 +2751,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	interfaceFont: DEFAULT_CONFIG.interfaceFont,
 	codeFont: DEFAULT_CONFIG.codeFont,
 	codeFontSize: DEFAULT_CONFIG.codeFontSize,
+	terminalFontSize: DEFAULT_CONFIG.terminalFontSize,
 	codeLigatures: DEFAULT_CONFIG.codeLigatures,
 	fontWeightOffset: DEFAULT_CONFIG.fontWeightOffset,
 	userFonts: null,
@@ -2946,13 +2987,44 @@ export const useAppStore = create<AppState>((set, get) => ({
 				...pruneExpandedProjects(state, projects),
 			};
 		}),
-	setWorkspaces: (projectId, workspaces) =>
-		set((s) => ({
-			workspaces: {
-				...s.workspaces,
-				[projectId]: workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]),
-			},
-		})),
+	setWorkspaces: (projectId, workspaces, options) =>
+		set((s) => {
+			const held = new Map(s.workspaces[projectId]?.map((workspace) => [workspace.id, workspace]));
+			const listed = workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]);
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: options?.withoutStats
+						? listed.map((workspace) => {
+								const previous = held.get(workspace.id);
+								return previous?.diffStats && sameWorkspaceComparison(previous, workspace)
+									? { ...workspace, diffStats: previous.diffStats }
+									: workspace;
+							})
+						: listed,
+				},
+			};
+		}),
+	mergeWorkspaceDiffStats: (projectId, workspaces) =>
+		set((s) => {
+			const list = s.workspaces[projectId];
+			if (!list) return {};
+			const replied = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
+			if (!list.some((workspace) => replied.has(workspace.id))) return {};
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: list.map((workspace) => {
+						const reply = replied.get(workspace.id);
+						if (!reply || !sameWorkspaceComparison(reply, workspace)) return workspace;
+						const { diffStats } = reply;
+						if (diffStats) return { ...workspace, diffStats };
+						const { diffStats: _omitted, ...rest } = workspace;
+						return rest;
+					}),
+				},
+			};
+		}),
 	addWorkspace: (workspace) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspace.id]) return {};
@@ -2980,7 +3052,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 					...s.workspaces,
 					[workspace.projectId]: list.map((w) =>
 						w.id === workspace.id
-							? { ...workspace, ...(w.diffStats ? { diffStats: w.diffStats } : {}) }
+							? {
+									...workspace,
+									...(w.diffStats && sameWorkspaceComparison(w, workspace)
+										? { diffStats: w.diffStats }
+										: {}),
+								}
 							: w,
 					),
 				},
@@ -3041,6 +3118,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 				changesRequest:
 					state.changesRequest?.workspaceId === workspaceId ? null : state.changesRequest,
 				specRequest: state.specRequest?.workspaceId === workspaceId ? null : state.specRequest,
+				filesRevealRequest:
+					state.filesRevealRequest?.workspaceId === workspaceId ? null : state.filesRevealRequest,
 				chatLocationRequest:
 					state.chatLocationRequest?.workspaceId === workspaceId ? null : state.chatLocationRequest,
 				routeChatTarget:
@@ -3071,7 +3150,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 			activeWorkspaceId: null,
 			activeCreationId: null,
 			...(opts?.reveal
-				? { expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId) }
+				? {
+						expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId),
+						collapsedPanelSections: state.collapsedPanelSections.projects
+							? omitKey(state.collapsedPanelSections, "projects")
+							: state.collapsedPanelSections,
+					}
 				: {}),
 		})),
 	toggleProjectExpanded: (projectId) =>
@@ -3104,6 +3188,24 @@ export const useAppStore = create<AppState>((set, get) => ({
 	hydrateExpandedProjects: (projectIds) =>
 		set(() => ({
 			expandedProjectIds: Object.fromEntries(projectIds.map((id) => [id, true as const])),
+		})),
+	togglePanelSection: (section) =>
+		set((state) => ({
+			collapsedPanelSections: state.collapsedPanelSections[section]
+				? omitKey(state.collapsedPanelSections, section)
+				: { ...state.collapsedPanelSections, [section]: true as const },
+		})),
+	expandPanelSection: (section) =>
+		set((state) =>
+			state.collapsedPanelSections[section]
+				? { collapsedPanelSections: omitKey(state.collapsedPanelSections, section) }
+				: {},
+		),
+	hydrateCollapsedPanelSections: (sections) =>
+		set(() => ({
+			collapsedPanelSections: Object.fromEntries(
+				sections.map((section) => [section, true as const]),
+			),
 		})),
 	selectMain: () =>
 		set({
@@ -3646,6 +3748,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 					: { ...view, expanded, seenActivePath: path };
 			}),
 		),
+	revealFolderInFiles: (workspaceId, path) =>
+		set((s) => {
+			if (s.removedWorkspaceIds[workspaceId]) return {};
+			return {
+				...patchFilesTreeView(s, workspaceId, (view) => {
+					const expanded = withPathMembership(view.expanded, [...ancestorPaths(path), path], true);
+					return expanded === view.expanded ? view : { ...view, expanded };
+				}),
+				...revealFilesPatch(s, workspaceId, "all"),
+				filesRevealRequest: { workspaceId, path },
+			};
+		}),
+	clearFilesRevealRequest: () => set({ filesRevealRequest: null }),
 	collapseAllFiles: (workspaceId) =>
 		set((s) =>
 			patchFilesTreeView(s, workspaceId, (view) =>
@@ -4954,9 +5069,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 	closeSearch: () => set((state) => (state.searchOpen ? { searchOpen: false } : state)),
 	openShortcuts: () => set((state) => (state.shortcutsOpen ? state : { shortcutsOpen: true })),
 	closeShortcuts: () => set((state) => (state.shortcutsOpen ? { shortcutsOpen: false } : state)),
+	setTerminalCopyOnSelect: (terminalCopyOnSelect) =>
+		set((state) =>
+			state.terminalCopyOnSelect === terminalCopyOnSelect ? state : { terminalCopyOnSelect },
+		),
 	setDoubleShiftSearch: (doubleShiftSearch) =>
 		set((state) => (state.doubleShiftSearch === doubleShiftSearch ? state : { doubleShiftSearch })),
 	setChatMessageOrder: (chatMessageOrder) => set({ chatMessageOrder }),
+	setDiffWrapLines: (diffWrapLines) => set({ diffWrapLines }),
 	setMarkdownOutlineVisible: (markdownOutlineVisible) => set({ markdownOutlineVisible }),
 	setMarkdownOutlineSide: (markdownOutlineSide) => set({ markdownOutlineSide }),
 	applyConfig: (config) => set(configPatch(config)),
@@ -4978,7 +5098,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			if (s.removedWorkspaceIds[workspaceId]) return {};
 			const advanced = advanceCenterNavigation(s, workspaceId);
 			return {
-				...revealChangedFilesPatch(s, workspaceId),
+				...revealFilesPatch(s, workspaceId, "changed"),
 				changesRequest: {
 					workspaceId,
 					path,
@@ -4992,7 +5112,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	revealChanges: (workspaceId) =>
-		set((s) => (s.removedWorkspaceIds[workspaceId] ? {} : revealChangedFilesPatch(s, workspaceId))),
+		set((s) =>
+			s.removedWorkspaceIds[workspaceId] ? {} : revealFilesPatch(s, workspaceId, "changed"),
+		),
 	clearChangesRequest: () => set({ changesRequest: null }),
 	requestChatLocation: (req) =>
 		set((state) => {
@@ -5201,7 +5323,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 		if (twin) return twin.id;
 		const id = randomUuid();
 		set((s) => {
-			const next = [...s.toasts, { ...toast, id }];
+			const kept =
+				toast.slot === undefined ? s.toasts : s.toasts.filter((t) => t.slot !== toast.slot);
+			const next = [...kept, { ...toast, id }];
 			let actionlessToDrop = Math.max(0, next.length - MAX_TOASTS);
 			return {
 				toasts: next.filter((candidate) => {
@@ -5218,6 +5342,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 			s.toasts.some((t) => t.id === id) ? { toasts: s.toasts.filter((t) => t.id !== id) } : {},
 		),
 }));
+
+useAppStore.subscribe((state, previous) => {
+	const request = state.filesRevealRequest;
+	if (
+		request !== null &&
+		state.activeWorkspaceId !== previous.activeWorkspaceId &&
+		request.workspaceId !== state.activeWorkspaceId
+	) {
+		state.clearFilesRevealRequest();
+	}
+});
 
 useAppStore.subscribe((state) => {
 	const unattended =

@@ -119,6 +119,7 @@ export interface TabStripProps {
 	onRenameChat: WorkbenchProps["onRenameChat"];
 	registerChatRename?: RegisterChatRename | undefined;
 	chatFirstPrompts?: WorkbenchProps["chatFirstPrompts"];
+	fileReveal?: WorkbenchProps["fileReveal"];
 	canFocusAdjacentGroup: boolean;
 	renderTabAdornment: WorkbenchProps["renderTabAdornment"];
 	splitGeometry?: CenterSplitGeometry;
@@ -153,6 +154,7 @@ export const TabStrip = memo(function TabStrip({
 	onRenameChat,
 	registerChatRename,
 	chatFirstPrompts,
+	fileReveal,
 	canFocusAdjacentGroup,
 	renderTabAdornment,
 	splitGeometry,
@@ -265,6 +267,7 @@ export const TabStrip = memo(function TabStrip({
 							onRenameChat={onRenameChat}
 							registerChatRename={registerChatRename}
 							{...(chatFirstPrompts ? { chatFirstPrompts } : {})}
+							fileReveal={fileReveal}
 							canFocusAdjacentGroup={canFocusAdjacentGroup}
 							renderTabAdornment={renderTabAdornment}
 							worktreePath={worktreePath}
@@ -361,7 +364,7 @@ export const TabStrip = memo(function TabStrip({
 							tabRefs.current.get(targetId)?.focus();
 						}}
 					>
-						<Command>
+						<Command label={t("workbench.tabs.findPlaceholder")}>
 							<CommandInput placeholder={t("workbench.tabs.findPlaceholder")} />
 							<CommandList>
 								<CommandEmpty>{t("workbench.tabs.noMatches")}</CommandEmpty>
@@ -420,6 +423,7 @@ export interface WorkbenchTabProps {
 	onRenameChat: WorkbenchProps["onRenameChat"];
 	registerChatRename?: RegisterChatRename | undefined;
 	chatFirstPrompts?: WorkbenchProps["chatFirstPrompts"];
+	fileReveal?: WorkbenchProps["fileReveal"];
 	canFocusAdjacentGroup: boolean;
 	renderTabAdornment: WorkbenchProps["renderTabAdornment"];
 	worktreePath: string;
@@ -452,6 +456,7 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 	onRenameChat,
 	registerChatRename,
 	chatFirstPrompts,
+	fileReveal,
 	canFocusAdjacentGroup,
 	renderTabAdornment,
 	worktreePath,
@@ -759,6 +764,7 @@ export const WorkbenchTab = memo(function WorkbenchTab({
 						canRenameChat: onRenameChat !== undefined,
 						worktreePath,
 						chatFirstPrompts,
+						fileReveal,
 					}}
 					handlers={{
 						apply: onApply,

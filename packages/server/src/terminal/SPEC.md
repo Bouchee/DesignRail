@@ -21,7 +21,7 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   (addressed) and `terminal.tabs` (broadcast), via injected publishers; the bounded per-terminal output
   recorder replayed on attach.
 - **Public surface (barrel):** `reserveTerminal`, `attachTerminal`, `listTerminals`, `writeTerminal`,
-  `resizeTerminal`, `closeTerminalTab`, `resumeClientTerminals`, `closeWorkspaceTerminals`,
+  `resizeTerminal`, `terminalCwds`, `closeTerminalTab`, `resumeClientTerminals`, `closeWorkspaceTerminals`,
   `persistTerminalSessions`, `reviveTerminalSessions`, `closeAllTerminals`, `clearTerminalClient`,
   `resetTerminalState` (test seam), `setTerminalPublisher`,
   `setTerminalTabsPublisher`; an accepted `writeTerminal` returns its owning workspace id (a displaced
@@ -29,10 +29,15 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   an accepted chunk counts as workspace activity. The host publisher adapter shares the
   `TerminalDeliveryResult` type.
 - **Allowed deps:** `persistence`, `contracts` (`WS_CHANNELS`, `TerminalWindowsShell`), `bun-pty`,
-  `Bun.which`, `Bun.spawnSync` (`id -un`), `process.env`.
+  `Bun.which`, `Bun.spawn`, `Bun.spawnSync` (`id -un`), `process.env`.
 - **Forbidden:** `host`; sibling features. No WebSocket type crosses this boundary — clients are opaque keys.
 
 ## Decisions
+
+- **Path lookup starts at the attached terminal.** On Linux, probe the process tree and cwd via `/proc`.
+  On macOS, use one bounded process snapshot and cwd query. Try the foreground process directory before
+  the shell directory. Windows and unavailable probes provide no cwd so the host uses the worktree root.
+  The Host owns workspace path validation.
 
 - **Shell selection is terminal-local**, and Windows' choice is additionally user-configurable
   (`AppConfig.terminalWindowsShell`, `apps/web/src/panels/TerminalSettings.tsx`'s Windows-only picker;

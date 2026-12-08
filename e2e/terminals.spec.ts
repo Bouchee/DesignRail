@@ -1,7 +1,10 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import { INITIAL_TERMINAL_TAB_KEY } from "@thinkrail/contracts";
 import {
 	activeWorktreeRow,
+	closeSettingsDialog,
 	createWorkspaceViaDialog,
 	openFixtureProject,
 	openTerminal,
@@ -513,6 +516,112 @@ test("Ctrl+C still interrupts while an input method is active", async ({ page })
 	await expect(term).toContainText("TR_INTERRUPTED_42");
 });
 
+for (const enabled of [false, true]) {
+	test(`copy on select ${enabled ? "copies after mouseup in an already-open terminal" : "leaves the clipboard untouched by default"}`, async ({
+		page,
+	}) => {
+		await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+		await openFixtureProject(page);
+		await createWorkspaceViaDialog(page);
+		await waitTerminalReady(page);
+		const mountedTerminal = await visibleTerminal(page).locator(".xterm").elementHandle();
+		if (!mountedTerminal) throw new Error("terminal is not mounted");
+
+		await page.getByTestId("open-settings").click();
+		await page.getByTestId("settings-nav-terminal").click();
+		const toggle = page.getByTestId("terminal-copy-on-select");
+		await expect(toggle).toHaveAttribute("aria-checked", "false");
+		try {
+			if (enabled) {
+				await toggle.click();
+				await expect(toggle).toHaveAttribute("aria-checked", "true");
+			}
+			await closeSettingsDialog(page);
+			expect(await mountedTerminal.evaluate((element) => element.isConnected)).toBe(true);
+
+			const marker = "TR_SELECT_42";
+			await runInTerminal(page, "echo TR_SELECT_$((21 + 21))");
+			const output = visibleTerminalScreen(page)
+				.locator(":scope > div")
+				.filter({ hasText: /^TR_SELECT_42\s*$/ });
+			await expect(output).toHaveCount(1);
+			const cell = await output.evaluate((row) => {
+				const firstText = document.createTreeWalker(row, NodeFilter.SHOW_TEXT).nextNode();
+				if (!firstText) throw new Error("terminal output has no text");
+				const range = document.createRange();
+				range.setStart(firstText, 0);
+				range.setEnd(firstText, 1);
+				const box = range.getBoundingClientRect();
+				return { x: box.x, y: box.y + box.height / 2, width: box.width };
+			});
+			const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+			await page.evaluate(() => navigator.clipboard.writeText("TR_KEEP_CLIPBOARD"));
+			await page.mouse.move(cell.x + cell.width * 0.1, cell.y);
+			await page.mouse.down();
+			await page.mouse.move(cell.x + cell.width * marker.length, cell.y, { steps: 12 });
+			// Pausing longer than the settling interval must not copy a still-held drag.
+			await page.waitForTimeout(250);
+			expect(await clipboard()).toBe("TR_KEEP_CLIPBOARD");
+			await page.mouse.up();
+			if (enabled) {
+				await expect.poll(clipboard).toBe(marker);
+			} else {
+				await page.waitForTimeout(250);
+				expect(await clipboard()).toBe("TR_KEEP_CLIPBOARD");
+			}
+		} finally {
+			await page.mouse.up();
+			if (enabled) {
+				await page.getByTestId("open-settings").click();
+				await page.getByTestId("settings-nav-terminal").click();
+				if ((await toggle.getAttribute("aria-checked")) === "true") {
+					await toggle.click();
+					await expect(toggle).toHaveAttribute("aria-checked", "false");
+				}
+				await closeSettingsDialog(page);
+			}
+		}
+	});
+}
+
+test("copy on select leaves the clipboard alone when a right-click selects a word for the menu", async ({
+	page,
+}) => {
+	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+	await page.getByTestId("open-settings").click();
+	await page.getByTestId("settings-nav-terminal").click();
+	const toggle = page.getByTestId("terminal-copy-on-select");
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-checked", "true");
+	try {
+		await closeSettingsDialog(page);
+		await runInTerminal(page, "echo TR_RIGHT_$((20 + 22))");
+		const output = visibleTerminalScreen(page)
+			.locator(":scope > div")
+			.filter({ hasText: /^TR_RIGHT_42\s*$/ });
+		await expect(output).toHaveCount(1);
+		const box = await output.boundingBox();
+		if (!box) throw new Error("terminal output is not laid out");
+		const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+		await page.evaluate(() => navigator.clipboard.writeText("TR_KEEP_CLIPBOARD"));
+		await page.mouse.click(box.x + 12, box.y + box.height / 2, { button: "right" });
+		await page.waitForTimeout(250);
+		await page.keyboard.press("Escape");
+		expect(await clipboard()).toBe("TR_KEEP_CLIPBOARD");
+	} finally {
+		await page.getByTestId("open-settings").click();
+		await page.getByTestId("settings-nav-terminal").click();
+		if ((await toggle.getAttribute("aria-checked")) === "true") {
+			await toggle.click();
+			await expect(toggle).toHaveAttribute("aria-checked", "false");
+		}
+		await closeSettingsDialog(page);
+	}
+});
+
 test("Ctrl+Shift+C copies the selection off macOS, Ctrl+Shift+V pastes it, neither sends ^C", async ({
 	page,
 }) => {
@@ -884,6 +993,8 @@ test("closing an idle tab does not ask", async ({ page }) => {
 	await waitTerminalReady(page);
 	await openTerminal(page);
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(2);
+	await runInTerminal(page, "echo TR_IDLE_$((40 + 2))");
+	await expect(visibleTerminalScreen(page)).toContainText("TR_IDLE_42");
 
 	await page.getByTestId("terminal-tab-close").nth(1).click();
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(1);
@@ -967,4 +1078,256 @@ test("a shell that dies during a reclaim is not presented as alive", async ({ pa
 	await expect(visibleTerminal(page)).toHaveAttribute("data-exited", "true", { timeout: 20_000 });
 
 	await page2.close();
+});
+
+interface TerminalTextPoint {
+	x: number;
+	y: number;
+	cellWidth: number;
+}
+
+async function terminalTextPoint(page: Page, text: string): Promise<TerminalTextPoint> {
+	await expect(visibleTerminalScreen(page)).toContainText(text);
+	const point = await visibleTerminalScreen(page).evaluate((rows, needle) => {
+		for (const row of Array.from(rows.children)) {
+			const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+			const nodes: Text[] = [];
+			for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
+			const content = nodes
+				.map((node) => node.data)
+				.join("")
+				.replace(/\u00a0/g, " ");
+			let offset = content.indexOf(needle);
+			if (offset === -1) continue;
+			for (const node of nodes) {
+				if (offset < node.data.length) {
+					const range = document.createRange();
+					range.setStart(node, offset);
+					range.setEnd(node, offset + 1);
+					const rect = range.getBoundingClientRect();
+					return {
+						x: rect.left + rect.width / 2,
+						y: rect.top + rect.height / 2,
+						cellWidth: rect.width,
+					};
+				}
+				offset -= node.data.length;
+			}
+		}
+		return null;
+	}, text);
+	if (!point) throw new Error(`No terminal row shows ${text}`);
+	return point;
+}
+
+test("Mod+click opens a printed URL; a plain click does not", async ({ page }) => {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+	await page.evaluate(() => {
+		const opened: string[] = [];
+		Object.assign(window, { trOpened: opened });
+		window.open = (url?: string | URL) => {
+			opened.push(String(url));
+			return null;
+		};
+	});
+	const opened = () => page.evaluate(() => (window as unknown as { trOpened: string[] }).trOpened);
+
+	await runInTerminal(page, "printf 'TR_URL %s://%s/%s.\\n' https example.com docs");
+	const point = await terminalTextPoint(page, "https://example.com/docs");
+	await page.mouse.move(point.x, point.y);
+	await expect(visibleTerminal(page).locator(".xterm-screen")).toHaveClass(/xterm-cursor-pointer/);
+	await expect(visibleTerminal(page).locator(".xterm")).toHaveAttribute("title", /click to open/);
+
+	await page.mouse.click(point.x, point.y);
+	expect(await opened()).toEqual([]);
+	await page.keyboard.down("ControlOrMeta");
+	await page.mouse.click(point.x, point.y);
+	await page.keyboard.up("ControlOrMeta");
+	await expect.poll(opened).toEqual(["https://example.com/docs"]);
+
+	const end = await terminalTextPoint(page, "/docs");
+	await page.keyboard.down("ControlOrMeta");
+	await page.mouse.move(point.x, point.y);
+	await page.mouse.down();
+	await page.mouse.move(end.x, end.y, { steps: 4 });
+	await page.mouse.up();
+	await page.keyboard.up("ControlOrMeta");
+	await expect(visibleTerminal(page).locator(".xterm-selection div").first()).toBeVisible();
+	expect(await opened()).toEqual(["https://example.com/docs"]);
+});
+
+test("an OSC 8 hyperlink names its real target in the hint and opens only on Mod+click", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+	await page.evaluate(() => {
+		const opened: string[] = [];
+		Object.assign(window, { trOpened: opened });
+		window.open = (url?: string | URL) => {
+			opened.push(String(url));
+			return null;
+		};
+	});
+	const opened = () => page.evaluate(() => (window as unknown as { trOpened: string[] }).trOpened);
+
+	await runInTerminal(
+		page,
+		"printf '\\033]8;;https://example.com/%s\\033\\\\%s%s\\033]8;;\\033\\\\\\n' target VISIBLE _LABEL",
+	);
+	const point = await terminalTextPoint(page, "VISIBLE_LABEL");
+	await page.mouse.move(point.x - 20, point.y);
+	await page.mouse.move(point.x, point.y);
+	await expect(visibleTerminal(page).locator(".xterm")).toHaveAttribute(
+		"title",
+		/click to open https:\/\/example\.com\/target/,
+	);
+	await page.mouse.click(point.x, point.y);
+	expect(await opened()).toEqual([]);
+	await page.keyboard.down("ControlOrMeta");
+	await page.mouse.click(point.x, point.y);
+	await page.keyboard.up("ControlOrMeta");
+	await expect.poll(opened).toEqual(["https://example.com/target"]);
+});
+
+function terminalLinkCursor(page: Page) {
+	return visibleTerminal(page).locator(".xterm-screen");
+}
+
+// xterm asks for links only when the pointer reaches a new cell, and it remembers the last cell across a
+// mouseleave, so arrive from the neighbouring cell: coming back straight onto the cell the pointer left
+// would find no link.
+async function hoverTerminalText(page: Page, text: string): Promise<TerminalTextPoint> {
+	const point = await terminalTextPoint(page, text);
+	await page.mouse.move(point.x + point.cellWidth, point.y);
+	await page.mouse.move(point.x, point.y);
+	return point;
+}
+
+async function modClick(page: Page, point: { x: number; y: number }): Promise<void> {
+	await page.keyboard.down("ControlOrMeta");
+	await page.mouse.move(point.x, point.y);
+	await page.mouse.down();
+	await page.mouse.up();
+	await page.keyboard.up("ControlOrMeta");
+}
+
+function fileTab(page: Page, name: string) {
+	return page.locator('[data-testid="editor-tab"][data-kind="file"]').filter({ hasText: name });
+}
+
+function activeEditorLine(page: Page) {
+	return page.locator(
+		'[data-testid="editor-pane"]:visible .monaco-editor .line-numbers.active-line-number',
+	);
+}
+
+function fileTreeRow(page: Page, kind: "file" | "dir", name: string) {
+	return page.locator(`[data-testid="file-node"][data-kind="${kind}"]`).filter({ hasText: name });
+}
+
+const numberedLines = (count: number) =>
+	`${Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n")}\n`;
+
+test("Mod+click on a printed location opens the file at that line; a missing path is not a link", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	mkdirSync(join(workspace.worktreePath, "src"), { recursive: true });
+	writeFileSync(join(workspace.worktreePath, "src", "x.ts"), numberedLines(40));
+	mkdirSync(join(workspace.worktreePath, "docs"), { recursive: true });
+	writeFileSync(
+		join(workspace.worktreePath, "docs", "guide.md"),
+		`# Guide\n\n${numberedLines(40)}`,
+	);
+	await waitTerminalReady(page);
+
+	// printf assembles each path so the echoed command line never shows it.
+	await runInTerminal(page, "printf 'TR_LINKS %s/%s:3:2 %s/%s:1\\n' src x.ts missing nope.ts");
+	const located = await hoverTerminalText(page, "src/x.ts:3:2");
+	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
+	await expect(visibleTerminal(page).locator(".xterm")).toHaveAttribute(
+		"title",
+		/\+click to open$/,
+	);
+	await hoverTerminalText(page, "missing/nope.ts:1");
+	await expect(terminalLinkCursor(page)).not.toHaveClass(/xterm-cursor-pointer/);
+
+	await page.mouse.move(located.x, located.y);
+	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
+	await page.mouse.click(located.x, located.y);
+	await expect(fileTab(page, "x.ts")).toHaveCount(0);
+	await modClick(page, located);
+	await expect(fileTab(page, "x.ts")).toBeVisible();
+	await expect(activeEditorLine(page)).toHaveText("3");
+
+	await runInTerminal(page, "printf 'TR_AGAIN %s/%s:30\\n' src x.ts");
+	const again = await hoverTerminalText(page, "src/x.ts:30");
+	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
+	await modClick(page, again);
+	await expect(fileTab(page, "x.ts")).toHaveCount(1);
+	await expect(activeEditorLine(page)).toHaveText("30");
+
+	await runInTerminal(page, "printf 'TR_DOC %s/%s:20\\n' docs guide.md");
+	const doc = await hoverTerminalText(page, "docs/guide.md:20");
+	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
+	await modClick(page, doc);
+	await expect(fileTab(page, "guide.md")).toBeVisible();
+	await expect(page.getByTestId("view-toggle-code")).toHaveAttribute("data-active", "true");
+	await expect(activeEditorLine(page)).toHaveText("20");
+});
+
+test("a relative path is looked up from the directory the shell is in", async ({ page }) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	mkdirSync(join(workspace.worktreePath, "sub"), { recursive: true });
+	writeFileSync(join(workspace.worktreePath, "sub", "y.py"), numberedLines(5));
+	await waitTerminalReady(page);
+
+	await runInTerminal(page, "cd sub && printf 'TR_SUB %s/%s:2\\n' . y.py");
+	const located = await hoverTerminalText(page, "./y.py:2");
+	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
+	await modClick(page, located);
+	await expect(fileTab(page, "y.py")).toBeVisible();
+	await expect(activeEditorLine(page)).toHaveText("2");
+});
+
+test("Mod+click reveals a printed folder in Files, again after a collapse, a compacted one included", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const workspace = await createWorkspaceViaDialog(page);
+	mkdirSync(join(workspace.worktreePath, "assets", "icons"), { recursive: true });
+	writeFileSync(join(workspace.worktreePath, "assets", "icons", "logo.svg"), "<svg/>\n");
+	writeFileSync(join(workspace.worktreePath, "assets", "readme.txt"), "assets\n");
+	mkdirSync(join(workspace.worktreePath, "media", "fonts"), { recursive: true });
+	writeFileSync(join(workspace.worktreePath, "media", "fonts", "mono.woff2"), "font\n");
+	await waitTerminalReady(page);
+
+	await runInTerminal(page, "printf 'TR_DIR %s/\\n' assets");
+	const folder = await hoverTerminalText(page, "assets/");
+	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
+	await modClick(page, folder);
+	await expect(page.getByTestId("tool-rail-files")).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByTestId("files-mode-all")).toHaveAttribute("aria-pressed", "true");
+	await expect(fileTreeRow(page, "file", "readme.txt")).toBeVisible();
+	await fileTreeRow(page, "dir", "assets").click();
+	await expect(fileTreeRow(page, "file", "readme.txt")).toHaveCount(0);
+	const again = await hoverTerminalText(page, "assets/");
+	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
+	await modClick(page, again);
+	await expect(fileTreeRow(page, "file", "readme.txt")).toBeVisible();
+
+	// `media` holds only `fonts`, so the tree shows one compact `media/fonts` row keyed by its deepest
+	// folder: revealing `media` must still open that row.
+	await runInTerminal(page, "printf 'TR_COMPACT %s/\\n' media");
+	const compact = await hoverTerminalText(page, "media/");
+	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
+	await modClick(page, compact);
+	await expect(fileTreeRow(page, "dir", "media/fonts")).toHaveAttribute("aria-expanded", "true");
+	await expect(fileTreeRow(page, "file", "mono.woff2")).toBeVisible();
 });

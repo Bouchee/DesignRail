@@ -746,7 +746,7 @@ export async function requestPlanFix(params: ReviewParams & { feedback: string }
 		});
 		signal.throwIfAborted();
 		recordWorkspaceActivity(params.workspaceId);
-		await sendReviewFixToSession(params.sessionId, prepared.text, prepared.details);
+		await sendReviewFixToSession(params.sessionId, prepared.text, prepared.details, "user");
 		delivered = true;
 	} catch (error) {
 		await withReviewLock(params.workspaceId, async () => {

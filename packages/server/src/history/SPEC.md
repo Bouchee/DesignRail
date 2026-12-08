@@ -36,6 +36,9 @@ Track mtime and size, revalidate every two seconds, drop removed files,
 and bound a cold request's wait to 150 ms. Search retains scope filtering, AND matching, recency order,
 normalized prompt de-duplication, snippet and result limits.
 
+An empty or whitespace-only query returns recent user prompts. The search loop skips assistant
+entries before accessing their text and skips text matching for all entries.
+
 ## Fixtures and checks
 
 `writeFixtureSession(dir, options)` writes the same versioned JSON shape with deterministic message IDs,

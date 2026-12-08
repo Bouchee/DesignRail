@@ -70,6 +70,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
 
 ## Boundary
 
+`WsResponse.errorDetail` carries a reason and optional string or number parameters. `WsErrorReasons`
+constrains details the host produces for project opening and cloning. Keep the response message available
+for Git diagnostics and reasons the client cannot interpret.
+
 - **Owns:** the wire — entity types, application-owned session event/message types, the WS method & channel
   registries, and the protocol version. Including **`WsErrorCode`** — the closed set of failures the *host
   names* (`WsResponse.errorCode`, today `UNKNOWN_COMMIT`, `PUSH_AUTH_FAILED`,
@@ -207,8 +211,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativeNotificationInput` and `NativeNotificationBridge` carry `show({ title, subtitle?, body,
   silent? })` (fire-and-forget OS notification, no callback or id) and an optional `isWindowFocused()`
   that reports OS-level window focus (true even when DevTools has renderer focus);
-  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset")`, a
-  fire-and-forget step of the native page zoom. The
+  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
+  fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
+  side applied. The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -254,6 +259,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
     the server's transcript filter and history index, whose alignment keeps a history hit's `messageIndex`
     valid against the client's `turnIdByMessageIndex` — a role added to one side but not the other would
     silently shift every later jump anchor.
+  - **Active run time** — optional `SessionState.runStartedAt` is the host's Unix timestamp in milliseconds for the running SDK execution. Live state and session snapshots share this field. Presence carries the capability, as with the optional title on state records.
   - **Chat titles** — `SessionSummary.title` is the read projection of the durable application title, `""` while
     the session has none; clients word that default in their own language (no English placeholder crosses
     the wire). The additive `session.rename` mutation takes
@@ -400,8 +406,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   with `ENTRY_EXISTS` instead of renaming, for a folder into itself, and with `MOVE_ACROSS_DEVICES` when
   source and destination are on different file systems), plus `fs.reveal` from
   **`FS_REVEAL_PROTOCOL_VERSION`** (v131): `{ workspaceId, path }` → ack selects the existing entry in
-  the host's OS file manager. A remote browser does not display the host's file manager.
-  the **Artifacts** tool's wire from **`ARTIFACTS_PROTOCOL_VERSION`** (v125): `artifacts.list` (`{ workspaceId }` →
+  the host's OS file manager. From **`FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`** (v135),
+  `fs.openExternally` accepts the same parameters and acknowledges handing a regular worktree
+  file to the host's default application. The launched application runs on the host.
+  The **Artifacts** tool's wire from **`ARTIFACTS_PROTOCOL_VERSION`** (v125): `artifacts.list` (`{ workspaceId }` →
   **`WorkspaceArtifactsSnapshot`**: `dir` (the artifacts folder, `.raildesign/context`), `artifacts`
   (**`WorkspaceArtifact`**: worktree-relative `path`, `state: "live" | "deleted"` — deleted means gone from
   disk but restorable from the host's kept copy — `size`, `changedAt` (a deleted row's deletion
@@ -426,9 +434,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   hunk as **line spans on both sides**, never a patch or a `@@` header: two client diff engines split
   hunks differently, and the client must never dictate bytes) and **`ChangeReceipt`** (the answer to a
   `change.*` call *and* its undo token: `kind` revert/undo, the `before`/`after` hash+length+mode identity with
-  `null` meaning absent, and optional `trashed` — the absolute same-directory temporary claim path the
-  trash helper received for a whole-file removal; the file consequently has that temporary name in the
-  OS trash),
+  `null` meaning absent, and optional `trashed` — for a whole-file removal, the absolute path the trash
+  helper received, `<dir>/.thinkrail-revert-<ulid>/<name>`: the file under its own name inside a claim
+  folder that is removed afterwards, so it keeps its name in the OS trash and `dirname(trashed)` no
+  longer exists),
   `Git*`/diff types — incl. **`GitDiffScope`** (what the Changes
   panel is diffing: `branch` → the workspace's work since diverging from its diff base (the range starts at
   their merge-base, never the base's tip) / `uncommitted` → worktree vs `HEAD` /
@@ -484,9 +493,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset, keybindings }` — an extensible
+  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset, keybindings }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
-  store, fonts runtime); the line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  store, fonts runtime). `terminalFontSize` (v136, `TERMINAL_FONT_SIZE_PROTOCOL_VERSION`) accepts a whole
+  number from 10 to 24 or `null` to use the code size. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
   default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides
@@ -524,6 +534,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   into its project's shelf — a host-wide number because "how long is quiet" is a habit, not a project fact; `agentReviewEnabled` (default `false`, on the
   wire from `AGENT_REVIEW_SETTING_PROTOCOL_VERSION` = v68) gates the worker's in-session `request_review`
   tool and applies live to open sessions — the Review button is independent (see [[submodule-server-host-plan-review]]).
+  **`WORKTREE_DIRECTORY_PROTOCOL_VERSION`** (v134) adds optional `AppConfig.worktreeDirectory`.
+  `isWorktreeDirectory` validates an absolute host path with a maximum length of 4096 and no NUL.
+  `settings.update` accepts a string or `null` to clear. A rejected path has code `WORKTREE_DIRECTORY_INVALID`.
   **`REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION`** (v133) adds `reviewAutoFixRounds` to the Plan review policy.
   **`REVIEW_AUTO_FIX_ROUNDS`** defines the whole-number range of 1–10 and the default of 1, validated by
   `isReviewAutoFixRounds`. The round limit applies only when `reviewAutoFix` is enabled (default `false`).
@@ -744,7 +757,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   may place passively) / **`attach`** (idempotent get-or-create keyed by `(workspaceId, tabKey)`,
   returning `created` + the `replay` to repaint; the only way a PTY is born, and it replaced
   `create`+`alive`) / **`list`** (the host owns the tab list) / `write` / `resize` /
-  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / `model.list` + **`model.refresh`** (awaits the host's
+  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / **`resolvePaths`** (v136,
+  `TERMINAL_LINKS_PROTOCOL_VERSION`). The attached client supplies the PTY id and up to 64 path strings
+  of at most 4096 characters each. Results in input order give a file or folder and its workspace-relative
+  path, or an empty target when the path has no owned worktree entry. / `model.list` + **`model.refresh`** (awaits the host's
   single-flighted catalog refresh and returns **`RefreshedModels`** — the post-refresh list plus
   **`complete`**, whether that pass settled inside the host's capped wait, since only a settled list is
   authoritative; `force` bypasses pi's 4h freshness throttle, so a user-initiated refresh actually fetches) /
@@ -1235,6 +1251,8 @@ contracts only.
   - `parseSpeechClientMessage` / `parseSpeechServerMessage` are the only readers. Both reject anything
     outside these closed shapes.
 - Transcripts never enter the main wire, persistence, or error reports.
+- **`SPEECH_MODEL_ALIAS_FAILED`** identifies an alias creation failure in the host log. The speech
+  socket reports any resulting launch failure as `SPEECH_ENGINE_FAILED`. See [[submodule-server-speech]].
 
 ## Subagent catalog
 

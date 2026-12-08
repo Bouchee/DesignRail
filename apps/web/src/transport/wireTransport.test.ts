@@ -217,6 +217,94 @@ describe("the reconnect workspace list refresh", () => {
 	beforeEach(() => useAppStore.setState(initial, true));
 	afterEach(() => useAppStore.setState(initial, true));
 
+	function delayedLists() {
+		const pending: Array<(rows: Workspace[]) => void> = [];
+		const transport = {
+			request: () => new Promise<Workspace[]>((resolve) => pending.push(resolve)),
+		} as unknown as ReturnType<typeof wireTransport.getTransport>;
+		const spy = spyOn(wireTransport, "getTransport").mockReturnValue(transport);
+		useAppStore.setState({ status: "connected", connectionGeneration: 1 });
+		return {
+			load: () =>
+				wireTransport.loadWorkspaceRows("p1", (rows) =>
+					useAppStore.getState().setWorkspaces("p1", rows, { withoutStats: true }),
+				),
+			reply: (index: number, rows: Workspace[]) => {
+				const resolve = pending[index];
+				if (!resolve) throw new Error("no such pending list");
+				resolve(rows);
+			},
+			restore: () => spy.mockRestore(),
+		};
+	}
+
+	test("stats from superseded requests and prior connections cannot replace newer stats", async () => {
+		const lists = delayedLists();
+		const row = workspace("w1");
+		try {
+			const first = lists.load();
+			lists.reply(0, [row]);
+			await first;
+			const second = lists.load();
+			lists.reply(2, [row]);
+			await second;
+			lists.reply(3, [{ ...row, diffStats: { added: 8, removed: 2 } }]);
+			await Promise.resolve();
+			lists.reply(1, [{ ...row, diffStats: { added: 99, removed: 0 } }]);
+			await Promise.resolve();
+			expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats?.added).toBe(8);
+			const third = lists.load();
+			lists.reply(4, [row]);
+			await third;
+			useAppStore.setState({ connectionGeneration: 2 });
+			lists.reply(5, [row]);
+			await Promise.resolve();
+			expect(useAppStore.getState().workspaces.p1?.[0]?.diffStats?.added).toBe(8);
+		} finally {
+			lists.restore();
+		}
+	});
+
+	test.each([{ branch: "other" }, { diffBase: "release" }])(
+		"a changed comparison rejects stats carrying either the old or the new snapshot (%j)",
+		async (changed) => {
+			const lists = delayedLists();
+			const row = workspace("w1");
+			try {
+				for (const [index, response] of [row, { ...row, ...changed }].entries()) {
+					const read = lists.load();
+					lists.reply(index * 2, [row]);
+					await read;
+					useAppStore.getState().updateWorkspace({ ...row, ...changed });
+					lists.reply(index * 2 + 1, [{ ...response, diffStats: { added: 1, removed: 0 } }]);
+					await Promise.resolve();
+					expect(useAppStore.getState().workspaces.p1?.[0]).toEqual({ ...row, ...changed });
+				}
+			} finally {
+				lists.restore();
+			}
+		},
+	);
+
+	test("a delayed light list cannot undo a pushed rename or restore a removed row", async () => {
+		const lists = delayedLists();
+		const row = workspace("w1");
+		const removed = workspace("w2");
+		try {
+			useAppStore.setState({ workspaces: { p1: [row, removed, workspace("missed-removal")] } });
+			const read = lists.load();
+			useAppStore.getState().updateWorkspace({ ...row, name: "renamed" });
+			useAppStore.getState().applyWorkspaceRemoved("p1", removed.id);
+			lists.reply(0, [row, removed]);
+			expect(await read).toEqual([{ ...row, name: "renamed" }]);
+			lists.reply(1, [row, removed]);
+			await Promise.resolve();
+			expect(useAppStore.getState().workspaces.p1).toEqual([{ ...row, name: "renamed" }]);
+		} finally {
+			lists.restore();
+		}
+	});
+
 	test("retires rows the host no longer lists and refreshes the ones it still does", () => {
 		useAppStore.setState({
 			projects: [project("p1")],

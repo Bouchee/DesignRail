@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
+import { DEFAULT_CONFIG } from "@thinkrail/contracts";
 import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
@@ -9,8 +10,14 @@ import {
 } from "./fixtures/app";
 import { commitFile, gitAs } from "./fixtures/git";
 import { E2E_DATA_DIR } from "./fixtures/paths";
-import { holdPierreWorkers, pierreDeletionsSide, selectPierreLine } from "./fixtures/pierre";
+import {
+	holdPierreWorkers,
+	pierreDeletionsSide,
+	pierreLineLayout,
+	selectPierreLine,
+} from "./fixtures/pierre";
 import { seedWorkspaceSession } from "./fixtures/sessions";
+import { E2eWire } from "./fixtures/wire";
 
 const reviewTab = (page: Page) => page.locator('[data-testid="editor-tab"][data-kind="changes"]');
 const diffTab = (page: Page) => page.locator('[data-testid="editor-tab"][data-kind="diff"]');
@@ -30,6 +37,62 @@ async function seedThreeChanges(page: Page): Promise<string> {
 	await expect(row(page, "notes.txt")).toBeVisible();
 	return worktree;
 }
+
+test("the review ignores a stale Git error and displays the current one", async ({ page }) => {
+	let armed = false;
+	let workspaceId = "";
+	let socket!: WebSocketRoute;
+	const held: string[] = [];
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		socket = browser;
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(String(message));
+			if (frame.method === "git.status") {
+				workspaceId = frame.params.workspaceId;
+				if (armed) {
+					held.push(frame.id);
+					return;
+				}
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			if (armed && JSON.parse(String(message)).channel === "workspace.fsChanged") return;
+			browser.send(message);
+		});
+	});
+	await seedThreeChanges(page);
+	await row(page, "script.ts").click();
+	await expect(sections(page)).toHaveCount(3);
+	expect(workspaceId).toBeTruthy();
+	armed = true;
+	const changed = () =>
+		socket.send(
+			JSON.stringify({
+				channel: "workspace.fsChanged",
+				data: { workspaceId, paths: ["script.ts"], truncated: false, skillChange: "none" },
+			}),
+		);
+	const gone = (id: string | undefined) =>
+		socket.send(
+			JSON.stringify({
+				id,
+				ok: false,
+				error: "commit gone",
+				errorCode: "UNKNOWN_COMMIT",
+			}),
+		);
+	changed();
+	await expect.poll(() => held.length).toBe(1);
+	changed();
+	gone(held[0]);
+	await expect.poll(() => held.length).toBe(2);
+	await expect(page.getByTestId("changes-review-error")).toHaveCount(0);
+	await expect(sections(page)).toHaveCount(3);
+	gone(held[1]);
+	await expect(page.getByTestId("changes-review-all-changes")).toBeVisible();
+});
 
 test("a single click opens one continuous review tab in preview with a section per changed file", async ({
 	page,
@@ -97,6 +160,16 @@ test("the Split/Inline and whitespace toggles are hidden when no file in the sco
 	await expect(page.getByTestId("changes-review-toggle-split")).toHaveCount(0);
 	await expect(page.getByTestId("changes-review-toggle-inline")).toHaveCount(0);
 	await expect(page.getByTestId("changes-review-toggle-whitespace")).toHaveCount(0);
+	await expect(page.getByTestId("diff-toggle-wrap")).toHaveCount(0);
+	await section(page, "README.md").getByTestId("view-toggle-code").click();
+	const wrap = page.getByTestId("diff-toggle-wrap");
+	await expect(wrap).toHaveAttribute("aria-pressed", "false");
+	await wrap.click();
+	await expect(wrap).toHaveAttribute("aria-pressed", "true");
+	await section(page, "README.md").getByTestId("view-toggle-markdown").click();
+	await expect(wrap).toHaveCount(0);
+	await section(page, "README.md").getByTestId("view-toggle-code").click();
+	await expect(wrap).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the Split/Inline and whitespace toggles are hidden for an image-only scope", async ({
@@ -118,6 +191,7 @@ test("the Split/Inline and whitespace toggles are hidden for an image-only scope
 	await expect(page.getByTestId("changes-review-toggle-split")).toHaveCount(0);
 	await expect(page.getByTestId("changes-review-toggle-inline")).toHaveCount(0);
 	await expect(page.getByTestId("changes-review-toggle-whitespace")).toHaveCount(0);
+	await expect(page.getByTestId("diff-toggle-wrap")).toHaveCount(0);
 });
 
 test("the Split/Inline and whitespace toggles appear when a code file is in the scope", async ({
@@ -126,6 +200,7 @@ test("the Split/Inline and whitespace toggles appear when a code file is in the 
 	await seedThreeChanges(page);
 	await row(page, "notes.txt").click();
 	await expect(reviewTab(page)).toHaveCount(1);
+	await page.getByTestId("changes-review-toggle-split").click();
 	await expect(page.getByTestId("changes-review-toggle-split")).toHaveAttribute(
 		"data-active",
 		"true",
@@ -142,11 +217,107 @@ test("the Split/Inline and whitespace toggles appear when a code file is in the 
 	await expect(codeDiff.locator("[data-unified]")).toHaveCount(1);
 });
 
+test("diff tabs adapt to pane width and font size until each tab chooses a layout", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1800, height: 1000 });
+	await seedThreeChanges(page);
+	await row(page, "notes.txt").click();
+	const reviewInline = page.getByTestId("changes-review-toggle-inline");
+	const reviewSplit = page.getByTestId("changes-review-toggle-split");
+	const reviewDiff = section(page, "notes.txt").getByTestId("diff-view");
+	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
+	try {
+		await expect(reviewSplit).toHaveAttribute("data-active", "true");
+		await expect(pierreDeletionsSide(reviewDiff)).toHaveCount(1);
+		await page.setViewportSize({ width: 1000, height: 1000 });
+		await expect(reviewInline).toHaveAttribute("data-active", "true");
+		await expect(reviewDiff.locator("[data-unified]")).toHaveCount(1);
+		await expect(
+			section(page, "script.ts").getByTestId("diff-view").locator("[data-unified]"),
+		).toHaveCount(1);
+		await page.getByTestId("changes-review-layout-single").click();
+		await expect(page.getByTestId("changes-review-walk")).toBeVisible();
+		await expect(reviewInline).toHaveAttribute("data-active", "true");
+		await expect(reviewDiff.locator("[data-unified]")).toHaveCount(1);
+		await page.setViewportSize({ width: 1800, height: 1000 });
+		await expect(reviewSplit).toHaveAttribute("data-active", "true");
+		await expect(pierreDeletionsSide(reviewDiff)).toHaveCount(1);
+		await page.getByTestId("changes-review-layout-stacked").click();
+		await expect(page.getByTestId("changes-review-walk")).toHaveCount(0);
+
+		await page.setViewportSize({ width: 1440, height: 1000 });
+		await expect(reviewSplit).toHaveAttribute("data-active", "true");
+		await wire.request("settings.update", { config: { codeFontSize: 24 } });
+		await expect(reviewInline).toHaveAttribute("data-active", "true");
+		await expect(reviewDiff.locator("[data-unified]")).toHaveCount(1);
+		await wire.request("settings.update", {
+			config: { codeFontSize: DEFAULT_CONFIG.codeFontSize },
+		});
+		await expect(reviewSplit).toHaveAttribute("data-active", "true");
+		await reviewInline.click();
+		await page.setViewportSize({ width: 1800, height: 1000 });
+		await expect(reviewInline).toHaveAttribute("data-active", "true");
+		await expect(reviewDiff.locator("[data-unified]")).toHaveCount(1);
+
+		await reviewTab(page).dblclick();
+		await row(page, "notes.txt").dblclick();
+		const single = page.getByTestId("diff-pane");
+		await expect(single.getByTestId("diff-toggle-split")).toHaveAttribute("data-active", "true");
+		await page.setViewportSize({ width: 1000, height: 1000 });
+		await expect(single.getByTestId("diff-toggle-inline")).toHaveAttribute("data-active", "true");
+		await expect(single.getByTestId("diff-view").locator("[data-unified]")).toHaveCount(1);
+		await single.getByTestId("diff-toggle-split").click();
+		await expect(pierreDeletionsSide(single.getByTestId("diff-view"))).toHaveCount(1);
+		await reviewTab(page).click();
+		await expect(reviewInline).toHaveAttribute("data-active", "true");
+		await diffTab(page).click();
+		await expect(single.getByTestId("diff-toggle-split")).toHaveAttribute("data-active", "true");
+		await expect(pierreDeletionsSide(single.getByTestId("diff-view"))).toHaveCount(1);
+		await page.screenshot({ path: test.info().outputPath("narrow-explicit-split.png") });
+	} finally {
+		await wire.request("settings.update", {
+			config: { codeFontSize: DEFAULT_CONFIG.codeFontSize },
+		});
+		wire.close();
+	}
+});
+
 test("a code diff colors tokens through the shared code variables", async ({ page }) => {
 	await seedThreeChanges(page);
 	await row(page, "script.ts").click();
 	const codeDiff = section(page, "script.ts").getByTestId("diff-view");
 	await expect(codeDiff.locator('span[style*="--code-keyword"]').first()).toBeVisible();
+});
+
+test("the review toolbar wraps every source section and keeps the choice in One file", async ({
+	page,
+}) => {
+	const worktree = await seedThreeChanges(page);
+	const longLine = "long-source-token".repeat(45);
+	writeFileSync(join(worktree, "notes.txt"), `${longLine}\n`);
+	writeFileSync(join(worktree, "script.ts"), `export const payload = "${longLine}";\n`);
+	await row(page, "notes.txt").click();
+	await page.getByTestId("diff-toggle-wrap").click();
+	for (const path of ["notes.txt", "script.ts"]) {
+		await row(page, path).click();
+		const surface = section(page, path).getByTestId("diff-view");
+		await expect
+			.poll(async () => {
+				const layout = await pierreLineLayout(surface, longLine);
+				return layout.height > layout.lineHeight * 2 && layout.scrollWidth <= layout.width + 1;
+			})
+			.toBe(true);
+	}
+	await row(page, "notes.txt").click();
+	await page.getByTestId("changes-review-layout-single").click();
+	await expect(page.getByTestId("diff-toggle-wrap")).toHaveAttribute("aria-pressed", "true");
+	await expect
+		.poll(async () => {
+			const layout = await pierreLineLayout(section(page, "notes.txt"), longLine);
+			return layout.height > layout.lineHeight * 2;
+		})
+		.toBe(true);
 });
 
 test("a double click opens the per-file tab and a section's Open as tab does the same", async ({
@@ -481,6 +652,13 @@ test("the review guide walks the reviewer's reading order and findings with N", 
 	);
 	await expect(finding).toBeInViewport();
 	await landingControl.evaluate((control) => control.style.removeProperty("display"));
+	await expect(finding.locator(":focus")).toHaveCount(1);
+	// A virtualized section may briefly unmount, dropping the focused landing to the document body.
+	const scroller = page.getByTestId("changes-review").getByTestId("virtuoso-scroller").first();
+	await scroller.evaluate((list) => {
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+		list.dispatchEvent(new Event("scroll"));
+	});
 	await expect(finding.locator(":focus")).toHaveCount(1);
 	await expect(guide.getByTestId("changes-review-guide-fix")).toBeVisible();
 	await expect(guide.getByTestId("changes-review-guide-next")).toContainText("Restart");

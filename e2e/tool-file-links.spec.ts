@@ -1,4 +1,5 @@
-import { realpathSync } from "node:fs";
+import { mkdirSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { defaultWorkspaceRow, enterDefaultWorkspace, openFixtureProject } from "./fixtures/app";
@@ -158,6 +159,7 @@ test("assistant Markdown opens safe relative files without navigating the browse
 					"[Open README](README.md)",
 					"[Open docs](https://example.com/docs)",
 					"[Outside workspace](../outside.md)",
+					"[Global rules](<C:/Users/Example/.agents/rules/acceptance.md>)",
 				].join("\n\n"),
 				timestamp: BASE_TS + 1_000,
 			},
@@ -178,16 +180,55 @@ test("assistant Markdown opens safe relative files without navigating the browse
 		"target",
 		"_blank",
 	);
-	await expect(message.getByRole("link", { name: "Outside workspace" })).toHaveAttribute(
-		"target",
-		"_blank",
-	);
+	for (const name of ["Outside workspace", "Global rules"]) {
+		await expect(message.getByRole("link", { name })).toHaveCount(0);
+		await expect(message.getByText(name, { exact: true })).toBeVisible();
+	}
+	await expect(message.locator('a[href=""]')).toHaveCount(0);
 
 	await clickTranscriptControl(local);
 	const fileTab = page.locator('[data-testid="editor-tab"][data-kind="file"]');
 	await expect(fileTab).toHaveCount(1);
 	await expect(fileTab).toContainText("README.md");
 	await expect(fileTab).toHaveAttribute("data-preview", "true");
+});
+
+test("assistant Markdown opens a source preview at the linked line", async ({ page }) => {
+	await openFixtureProject(page);
+	const sourceDir = join(repoCwd(), "chat-line-fixture");
+	const sourcePath = join(sourceDir, "example.py");
+	mkdirSync(sourceDir);
+	try {
+		writeFileSync(
+			sourcePath,
+			`${Array.from({ length: 20 }, (_, index) => `value_${index + 1} = ${index + 1}`).join("\n")}\n`,
+		);
+		seedWorkspaceSession(repoCwd(), {
+			name: "Example line link",
+			messages: [
+				{ role: "user", text: "Where is the example value?", timestamp: BASE_TS },
+				{
+					role: "assistant",
+					text: "See [chat-line-fixture/example.py:10:5](chat-line-fixture/example.py:10:5) for the example value.",
+					timestamp: BASE_TS + 1_000,
+				},
+			],
+		});
+
+		await enterDefaultWorkspace(page);
+		await clickTranscriptControl(
+			page.getByRole("button", { name: "chat-line-fixture/example.py:10:5" }),
+		);
+		const fileTab = page.locator('[data-testid="editor-tab"][data-kind="file"]');
+		await expect(fileTab).toHaveText(/example\.py/);
+		await expect(fileTab).toHaveAttribute("data-preview", "true");
+		const editor = page.getByTestId("editor-pane").filter({ visible: true });
+		await expect(editor.locator(".view-line", { hasText: "value_10 = 10" })).toBeInViewport();
+		await expect(editor.locator(".active-line-number")).toHaveText("10");
+	} finally {
+		rmSync(sourcePath, { force: true });
+		rmdirSync(sourceDir);
+	}
 });
 
 test("structured tool paths reuse the preview tab while rich tool results stay intentional", async ({
