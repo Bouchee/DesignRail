@@ -43,7 +43,7 @@ import { type ChatActions, ChatActionsContext } from "./ChatActions";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { refreshContinuation, requestContinuation } from "./continuations";
 import { PendingExtUiContext, PendingExtUiPrompt } from "./ExtUiPrompt";
-import { workspaceFileTarget } from "./fileTargets";
+import { type OpenChatFile, workspaceFileTarget } from "./fileTargets";
 import { FoldGeometryProvider } from "./foldState";
 import {
 	awaitingToolCallIdOf,
@@ -224,7 +224,7 @@ const ChatTranscript = forwardRef<
 	{
 		sessionId: string;
 		workspaceId: string;
-		onOpenFile?: ((path: string) => void) | undefined;
+		onOpenFile?: OpenChatFile | undefined;
 		workspaceRoot: string | undefined;
 		focusComposer: () => void;
 		waitingQuestion: () => HTMLElement | null;
@@ -371,9 +371,15 @@ const ChatTranscript = forwardRef<
 	const currentStreamStatus = useMemo<StreamStatus | null>(
 		() =>
 			isStreaming && !runtime.hostState?.needsInput
-				? streamStatus(turns, currentAssistantId, toolResults)
+				? {
+						...streamStatus(turns, currentAssistantId, toolResults),
+						...(runtime.hostState?.execution === "running" &&
+						runtime.hostState.runStartedAt !== undefined
+							? { startedAt: runtime.hostState.runStartedAt }
+							: {}),
+					}
 				: null,
-		[turns, isStreaming, currentAssistantId, toolResults, runtime.hostState?.needsInput],
+		[turns, isStreaming, currentAssistantId, toolResults, runtime.hostState],
 	);
 
 	const latestDividerRowId = useMemo(

@@ -264,6 +264,7 @@
 	"chat.modelPicker.authKind.oauth": "подписка",
 	"chat.modelPicker.authKind.other": "настроено",
 	"chat.modelPicker.context": "Контекст {{size}}",
+	"chat.modelPicker.copyModelId": "Скопировать ID модели {{id}}",
 	"chat.modelPicker.costPerMillion": "{{cost}} за млн",
 	"chat.modelPicker.costlyWarning": "быстрее расходует лимиты",
 	"chat.modelPicker.defaultFailed": "Не удалось сохранить модель по умолчанию",

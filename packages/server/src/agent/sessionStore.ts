@@ -300,6 +300,7 @@ const approvalSchema = z.discriminatedUnion("kind", [
 	approvalAnchorSchema.extend({ kind: z.literal("select"), options: z.array(z.string()) }),
 ]);
 const stateSchema = z.object({
+	runStartedAt: z.number().finite().nonnegative().optional(),
 	execution: z.enum(["idle", "running"]),
 	runId: z.string().nullable(),
 	needsInput: z.union([

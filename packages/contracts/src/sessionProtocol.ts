@@ -179,6 +179,8 @@ export type SessionCompletion =
 	| { completionId: string; outcome: "failed"; failure: "error" | "length" | "guardrail" };
 
 export interface SessionState {
+	/** Host time in milliseconds when the active SDK run began. */
+	runStartedAt?: number;
 	execution: "idle" | "running";
 	runId: string | null;
 	needsInput: SessionInputState | null;

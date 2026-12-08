@@ -8,6 +8,7 @@ import {
 	pickerEmptyState,
 	pickerFilter,
 	pickerGroups,
+	pickerShortlist,
 	rowValue,
 	type SearchRow,
 	searchScore,
@@ -169,4 +170,21 @@ describe("pickerEmptyState", () => {
 	test("an empty list without a query shows the hint instead", () => {
 		expect(pickerEmptyState("", 0)).toBe("no-models");
 	});
+});
+
+test("the selected catalog row is present in folded shortcuts and preserves the full provider and ID", () => {
+	const long = model("sdk", `namespace/${"model-name-".repeat(18)}`);
+	const models = [...catalog, long];
+	expect(pickerShortlist(models, long, [opus], [], false)).toEqual({
+		initialRow: rowValue("recent", long),
+		recents: [long],
+		shortlist: true,
+	});
+	expect(pickerShortlist(models, long, [long], [long], false).initialRow).toBe(
+		rowValue("fav", long),
+	);
+	expect(pickerShortlist(models, long, [], [gpt, long], false).recents).toEqual([gpt, long]);
+	expect(pickerShortlist(models, long, [], [], false).initialRow).toBe(rowValue("all", long));
+	expect(pickerShortlist(catalog, long, [], [opus], false).initialRow).toBe("");
+	expect(pickerShortlist(models, long, [], [], true).initialRow).toBe("default:pair");
 });

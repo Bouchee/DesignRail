@@ -207,6 +207,7 @@
 	"chat.modelPicker.authKind.oauth": "サブスクリプション",
 	"chat.modelPicker.authKind.other": "設定済み",
 	"chat.modelPicker.context": "コンテキスト {{size}}",
+	"chat.modelPicker.copyModelId": "モデル ID {{id}} をコピー",
 	"chat.modelPicker.costPerMillion": "100万トークンあたり {{cost}}",
 	"chat.modelPicker.costlyWarning": "利用上限の消費が速くなります",
 	"chat.modelPicker.defaultFailed": "既定のモデルを保存できませんでした",

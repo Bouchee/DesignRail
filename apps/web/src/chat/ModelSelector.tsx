@@ -16,12 +16,12 @@ import {
 	CommandGroup,
 	CommandInput,
 	CommandItem,
-	CommandList,
 } from "@thinkrail/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
-import { formatContext } from "./modelPicker";
+import { ModelIdCopy, ModelOptionList } from "./ModelOptionList";
+import { describeAuth, formatContext } from "./modelPicker";
 import { ProviderGlyph } from "./ProviderGlyph";
 import {
 	GROUPED_ROW,
@@ -89,6 +89,11 @@ export function ModelSelector({
 	const [expansion, setExpansion] = useState<GroupExpansion>(() => initialGroupExpansion(null, []));
 
 	const pinnedModels = preferences?.favorites ?? [];
+	const initialRow = current
+		? rowValue(pinnedModels.some((model) => sameModel(model, current)) ? "pinned" : "all", current)
+		: defaultOption && onSelectDefault
+			? `default:${defaultOption}`
+			: "";
 	const searching = query !== "";
 	const groups = pickerGroups(t, models, {
 		pinned: pinnedModels,
@@ -116,6 +121,9 @@ export function ModelSelector({
 				data-testid="model-option"
 				data-model-id={model.id}
 				data-provider={model.provider}
+				title={[model.name, `${model.provider}/${model.id}`, describeAuth(t, model)]
+					.filter(Boolean)
+					.join("\n")}
 				onSelect={() => select(model)}
 				className={cn(
 					"group/row items-start gap-8 py-4",
@@ -130,8 +138,11 @@ export function ModelSelector({
 					<span className="truncate">{model.name}</span>
 					<span className="truncate text-text-muted tr-text-metadata">{subLine(t, model)}</span>
 				</span>
-				<span className="mt-2 shrink-0 text-text-subtle tr-text-metadata">{model.id}</span>
+				<span className="mt-2 min-w-0 max-w-[40%] truncate text-text-subtle tr-text-metadata">
+					{model.id}
+				</span>
 				{isCurrent ? <Check className="mt-2 size-14 shrink-0 text-primary" /> : null}
+				<ModelIdCopy id={model.id} />
 				{preferences?.supported ? (
 					<IconButton
 						icon={isPinned ? StarFill : StarLine}
@@ -215,13 +226,17 @@ export function ModelSelector({
 				collisionPadding={8}
 				className="flex max-h-[var(--radix-popover-content-available-height)] w-340 max-w-[var(--radix-popover-content-available-width)] flex-col p-0"
 			>
-				<Command className="min-h-0 flex-1 bg-transparent" filter={pickerFilter(groups, groupRow)}>
+				<Command
+					className="min-h-0 flex-1 bg-transparent"
+					filter={pickerFilter(groups, groupRow)}
+					defaultValue={initialRow}
+				>
 					<CommandInput
 						placeholder={t("chat.modelPicker.search")}
 						value={query}
 						onValueChange={setQuery}
 					/>
-					<CommandList className="max-h-340 min-h-0 flex-1 pb-24">
+					<ModelOptionList className="max-h-340 min-h-0 flex-1 pb-24">
 						{emptyState === "no-match" ? (
 							<CommandEmpty>{t("chat.modelPicker.noMatch")}</CommandEmpty>
 						) : null}
@@ -267,7 +282,7 @@ export function ModelSelector({
 								{group.expanded ? group.models.map((m) => renderModel(m, "all")) : null}
 							</CommandGroup>
 						))}
-					</CommandList>
+					</ModelOptionList>
 				</Command>
 				<div className="pointer-events-none relative -mt-24 flex items-end justify-end bg-[linear-gradient(to_top,var(--container-elevated-bg),transparent)] px-8 pt-24 pb-8">
 					<Button

@@ -832,6 +832,9 @@ while pinned. In Chromium it scrolls nothing, standing in for a notch that WebKi
 to a pin write. A real notch 400 ms later must then move the content by exactly its delta and detach,
 without the pin catching up first. WebKit performs a default scroll for an untrusted wheel, so this case
 cannot model the loss there.
+A streaming chat with a tall visualize mockup exercises wheel input inside static and interactive
+frames. Input at the frame boundary scrolls the transcript and detaches the reader. A script that
+focuses an input during streaming leaves the reader following.
 Before handoff, every app-affecting change runs the complete `bun run e2e` no-agent gate. Artifact-only
 regressions remain separate `e2e:binary`, `e2e:desktop` and native artifact gates; passing source UI
 checks does not establish packaging or installer acceptance. The Stage 1 SDK live gate uses the exact

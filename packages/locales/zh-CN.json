@@ -244,6 +244,7 @@
 	"chat.modelPicker.authKind.oauth": "订阅",
 	"chat.modelPicker.authKind.other": "已配置",
 	"chat.modelPicker.context": "{{size}} 上下文",
+	"chat.modelPicker.copyModelId": "复制模型 ID {{id}}",
 	"chat.modelPicker.costPerMillion": "{{cost}} / 百万 token",
 	"chat.modelPicker.costlyWarning": "会更快消耗你的额度",
 	"chat.modelPicker.defaultFailed": "无法保存默认模型",

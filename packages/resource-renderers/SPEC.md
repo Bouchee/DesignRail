@@ -111,6 +111,7 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
     `createAskAgentRequest`, and `focusReviewCard` (a card's keyboard landing, for the app's own reveals);
 - **`REVIEW_SURFACE_COMMANDS`** and **`REVIEW_SURFACE_SCOPE`** (`review.surface`) — the review surfaces'
   rebindable local keys (*Keyboard review surfaces*), which the app adds to its resolved local key sets;
+- `FRAME_INPUT_EVENT` and `FrameInputDetail` report trusted vertical input from interactive HTML frames.
 - `useScrollViewState` — the one scroll view-state hook (restores a saved offset once the content is tall
   enough, gives way to user input, reports the offset on detach, and adopts a newer saved offset — one a
   sibling instance of the same slot reported on its detach, as the Changes review's Stacked handoff does —
@@ -619,6 +620,10 @@ reach it over WebSocket would control the agent, so the property that matters is
   any page the user visits (Decision 7), no more (Chromium sends the request but refuses the document).
   WebKit also opens a bare TCP connection for a `preconnect` hint a script adds (no request); resource hints
   can leak a hostname through DNS.
+- **Input provenance.** The bridge reports trusted vertical wheel input and scroll keys pressed outside editable controls.
+  The parent checks the sending window, document token and finite nonzero delta before emitting a
+  bubbling `FRAME_INPUT_EVENT` from the iframe. The chat uses its direction to recognize native scroll
+  chaining. Script-driven focus and synthetic input do not report reader intent.
 - **Scroll sync without same-origin.** The bridge posts its offset on scroll and applies a posted `scrollTo`
   instantly, answering with the applied (possibly clamped) offset; the link's message endpoint accepts
   messages only from that frame's window and only finite numbers, writes optimistically so a pending answer
@@ -761,7 +766,8 @@ content's own height.
   wrong file; the slot is the slot, whatever
   the open came from — an **in-doc `#` link**
   scrolls the preview (headings carry slug ids from the in-repo `remarkHeadingIds` transform), an
-  **external** link opens a new tab, and a **relative image** rewrites to the host **`/files/…`** route
+  **external** link opens a new tab, and a link with an empty sanitized destination or a relative path
+  that cannot resolve inside the worktree renders as plain text. A **relative image** uses the host **`/files/…`** route
   (through `resourcePane.resourceBytesUrl`, injected into `documentComponents` so the markdown layer never
   reaches for the transport itself). A cross-file link's `#fragment` is not yet followed (opens the
   file only).

@@ -2369,6 +2369,8 @@ test("an idle TODO nudge executes the SDK tools once and survives retry after re
 test("a running TODO nudge is a follow-up after normal settlement and never steering", async () => {
 	const ready = latch();
 	const finish = latch();
+	let followUpStart: number | undefined;
+	let followUpRunId: string | null = null;
 	const model = new ScriptedModel([
 		modelResponder(async () => {
 			ready.release();
@@ -2376,12 +2378,18 @@ test("a running TODO nudge is a follow-up after normal settlement and never stee
 			return [functionCall("todo_list", {}, { callId: "original-list" })];
 		}),
 		done(),
-		done(),
+		modelResponder(() => {
+			const state = getSessionState(sessionId);
+			followUpStart = state.runStartedAt;
+			followUpRunId = state.runId;
+			return [assistantMessage("done")];
+		}),
 	]);
 	configureAgentModelFactory(() => model);
 	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
 	const run = promptSession(sessionId, "original");
 	await ready.promise;
+	const firstRun = getSessionState(sessionId);
 	const text = `${TODO_NUDGE_PREFIX}Read the updated list.`;
 	expect(nudgeSession(sessionId, text, "todo-nudge-queued")).toEqual({ disposition: "queued" });
 	nudgeSession(sessionId, text, "todo-nudge-queued");
@@ -2395,6 +2403,9 @@ test("a running TODO nudge is a follow-up after normal settlement and never stee
 	expect(queuedMessages(sessionId)).toEqual({ steering: [], followUp: [] });
 	finish.release();
 	await run;
+	if (firstRun.runStartedAt === undefined) throw new Error("Missing first run timestamp");
+	expect(followUpStart).toBeGreaterThanOrEqual(firstRun.runStartedAt);
+	expect(followUpRunId).not.toBe(firstRun.runId);
 	expect(model.calls).toHaveLength(3);
 	const middle = model.calls[1]?.request.input;
 	const last = model.calls[2]?.request.input;
@@ -2705,6 +2716,9 @@ test("closing and reattaching a pending approval rebuilds executors, keeps model
 	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
 	const running = promptSession(sessionId, "run durable");
 	await ready.promise;
+	const { runId, runStartedAt } = getSessionState(sessionId);
+	expect(runStartedAt).toBeNumber();
+	expect(readSessionRecord(sessionId)?.state.runStartedAt).toBe(runStartedAt);
 	const saved = readSessionRecord(sessionId)?.pendingApproval;
 	if (!saved) throw new Error("No saved approval");
 	await removeSession(sessionId);
@@ -2719,6 +2733,7 @@ test("closing and reattaching a pending approval rebuilds executors, keeps model
 	});
 	await getSessionMessages(sessionId, "workspace", worktree);
 	await restored.promise;
+	expect(getSessionState(sessionId)).toMatchObject({ runId, runStartedAt });
 	if (!card) throw new Error("Missing restored card");
 	expect(card.id).toBe(saved.request.id);
 	resolveExtUi(approvalResponse(card, true));
@@ -2733,6 +2748,8 @@ test("closing and reattaching a pending approval rebuilds executors, keeps model
 		5, 5,
 	]);
 	expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
+	expect(getSessionState(sessionId).runStartedAt).toBeUndefined();
+	expect(readSessionRecord(sessionId)?.state.runStartedAt).toBeUndefined();
 	resolveExtUi(approvalResponse(card, true));
 	expect(readFileSync(join(worktree, "once.txt"), "utf8")).toBe("once");
 	model.assertComplete();

@@ -23,6 +23,23 @@ test("model settings retain the accepted default and expose the Plan review cont
 		2,
 	);
 	await expect(page.getByTestId("settings-cache-warming")).toHaveCount(0);
+	const trigger = page.getByTestId("default-model-row").getByTestId("model-selector");
+	await trigger.click();
+	const selected = page
+		.getByTestId("settings-dialog")
+		.locator('[data-testid="model-option"][aria-selected="true"]');
+	await expect(selected).toHaveAttribute("data-model-id", "deepseek-v4.1-flash");
+	await expect(selected).toBeInViewport();
+	const copy = selected.getByRole("button", { name: "Copy model ID: deepseek-v4.1-flash" });
+	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+	await copy.focus();
+	await copy.press("Space");
+	await expect(copy).toHaveAttribute("data-copied", "true");
+	await expect
+		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+		.toBe("deepseek-v4.1-flash");
+	await expect(selected).toBeVisible();
+	await page.keyboard.press("Escape");
 });
 
 test("the Plan review controls and search entries require a host with fix-round support", async ({

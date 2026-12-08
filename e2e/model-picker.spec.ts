@@ -17,6 +17,18 @@ test("the composer lists the accepted SDK model with its verified context and ke
 		});
 		expect(models[0]?.cost).toBeUndefined();
 		await page.getByTestId("model-selector").last().click();
+		const selected = page.locator('[data-testid="model-option"][aria-selected="true"]');
+		await expect(selected).toHaveAttribute("data-model-id", "deepseek-v4.1-flash");
+		await expect(selected).toBeInViewport();
+		const copy = selected.getByRole("button", { name: "Copy model ID: deepseek-v4.1-flash" });
+		await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+		await copy.focus();
+		await copy.press("Enter");
+		await expect(copy).toHaveAttribute("data-copied", "true");
+		await expect
+			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+			.toBe("deepseek-v4.1-flash");
+		await expect(page.getByTestId("model-selector").last()).toHaveAttribute("data-open", "true");
 		await revealModelGroups(page);
 		const option = page
 			.locator('[data-testid="model-option"][data-model-id="deepseek-v4.1-flash"]')

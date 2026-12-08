@@ -17,6 +17,8 @@ initial twenty-round implementation limit. Child runs retain their definition's 
 default to twenty; foreground child and compaction bounds remain unchanged. Exhaustion stays a
 native length failure, never an automatic outer continuation or successful completion.
 
+The host records the start time with the active run ID at SDK admission. A resumed run retains this timestamp through approvals and reconnection. Settlement and recovery clear it on entering idle.
+
 ## Boundary
 
 The public `index.ts` exposes session create/read/prompt/abort/delete, session publishers, model configuration, one-shot SDK calls and the retained MCP/Skills configuration services. Sibling modules use this barrel only. SDK objects, credentials and checkpoints never enter browser contracts. Sessions use fresh application JSON records under `<dataDir>/sessions`; old pi records, settings, providers and extensions are not read or imported.

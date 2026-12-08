@@ -254,6 +254,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
     the server's transcript filter and history index, whose alignment keeps a history hit's `messageIndex`
     valid against the client's `turnIdByMessageIndex` — a role added to one side but not the other would
     silently shift every later jump anchor.
+  - **Active run time** — optional `SessionState.runStartedAt` is the host's Unix timestamp in milliseconds for the running SDK execution. Live state and session snapshots share this field. Presence carries the capability, as with the optional title on state records.
   - **Chat titles** — `SessionSummary.title` is the read projection of the durable application title, `""` while
     the session has none; clients word that default in their own language (no English placeholder crosses
     the wire). The additive `session.rename` mutation takes

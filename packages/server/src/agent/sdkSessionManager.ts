@@ -1533,6 +1533,7 @@ function finishChild(child: Entry, status: ChildRunRecord["status"], reason?: st
 			record.childRun.status = status;
 			record.childRun.finishedAt = Date.now();
 			record.state.execution = "idle";
+			delete record.state.runStartedAt;
 			record.state.needsInput = null;
 			record.state.completion = {
 				completionId: record.state.runId ?? record.sessionId,
@@ -1714,7 +1715,12 @@ async function childTools(entry: Entry, run: ActiveRun): Promise<Tool<SessionCon
 								content: metadata.task,
 								timestamp: Date.now(),
 							});
-							current.state = { ...idleState(), execution: "running", runId: childRun.id };
+							current.state = {
+								...idleState(),
+								execution: "running",
+								runId: childRun.id,
+								runStartedAt: Date.now(),
+							};
 						});
 					const model = child.store.record.model;
 					if (!model) throw new Error("Child model is unavailable");
@@ -2588,6 +2594,7 @@ function reconcileStoredChildren(parent: Entry): void {
 				current.childRun.completionDelivered = true;
 			}
 			current.state.execution = "idle";
+			delete current.state.runStartedAt;
 			current.state.needsInput = null;
 			current.state.completion = {
 				completionId: current.state.runId ?? current.sessionId,
@@ -4187,6 +4194,7 @@ async function executeRun(
 					delete run.approval;
 				}
 				entry.store.record.state.execution = "idle";
+				delete entry.store.record.state.runStartedAt;
 				entry.store.record.state.needsInput = null;
 				entry.store.record.state.completion =
 					terminal.stopReason === "aborted"
@@ -4940,6 +4948,7 @@ function promptEntry(
 			...idleState(),
 			execution: "running",
 			runId: run.id,
+			runStartedAt: message.timestamp,
 			queuedCount: record.queue.filter((input) => !input.internal).length,
 			backgroundWork,
 		};
@@ -5117,6 +5126,7 @@ export async function ensureSessionAttached(
 	) {
 		entry.store.update((current) => {
 			current.state.execution = "idle";
+			delete current.state.runStartedAt;
 			current.state.needsInput = null;
 			current.state.completion = {
 				completionId: current.state.runId ?? randomUUID(),

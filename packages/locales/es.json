@@ -234,6 +234,7 @@
 	"chat.modelPicker.authKind.oauth": "suscripción",
 	"chat.modelPicker.authKind.other": "configurado",
 	"chat.modelPicker.context": "{{size}} de contexto",
+	"chat.modelPicker.copyModelId": "Copiar ID del modelo {{id}}",
 	"chat.modelPicker.costPerMillion": "{{cost}} por M",
 	"chat.modelPicker.costlyWarning": "consume tus límites más rápido",
 	"chat.modelPicker.defaultFailed": "No se pudo guardar el modelo predeterminado",

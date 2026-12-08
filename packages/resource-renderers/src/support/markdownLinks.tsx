@@ -138,21 +138,20 @@ export function documentComponents(
 		}
 		if (kind === "relative" && href) {
 			const target = resolveRelativePath(ctx.path, relativePathname(href));
+			if (!target) return <span>{children}</span>;
 			return (
 				<button
 					type="button"
 					data-testid="markdown-file-link"
-					data-path={target ?? undefined}
-					disabled={!target}
-					onClick={() => {
-						if (target) openFile(ctx.workspaceId, target);
-					}}
-					className="cursor-pointer text-left text-primary underline decoration-primary-muted underline-offset-2 hover:decoration-primary focus-visible:focus-ring disabled:cursor-default"
+					data-path={target}
+					onClick={() => openFile(ctx.workspaceId, target)}
+					className="cursor-pointer text-left text-primary underline decoration-primary-muted underline-offset-2 hover:decoration-primary focus-visible:focus-ring"
 				>
 					{children}
 				</button>
 			);
 		}
+		if (!href) return <span>{children}</span>;
 		return (
 			<a href={href} target="_blank" rel="noopener noreferrer">
 				{children}

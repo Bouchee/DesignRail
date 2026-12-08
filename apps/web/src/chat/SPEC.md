@@ -153,9 +153,15 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   share the **"Context compacted"** title; only facts unavailable after reload disappear.
 - `markdown` — a non-empty assistant text block (react-markdown + remark-gfm + code highlighting). Safe
   worktree-relative links in assistant prose open the target in ThinkRail through `ChatTurnView`'s existing
-  workspace-file callback; absolute paths are accepted only when they normalize inside the active worktree,
-  while URL schemes, protocol-relative URLs, fragments, and unsafe/outside paths retain ordinary safe
-  new-tab anchor behavior. Percent-encoded file paths are decoded once before validation, so encoded
+  workspace-file callback. A positive `:line` suffix on a file-shaped destination, such as
+  `src/example.py:10` or `README.md:10`, opens the same preview and reveals the one-based line in source view.
+  An optional `:column` after the line, such as `src/example.py:10:5`, is accepted so the first number
+  stays the line; the column is ignored today. Encode a literal trailing colon as `%3A` in a filename
+  such as `src/report%3A10`.
+  The path is validated separately from the line. Absolute paths are accepted only inside the active worktree;
+  a destination that is not an opened file keeps anchor behavior only when it can leave the app — a URL
+  scheme the sanitizer accepts or a protocol-relative URL (new tab), or a fragment — and otherwise renders
+  as text (below). Percent-encoded file paths are decoded once before validation, so encoded
   separators and traversal cannot bypass containment. A narrow assistant-only URL transform preserves
   recognized Windows drive-letter anchor paths, including Markdown's percent-encoded backslash form, until
   validation; drive-rooted containment compares case-insensitively while preserving the linked path's casing.
@@ -165,14 +171,20 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   in an agent-written path a backslash is a separator (architecture Decision 22). It reads the source from the
   parse's own file, because `BlockMarkdown` parses each block separately and positions are block-local. Repo
   Markdown in the file viewer keeps CommonMark semantics, matching GitHub's rendering.
-  Every other value delegates to react-markdown's default sanitizer, and a rejected Windows path
-  is re-sanitized before fallback anchor rendering. The generic `Markdown` primitive remains props-driven and
-  receives this behavior only as an `a` component override at the assistant-turn integration edge;
+  Every other value delegates to react-markdown's default sanitizer. A destination that sanitizer
+  rejects — an outside-workspace Windows path, a `file:` URI, or an unsafe scheme — and one it keeps but
+  that has no scheme — an outside relative path (`../x.md`, `..\x.md`), a POSIX absolute path outside the
+  worktree, or any file link when no opener is wired — render as non-navigating text, because such an
+  `href` resolves against the app's own origin and the host answers every unknown path with the app, so
+  the link would open ThinkRail itself (#1621). The generic `Markdown` primitive's `Anchor` applies the
+  same rule to every link it renders — subagent output, background and web results, plan and TODO
+  summaries — and the assistant fallback renders through it rather than a copy. The generic `Markdown` primitive remains props-driven and
+  receives the workspace-file opening only as an `a` component override at the assistant-turn integration edge;
   accepted workspace targets render as button controls without a raw browser `href`, so alternate native
   anchor activation cannot escape into the SPA fallback. That override keeps a stable component identity
   while its workspace inputs are unchanged: workbench focus can rerender a chat row between pointer-down and
   click, and replacing the control in that interval cancels activation. A fenced
-  ```mermaid block renders as a themed diagram via `@thinkrail/ext-visualize/web`'s `MermaidView` (fullscreen
+  ```mermaid block renders as a themed diagram via `@thinkrail/ext-visualize/web`'s `MermaidView` (bounded inline zoom and pan, fullscreen
   pan-zoom, error → source fallback) — uniform across every `Markdown` surface (chat, file/specs
   preview); until mounted it renders as highlighted source, so static contexts (`RenderedDiff`'s
   `renderToStaticMarkup`) degrade to code exactly like highlighted blocks do.
@@ -954,6 +966,22 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   native movement that interrupts an active alignment also detaches even when directed toward latest, unless
   that movement itself reaches the exact edge.
   Explicit text selection and user-invoked message/history, breadcrumb, or tool-page navigation also detach.
+  Wheel and key events inside a frame reach only the frame's document, so a scroll the browser chains out of
+  it carries no intent of its own; a visualize HTML mockup is one such frame. While a following reader
+  watched a stream, the on-screen guard restored that scroll and the pin kept writing, so the chat jumped
+  back on every notch and could not be scrolled up from over the frame. Two sources now give such input
+  provenance:
+  - A frame that runs scripts reports its trusted wheel and scroll-key input through its own bridge
+    (`FRAME_INPUT_EVENT`, [[module-resource-renderers]]). The transcript treats that report like a wheel
+    over itself.
+  - A frame that cannot run scripts (`iframe[sandbox]` without `allow-scripts`) counts when the pointer is
+    over it or it has focus. Then any transcript scroll no script made is reader movement, unless it lands
+    exactly on the latest edge (a clamp). The desktop window always shows mockups static, so there
+    this is the path that applies.
+
+  A scripted frame's hover or focus is never provenance: its own `focus()` scrolls the transcript, and
+  counting that detached a following reader with no input (review of #1600). A script-capable frame without
+  a bridge (none among the app's own frames) keeps the old behavior.
   Pointer provenance survives release long enough for native scrollbar-track animation, keyboard provenance
   covers focus-induced scrolling from interactive transcript controls, and both expire on scroll-end or a
   bounded timeout so later geometry cannot inherit them. Movement that script makes through the scroller's
@@ -1857,6 +1885,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   no-ops, running work queues a follow-up, and idle work prompts. The TODO ID supplies a stable input ID
   for retry deduplication. Internal notification text never becomes a user transcript or visible queue
   entry. A failed notification leaves the saved TODO intact; no client-side execution fallback exists.
+  Composer, workspace creation and Settings pickers open with the current choice selected and visible. The folded shortlist includes the current model under Recent when needed. A model row exposes its full name and provider/ID in the tooltip. Its copy control writes the complete catalog ID and keeps the picker open.
 
 ## Chat Resources
 
@@ -2073,6 +2102,7 @@ pre-prompt compaction pi runs inside `prompt()` before `agent_start`) the footer
 the running `CompactionNotice` row itself carries the spinner, so the beat is never dead air. The trailing Activity fold's live ticker is a *status* line (spinner,
 like a running card header), not a second loader. `data-testid="stream-indicator"` + `data-phase` make
 the lifecycle assertable.
+The footer displays the active SDK run's elapsed time after the first rounded second. It reads the host's `SessionState.runStartedAt` using the same localized duration format as a completed round. The timer stays out of the live region's announcements and disappears with the activity indicator. A snapshot without a start time shows just the phase.
 
 Tool-call intent alone does not mean execution started. `streamStatus` uses the existing tool-result
 status to show `running-tool` only after an executor starts. A pending host interaction suppresses the
