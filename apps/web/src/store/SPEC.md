@@ -647,7 +647,9 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   (`null` until the reader shows or hides the Markdown outline) and **`markdownOutlineSide: "left" |
   "right"`** (default right) are client-local the same way: `shell/markdownOutlinePreference` hydrates and
   persists them, `setMarkdownOutlineVisible` / `setMarkdownOutlineSide` change them, and `applyConfig` never
-  touches them. **`hiddenModels: ModelRef[]`** (`{ provider, id }` pairs) is a client-local model visibility
+  touches them. **`diffWrapLines: boolean`** starts off. The shell hydrates and persists it for the current
+  client. `setDiffWrapLines` updates every source diff, independently of host configuration.
+  **`hiddenModels: ModelRef[]`** (`{ provider, id }` pairs) is a client-local model visibility
   preference with pure **`hydrateHiddenModels(list)`** / **`setModelVisibility(model, visible)`** /
   **`toggleModelVisibility(model)`** actions; the store touches no storage — `chat/modelVisibility`
   hydrates and persists it, and `applyConfig` can never overwrite it. **`selectPickerModels(models,
@@ -774,7 +776,8 @@ the reveal (only while it still carries that tick, so a newer reveal survives), 
 tab's saved `viewState` instead of jumping back to the hit. Like `rendererId` and `viewState`, the reveal
 lives only in this client's tab cache, never in the persisted layout document. Diff-only presentation keeps
 `view` split|inline via
-`setDiffTabView` (split by default) and `ignoreWhitespace` via `setDiffTabIgnoreWhitespace`. Legacy persisted
+`setDiffTabView` and `ignoreWhitespace` via `setDiffTabIgnoreWhitespace`. The stored `view` is the
+reader's explicit choice. Panels measure automatic layout locally while it is absent. Legacy persisted
 `view` on file documents and `rendered` on diff documents are outside the accepted cache shape and are
 ignored on read; no migration state exists. Opened by `ChangesPanel` at the `keep` intent (double click /
 *Open as tab*); a single click opens the **`ChangesTab`** instead. **`ChangesTab`** (`kind: "changes"`, id

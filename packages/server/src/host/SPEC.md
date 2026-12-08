@@ -291,4 +291,7 @@ artifacts.list/restore/discard require live open workspace ownership; restore/di
 The artifact event mapper projects canonical session messages and tool results into the workspace artifact index. Child tools retain an openable parent chat owner.
 
 `fs.reveal` resolves an existing entry in the named worktree before opening the host's file manager.
-The workspace's containment rules apply to the full symlink chain. This request leaves the worktree unchanged.
+The workspace's containment rules apply to the full symlink chain. `fs.openExternally` (v135)
+resolves the named workspace's contained real path, rejects missing and non-regular files and hands
+the file to the host's default application. Both methods enforce the worktree's Git metadata
+restriction and use the request's workspace ID.

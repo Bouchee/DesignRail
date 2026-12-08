@@ -17,6 +17,12 @@ test("the composer lists the accepted SDK model with its verified context and ke
 		});
 		expect(models[0]?.cost).toBeUndefined();
 		await page.getByTestId("model-selector").last().click();
+		await expect(
+			page.getByRole("combobox", {
+				name: "Search models… (append a level: opus high)",
+				exact: true,
+			}),
+		).toBeVisible();
 		const selected = page.locator('[data-testid="model-option"][aria-selected="true"]');
 		await expect(selected).toHaveAttribute("data-model-id", "deepseek-v4.1-flash");
 		await expect(selected).toBeInViewport();

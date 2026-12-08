@@ -12,6 +12,7 @@ export {
 	readFile,
 	readRegularFileBytes,
 	readWorktreeFileBytes,
+	resolveInWorktree,
 	resolveWorktreeEntry,
 	resolveWorktreeFile,
 	resolveWorktreePath,

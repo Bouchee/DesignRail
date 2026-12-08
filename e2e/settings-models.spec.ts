@@ -25,6 +25,11 @@ test("model settings retain the accepted default and expose the Plan review cont
 	await expect(page.getByTestId("settings-cache-warming")).toHaveCount(0);
 	const trigger = page.getByTestId("default-model-row").getByTestId("model-selector");
 	await trigger.click();
+	await expect(
+		page
+			.getByTestId("settings-dialog")
+			.getByRole("combobox", { name: "Search models…", exact: true }),
+	).toBeVisible();
 	const selected = page
 		.getByTestId("settings-dialog")
 		.locator('[data-testid="model-option"][aria-selected="true"]');

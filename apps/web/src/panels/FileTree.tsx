@@ -2,6 +2,7 @@ import {
 	RiFileCopyLine as Copy,
 	RiFileCopy2Line as CopyEntry,
 	RiScissorsCutLine as Cut,
+	RiArrowRightUpLine as OpenTab,
 	RiClipboardLine as Paste,
 	RiDeleteBinLine as Trash,
 } from "@remixicon/react";
@@ -42,7 +43,7 @@ import {
 import { type ResolvedFolderChain, resolveFolderChain } from "./folderChains";
 import { OpenInBrowserMenuItem } from "./OpenInBrowserButton";
 import { KEYBOARD_OPEN, type OpenTabOptions, openFileInTab, treeOpenFocus } from "./openTabs";
-import { RevealInFileManagerMenuItem } from "./RevealMenuItems";
+import { RevealInFileManagerMenuItem, useFileManagerReveal } from "./RevealMenuItems";
 import { TreeRow } from "./TreeRow";
 import { Tree, treeRowKey, useTreeKeys } from "./treeNavigation";
 import { useWorkspaceRead } from "./useWorkspaceRead";
@@ -363,6 +364,7 @@ function FileTreeMenu({
 	const treeKeys = useTreeKeys();
 	const [open, setOpen] = useState(false);
 	const mutations = useAppStore((s) => supportsFileMutations(s.protocolVersion));
+	const reveals = useFileManagerReveal().state !== "unsupported";
 	const moves = useAppStore((s) => supportsArtifacts(s.protocolVersion));
 	const canPaste = useAppStore((s) => s.fileClipboard !== null);
 	return (
@@ -382,17 +384,27 @@ function FileTreeMenu({
 			</ContextMenuTrigger>
 			<ContextMenuContent data-testid="file-tree-actions">
 				{kind === "file" ? (
-					<OpenInBrowserMenuItem
-						workspaceId={workspaceId}
-						path={path}
-						testId="file-tree-open-in-browser"
-					/>
+					<>
+						<ContextMenuItem
+							data-testid="file-tree-open-in-tab"
+							onSelect={() => void openFileInTab(workspaceId, path, "keep")}
+						>
+							<OpenTab />
+							{t("viewer.preview.openInTab")}
+						</ContextMenuItem>
+						<OpenInBrowserMenuItem
+							workspaceId={workspaceId}
+							path={path}
+							testId="file-tree-open-in-browser"
+						/>
+					</>
 				) : null}
 				<RevealInFileManagerMenuItem
 					workspaceId={workspaceId}
 					path={path}
 					testId="file-tree-reveal-os"
 				/>
+				{kind === "file" || reveals ? <ContextMenuSeparator /> : null}
 				<ContextMenuItem
 					data-testid="file-copy-path"
 					onSelect={() => copyWorkspacePath(workspaceId, path, true)}

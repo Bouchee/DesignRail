@@ -130,7 +130,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 134;
+export const PROTOCOL_VERSION = 135;
+export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 135;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 134;
 export const REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION = 133;
 export const CHAT_ATTACHMENTS_PROTOCOL_VERSION = 132;
@@ -480,6 +481,7 @@ export const WS_METHODS = {
 	fsRename: "fs.rename",
 	fsMove: "fs.move",
 	fsReveal: "fs.reveal",
+	fsOpenExternally: "fs.openExternally",
 	artifactsList: "artifacts.list",
 	artifactsRestore: "artifacts.restore",
 	artifactsDiscard: "artifacts.discard",
@@ -1100,6 +1102,7 @@ export interface WsMethodMap {
 		result: { path: string };
 	};
 	"fs.reveal": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.openExternally": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.list": { params: { workspaceId: string }; result: WorkspaceArtifactsSnapshot };
 	"artifacts.restore": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.discard": { params: { workspaceId: string; path: string }; result: Ack };

@@ -38,6 +38,7 @@ import {
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	FS_MUTATIONS_PROTOCOL_VERSION,
+	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
@@ -311,6 +312,12 @@ test("explicit artifact outputs and revealing a worktree entry are pinned to v13
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ARTIFACT_OUTPUTS_PROTOCOL_VERSION);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_REVEAL_PROTOCOL_VERSION);
 	expect(WS_METHODS.fsReveal).toBe("fs.reveal");
+});
+
+test("protocol advertises opening worktree files in the host default application", () => {
+	expect(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION).toBe(135);
+	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION);
 });
 
 test("chat attachments and base-ref resource previews are pinned to v132", () => {

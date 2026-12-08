@@ -1,16 +1,17 @@
-import { afterEach, beforeEach, expect, onTestFinished, test } from "bun:test";
+import { afterEach, beforeEach, expect, onTestFinished, spyOn, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, join, win32 } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
 	assistantMessage,
@@ -591,6 +592,81 @@ test.skipIf(process.platform === "win32")(
 		await expect(
 			handleRequest("fs.reveal", { workspaceId: "wa", path: "shortcut.md" }, CTX),
 		).rejects.toThrow(/escapes the worktree/);
+	},
+);
+
+test("fs.openExternally launches only a regular file in the named worktree", async () => {
+	const other = join(dataDir, "other");
+	mkdirSync(other);
+	mkdirSync(join(other, "folder"));
+	const path = "图 纸, report.bin";
+	const file = join(other, path);
+	writeFileSync(file, new Uint8Array([0, 1, 2]));
+	writeFileSync(join(repo, path), "same name in the other workspace");
+	saveWorkspaces([
+		{ id: "wa", projectId: "p1", name: "a", branch: "a", baseBranch: "main", worktreePath: repo },
+		{ id: "wb", projectId: "p1", name: "b", branch: "b", baseBranch: "main", worktreePath: other },
+	]);
+
+	const spawn = spyOn(Bun, "spawn").mockReturnValue({ unref: () => {} } as ReturnType<
+		typeof Bun.spawn
+	>);
+	onTestFinished(() => spawn.mockRestore());
+	for (const [workspaceId, target, error] of [
+		["missing", path, /Unknown workspace/],
+		["wa", `../other/${path}`, /escapes the worktree/],
+		["wa", ".git/HEAD", /not readable/],
+		["wb", "missing.bin", /Not found/],
+		["wb", "folder", /Not a regular file/],
+	] as const) {
+		await expect(
+			handleRequest("fs.openExternally", { workspaceId, path: target }, CTX),
+		).rejects.toThrow(error);
+	}
+	expect(spawn).not.toHaveBeenCalled();
+
+	expect(await handleRequest("fs.openExternally", { workspaceId: "wb", path }, CTX)).toEqual({
+		ok: true,
+	});
+	const realPath = realpathSync(file);
+	const argv =
+		process.platform === "win32"
+			? ["explorer", `"${win32.normalize(realPath)}"`]
+			: [process.platform === "darwin" ? "open" : "xdg-open", realPath];
+	expect(spawn).toHaveBeenCalledTimes(1);
+	expect(spawn.mock.calls[0]?.[0]).toEqual(argv);
+	expect(spawn.mock.calls[0]?.[1]).toMatchObject({
+		windowsHide: false,
+		windowsVerbatimArguments: process.platform === "win32",
+	});
+});
+
+test.skipIf(process.platform === "win32")(
+	"fs.openExternally refuses links outside the worktree, into Git metadata, or with no target",
+	async () => {
+		const outside = join(dataDir, "outside.bin");
+		writeFileSync(outside, "outside");
+		symlinkSync(outside, join(repo, "outside-link.bin"));
+		symlinkSync(join(repo, ".git", "HEAD"), join(repo, "metadata-link.bin"));
+		symlinkSync(join(repo, "missing.bin"), join(repo, "dangling-link.bin"));
+		saveWorkspaces([
+			{ id: "wa", projectId: "p1", name: "a", branch: "a", baseBranch: "main", worktreePath: repo },
+		]);
+
+		const spawn = spyOn(Bun, "spawn").mockReturnValue({ unref: () => {} } as ReturnType<
+			typeof Bun.spawn
+		>);
+		onTestFinished(() => spawn.mockRestore());
+		for (const [path, error] of [
+			["outside-link.bin", /escapes the worktree/],
+			["metadata-link.bin", /not readable/],
+			["dangling-link.bin", /Not a regular file/],
+		] as const) {
+			await expect(
+				handleRequest("fs.openExternally", { workspaceId: "wa", path }, CTX),
+			).rejects.toThrow(error);
+		}
+		expect(spawn).not.toHaveBeenCalled();
 	},
 );
 

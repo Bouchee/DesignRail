@@ -507,6 +507,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 					className="flex max-h-[var(--radix-popover-content-available-height)] w-[min(360px,calc(100vw-16px))] flex-col p-0"
 				>
 					<Command
+						label={t("chat.modelPicker.searchWithLevel")}
 						className="min-h-0 flex-1 bg-transparent"
 						filter={pickerFilter(groups, groupRow)}
 						defaultValue={query === "" ? initialRow : ""}

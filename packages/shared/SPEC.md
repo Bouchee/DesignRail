@@ -85,7 +85,9 @@ untouched by this utility.
   `spawnDetached()` (fire-and-forget `unref`) over `Bun.spawnSync` / `Bun.spawn`, always
   `windowsHide: true` except where a `spawnDetached` caller passes `windowsHide: false` to launch a GUI
   app whose own window is the point (the file-manager reveal). Bun 1.4.0 maps that option to libuv
-  `UV_PROCESS_WINDOWS_HIDE`; the seam prevents background console spawns from omitting it. The two
+  `UV_PROCESS_WINDOWS_HIDE`; the seam prevents background console spawns from omitting it.
+  Callers that compose their own Windows argument quoting can pass `windowsVerbatimArguments: true`,
+  as the Explorer launchers do. The two
   bespoke bounded runners (`server/subprocess` `runBounded`) sets it directly.
 - **Allowed deps:** Bun/Node runtime, contracts types, and build-only icon dependencies.
 - **Forbidden:** importing `server` / `web` / any `pi` package; being imported by `web` (it carries

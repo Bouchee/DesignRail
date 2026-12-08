@@ -40,6 +40,9 @@ sensitive content.
 The layout-agnostic, store-driven feature views. A panel fills its container and never knows its
 arrangement (so the mobile shell is an additive layer, not a rewrite).
 
+Files, Artifacts, Review and the file and diff headers use one Tab stop per toolbar. Left/Right
+moves between available controls, with Home/End for the endpoints. Menu triggers keep their menu keys.
+
 Files (both modes) and Review keep their fixed toolbars outside a panel-owned `components/QuietScrollArea`
 (Files through `RememberedScrollArea`); Projects and Specs expose content for the shell-owned scroll wrapper
 described in `shell/SPEC.md`.
@@ -387,10 +390,12 @@ treatment.
   reveals only if the active file differs from the persisted `seenActivePath`, and then skips the scroll
   restore so the two cannot fight. Auto-reveal never switches the side tab or the mode. Clicks still open
   the editor. Right-clicking a file or folder row (a touch long-press, or the Context Menu key / Shift+F10 on
-  a focused row) opens its menu: **Open in browser** first for an HTML file from a host at
-  `BROWSER_VIEW_PROTOCOL_VERSION` (v127; `OpenInBrowserMenuItem`, also in the Artifacts row menu after
-  Reveal, and `OpenInBrowserButton` in the file tab's toolbar and, through `ResourceHost.OpenInBrowser`, in
-  every framed preview), then **Copy path** (absolute, through `joinWorkspacePath`) and **Copy relative
+  a focused row) opens its menu. **Open in tab** on file rows keeps the tab instead of opening a
+  preview. **Open in browser** follows for an HTML file from a host at `BROWSER_VIEW_PROTOCOL_VERSION`
+  (v127; `OpenInBrowserMenuItem`, also in the Artifacts row menu after Reveal, and `OpenInBrowserButton`
+  in the file tab's toolbar and, through `ResourceHost.OpenInBrowser`, in every framed preview).
+  System Reveal follows the open actions. Next come **Copy path** (absolute, through
+  `joinWorkspacePath`) and **Copy relative
   path** (worktree-relative). "Open in browser" opens the host's `/view/` URL with `window.open(…,
   "noopener,noreferrer")`: a new tab on the web, the system browser on the desktop
   ([[submodule-server-host]] serves it sandboxed, [[module-desktop]] routes it to the OS). A compacted folder copies its deepest path, matching its label, and copying
@@ -764,7 +769,9 @@ a project picker, the prompt hero, and the reused
   its row. From a search result's row, Escape returns to the results. From other rows it returns to
   the tablist, where Escape closes the dialog. Search and navigation yield to an active IME. Use
   `confirmChoice` on an expensive radio group such as interface language to require Enter to apply
-  a keyboard preview and return to the row. The Settings header keeps a fixed height so the pane
+  a keyboard preview and return to the row. A pending choice keeps its warning fill on hover.
+  Disabled choice cards use the disabled fill, border and text roles, including their labels and icons.
+  The Settings header keeps a fixed height so the pane
   and navigation dividers align on CSS pixels.
   **Shared Settings primitives** keep every page one shape (shell's injected Layout section reuses them):
   `SettingsPageContainer` stacks a page's groups with spacing and a divider drawn only between children
@@ -794,7 +801,9 @@ a project picker, the prompt hero, and the reused
   `aria-describedby`, and is never sent; Escape reverts to the authoritative value; the input carries
   `data-settings-draft-input`; a host echo never overwrites an edit in progress or rolls back to a value a
   newer in-flight save replaces; a rejected save toasts and the field returns to the authoritative value. **`McpSettings`** is the **MCP servers** section
-  (hidden below `MCP_PROTOCOL_VERSION`). It describes the active workspace's project
+  (hidden below `MCP_PROTOCOL_VERSION`). The add and edit forms name text fields and segmented
+  groups in the interface language. They associate each visible field label with its control.
+  The section describes the active workspace's project
   (no active workspace → "Open a workspace to manage its MCP servers") and reads `mcp.list` through
   `transport`'s `watchMcpWorkspace` — on mount, every welcome, a project-trust change, and with bounded
   backoff while a live chat still reports a server `starting`, because the host pushes no connected edge.
@@ -2065,9 +2074,15 @@ menu has closed, because a closing menu returns focus to its row; disabled
   per client (`shell/artifactsPreference.ts`). "Update the DesignRail host" shows only once a welcome reports
   a host older than v125; between sockets the panel keeps its last snapshot.
 - **Reveal in the system file manager** is available for existing file and folder rows in Files and Specs,
-  and live Artifacts and Outputs rows on a v131 host. The same menu action uses the visible row's
-  workspace and path in `fs.reveal` and opens the file manager on the host. Artifacts also keeps Reveal
-  in Files to locate a row within the workbench.
+  and live Artifacts and Outputs rows on a v131 host. File and diff tab menus use the clicked tab's
+  current worktree path. The palette's **Active tab** command uses the active tab's path. The shared
+  action sends the target workspace and path in `fs.reveal`. It uses the host's platform label,
+  hides from connected hosts without support, and stays disabled until the host is reachable. The
+  request helper rechecks reachability and protocol support at dispatch.
+  Artifacts also keeps **Reveal in Files** to locate a row within the workbench.
+- The binary viewer's **Open externally** uses `fs.openExternally` on v135 hosts to open the file in
+  place and reports a rejected request in a toast. It follows the same host availability rules as
+  system Reveal. **Download a copy** continues to use the resource's byte URL.
 - **Chat deep-links remain arrangement-agnostic.** A shell-owned **`LayoutIntent`** names the singleton tool;
   the shell resolves its current side/group, reveals it in place, and selects it locally. `changesRequest`
   and `specRequest` add the one path to focus/open without naming a layout destination. A divider chip that
@@ -2286,8 +2301,12 @@ menu has closed, because a closing menu returns focus to its row; disabled
   whitespace, modified-side copy, and **Split | Inline** only when the selected renderer advertises the
   corresponding capability. It renders one `view-toggle-<renderer suffix>` segment per candidate when the
   registry returns more than one. Renderer choice replaces the old markdown-only `rendered` state; layout
-  and whitespace remain independent diff state. The review tab's toolbar carries the same whitespace and
-  `Split | Inline` controls for every section at once — but, because that toggle is pane-level across every
+  and whitespace remain independent diff state. A tab without an explicit Split/Inline selection
+  adapts to the measured width of its pane in code-font columns. A small dead band preserves the
+  current layout around the threshold. The review pane resolves one layout for its visible content
+  and passes it to every section. A comparison tab follows the same rule. The review tab's toolbar
+  carries the same whitespace, source line wrapping and `Split | Inline` controls for every section
+  at once — but, because that toggle is pane-level across every
   section rather than per-renderer, they follow `DiffPane`'s capability gates collectively: each control
   shows only when at least one file in the scope resolves (by path, through `diffRendererCapabilities`) to a
   renderer advertising it, so an all-Markdown/image/PDF/rich scope hides them instead of offering inert

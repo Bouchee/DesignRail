@@ -44,7 +44,7 @@ client of that contract ([[module-extension-api]]) and is deletable without a co
 - The card imports `extension-api/web`, the package's argument/result **types** (type-only, from
   `@thinkrail/ask-user-question/core`; a value import of server execution stays forbidden in browser code,
   so the result guard `readAskUserQuestionResult` and the answer model in `web/state.ts` are the card's own),
-  `@thinkrail/ui` (`attention-line`, `button`, `dialog`, `dropdown-menu`, `focus`, `keyboard`, `keycaps`, `local-keys`, `textarea`, `utils`),
+  `@thinkrail/ui` (`attention-line`, `button`, `dialog`, `dropdown-menu`, `focus`, `keyboard`, `keycaps`, `local-keys`, `textarea`, `toolbar`, `utils`),
   `@thinkrail/resource-renderers` for Markdown, resource scope and file previews. The compare overlay uses
   the shared `ResourcePreview` and `HtmlViewportSwitch`. Other dependencies are the locales, React and Remix Icon.
 - It never reaches app or host internals. Everything it needs from the chat arrives in
@@ -160,6 +160,9 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   file preview degrades to its path and an Open file link; the plan page provides the session's resource
   scope and `onOpenFile` so previews render there as in chat. A picked file preview is echoed as its path.
   The 240 px fold, the 380 px pane and the 8-line field cap are unconfirmed starting values.
+- Preview frame actions retain their individual Tab stops. The comparison item strip uses one Tab
+  stop with Left/Right and Home/End. Enter or Space displays the focused item. The preview panes
+  pass Left/Right to the comparison body so it can change the displayed item.
 - **Compare overlay** (`compareModel.ts`, `CompareOverlay.tsx`). A near-full-window dialog for comparing a
   single-select question's alternatives, HTML mockups above all, where the 380 px pane shows one at a time
   and comparison was from memory. Its items are **Current** (the question's own preview, never choosable)

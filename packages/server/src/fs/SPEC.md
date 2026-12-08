@@ -40,7 +40,9 @@ classification every content read in the host shares. Agent and review writes ar
   `changes` module's atomic writes. Lexical escapes, every `.git` path segment regardless of letter case,
   and an existing symlink chain whose resolved
   target leaves the worktree are refused; missing leaf paths are allowed so a deleted file can be
-  restored. **`resolveWorktreeEntry(workspaceId, path)`** validates an entry itself rather than what it
+  restored. **`resolveInWorktree(workspaceId, path, true)`** also gives the canonical target
+  in `real`. Host requests that need to use the target itself check its required type before acting.
+  **`resolveWorktreeEntry(workspaceId, path)`** validates an entry itself rather than what it
   points at: containment runs through the parent, so the caller's own `lstat` can reject even an escaping
   leaf symlink without following it, and it also answers that parent's validated real path — what a
   trash claim is verified against (`changes` uses it for its writes and claims). **`readableFileSize(root,
@@ -135,7 +137,7 @@ classification every content read in the host shares. Agent and review writes ar
   fallback and treating
   `null` bytes as absence (`hash`/`byteLength` null, `text: true` — nothing to decode, and the empty
   string it pairs with is valid text).
-- **Public surface (barrel):** `readDir`, `readFile`, `readRegularFileBytes`, `readWorktreeFileBytes`, `resolveWorktreePath`, `readableFileSize`, `resolveWorktreeFile`,
+- **Public surface (barrel):** `readDir`, `readFile`, `readRegularFileBytes`, `readWorktreeFileBytes`, `resolveWorktreePath`, `readableFileSize`, `resolveInWorktree`, `resolveWorktreeFile`,
   `resolveWorktreeEntry`, `workspaceRelativePath`,
   `copyWorktreeEntry`, `deleteWorktreeEntry`, `renameWorktreeEntry`, `moveWorktreeEntry`,
   `classifyBytes`, `CONTENT_SNIFF_BYTES`, `mimeFromPath`,

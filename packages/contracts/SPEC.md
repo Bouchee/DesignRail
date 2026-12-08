@@ -401,8 +401,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   with `ENTRY_EXISTS` instead of renaming, for a folder into itself, and with `MOVE_ACROSS_DEVICES` when
   source and destination are on different file systems), plus `fs.reveal` from
   **`FS_REVEAL_PROTOCOL_VERSION`** (v131): `{ workspaceId, path }` → ack selects the existing entry in
-  the host's OS file manager. A remote browser does not display the host's file manager.
-  the **Artifacts** tool's wire from **`ARTIFACTS_PROTOCOL_VERSION`** (v125): `artifacts.list` (`{ workspaceId }` →
+  the host's OS file manager. From **`FS_OPEN_EXTERNALLY_PROTOCOL_VERSION`** (v135),
+  `fs.openExternally` accepts the same parameters and acknowledges handing a regular worktree
+  file to the host's default application. The launched application runs on the host.
+  The **Artifacts** tool's wire from **`ARTIFACTS_PROTOCOL_VERSION`** (v125): `artifacts.list` (`{ workspaceId }` →
   **`WorkspaceArtifactsSnapshot`**: `dir` (the artifacts folder, `.raildesign/context`), `artifacts`
   (**`WorkspaceArtifact`**: worktree-relative `path`, `state: "live" | "deleted"` — deleted means gone from
   disk but restorable from the host's kept copy — `size`, `changedAt` (a deleted row's deletion

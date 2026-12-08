@@ -29,9 +29,11 @@ import { ArtifactsPanel } from "../panels/ArtifactsPanel";
 import { DiffPane } from "../panels/DiffPane";
 import { FilePane } from "../panels/FilePane";
 import { FilesPanel } from "../panels/FilesPanel";
+import { revealInFileManager } from "../panels/fileTreeActions";
 import { startChatInTab } from "../panels/openChat";
 import { fileComparisonTab, openFileAtLine, openFileInTab } from "../panels/openTabs";
 import { ProjectTree } from "../panels/ProjectTree";
+import { useFileManagerReveal } from "../panels/RevealMenuItems";
 import { ReviewPanel, selectActiveReviewedPath } from "../panels/ReviewPanel";
 import { reviewFlagForPaths, reviewFlags, tabReviewPaths } from "../panels/reviewModel";
 import { SpecsPanel } from "../panels/SpecsPanel";
@@ -358,6 +360,21 @@ function workbenchChromeShortcuts(keybindings: ResolvedKeybindings): WorkbenchCh
 
 export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const t = useT();
+	const reveal = useFileManagerReveal();
+	const revealLabel = t(reveal.label);
+	const revealOffline = reveal.state === "offline" ? t("panels.reveal.offline") : undefined;
+	const revealHidden = reveal.state === "unsupported";
+	const fileReveal = useMemo(
+		() =>
+			revealHidden
+				? undefined
+				: {
+						label: revealLabel,
+						unavailableReason: revealOffline,
+						run: (path: string) => revealInFileManager(workspaceId, path),
+					},
+		[revealHidden, revealLabel, revealOffline, workspaceId],
+	);
 	const status = useAppStore((state) => state.status);
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const canRenameChat = useAppStore(selectCanRenameChat);
@@ -962,6 +979,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				renderLeftRailFooter={renderShortcutsRailButton}
 				renderTabBody={renderTabBody}
 				renderTabAdornment={renderTabAdornment}
+				{...(fileReveal ? { fileReveal } : {})}
 				renderToolBody={renderToolBody}
 				renderEmptyCenter={renderEmptyCenter}
 				renderCenterActions={renderCenterActions}

@@ -94,6 +94,7 @@ import { selectDirectory } from "../dialog";
 import {
 	listAvailableEditors,
 	openEditor,
+	openWithDefaultApp,
 	revealInFileManager,
 	revealItemInFileManager,
 } from "../editors";
@@ -107,6 +108,7 @@ import {
 	readDir,
 	readFile,
 	renameWorktreeEntry,
+	resolveInWorktree,
 	resolveWorktreeFile,
 } from "../fs";
 import {
@@ -868,6 +870,13 @@ const handlers: WsHandlers = {
 			.object({ workspaceId: z.string().min(1), path: z.string().min(1) })
 			.parse(params);
 		revealItemInFileManager(resolveWorktreeFile(workspaceId, path));
+		return { ok: true };
+	},
+	"fs.openExternally": (params) => {
+		const { workspaceId, path } = z
+			.object({ workspaceId: z.string().min(1), path: z.string().min(1) })
+			.parse(params);
+		openWithDefaultApp(resolveInWorktree(workspaceId, path, true).real);
 		return { ok: true };
 	},
 	"artifacts.list": (params) => {

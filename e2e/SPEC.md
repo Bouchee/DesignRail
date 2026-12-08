@@ -444,6 +444,10 @@ Escape in Plan's add-task returns to its button and Show step focuses the step; 
 keeps focus across its two renderings and an entry focuses its heading; One file's Next disabling at the
 last file hands focus to Prev; and the safety net lands a removed unmarked control on its region's landing
 target while a control the user clicked away from never pulls focus back.
+`keyboard-toolbars.spec.ts` covers the Files header's Tab entry and exit, Left/Right wrapping and
+Home/End, the Artifacts menu's arrow entry and Escape return, and Escape from a side header to the chat
+feed in Chromium and WebKit.
+
 `keyboard-trees.spec.ts` pins the sidebar trees' keyboard model: the Files tree is one Tab stop that
 arrows, Home/End, →/← and h/j/k/l walk (another letter does nothing); `S` opens the labelled search field,
 which highlights the matches, steps ↓/↑ with wrap, keeps the row on Enter, returns to the start row on Esc

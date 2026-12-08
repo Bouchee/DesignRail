@@ -227,6 +227,7 @@ export function ModelSelector({
 				className="flex max-h-[var(--radix-popover-content-available-height)] w-340 max-w-[var(--radix-popover-content-available-width)] flex-col p-0"
 			>
 				<Command
+					label={t("chat.modelPicker.search")}
 					className="min-h-0 flex-1 bg-transparent"
 					filter={pickerFilter(groups, groupRow)}
 					defaultValue={initialRow}
