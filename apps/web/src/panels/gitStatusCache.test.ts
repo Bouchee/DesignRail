@@ -4,14 +4,17 @@ import type { GitStatus } from "@thinkrail/contracts";
 type Reply = { resolve: (status: GitStatus) => void; reject: (error: unknown) => void };
 const replies: Reply[] = [];
 const actualTransport = await import("../transport");
-mock.module("../transport", () => ({
-	...actualTransport,
-	getTransport: () => ({
-		request: () =>
+const transport = {
+	request: mock(
+		(_method: string, _params: unknown) =>
 			new Promise<GitStatus>((resolve, reject) => {
 				replies.push({ resolve, reject });
 			}),
-	}),
+	),
+};
+mock.module("../transport", () => ({
+	...actualTransport,
+	getTransport: () => transport,
 }));
 
 const { RequestError } = actualTransport;
@@ -44,8 +47,28 @@ test("a vanished commit forgets its entry", async () => {
 	expect(peekGitStatus("ws-a", scope, "")).toBeNull();
 });
 
-test("an older reply that lands last does not overwrite a newer one", async () => {
+test("concurrent reads share one request until it settles", async () => {
+	const files = readGitStatus("ws-joined", branch, "main");
+	const review = readGitStatus("ws-joined", branch, "main");
+	const calls = replies.splice(0);
+	for (const call of calls) call.resolve(status("shared"));
+	expect(await Promise.all([files, review])).toEqual([status("shared"), status("shared")]);
+	expect(calls).toHaveLength(1);
+	expect(transport.request).toHaveBeenLastCalledWith("git.status", {
+		workspaceId: "ws-joined",
+		scope: branch,
+	});
+	expect(await read("ws-joined", branch, "main")).toEqual(status("ws-joined:main"));
+});
+
+test("an older tick's reply that lands last does not overwrite a newer one", async () => {
 	const older = readGitStatus("ws-order", branch, "main");
+	useAppStore.setState(({ fsChangesByWorkspace }) => ({
+		fsChangesByWorkspace: {
+			...fsChangesByWorkspace,
+			"ws-order": { tick: 1, paths: ["a.txt"], truncated: false },
+		},
+	}));
 	const newer = readGitStatus("ws-order", branch, "main");
 	const [first, second] = replies.splice(0, 2);
 	second?.resolve(status("newer"));
@@ -53,6 +76,49 @@ test("an older reply that lands last does not overwrite a newer one", async () =
 	first?.resolve(status("older"));
 	await older;
 	expect(peekGitStatus("ws-order", branch, "main")?.branch).toBe("newer");
+});
+
+test("a shared failure preserves prior status and releases the request for a retry", async () => {
+	const cached = await read("ws-retry", branch, "main");
+	const a = readGitStatus("ws-retry", branch, "main");
+	const b = readGitStatus("ws-retry", branch, "main");
+	const settled = Promise.allSettled([a, b]);
+	const calls = replies.splice(0);
+	const error = new Error("connection timed out");
+	for (const call of calls) call.reject(error);
+	expect(await settled).toEqual([
+		{ status: "rejected", reason: error },
+		{ status: "rejected", reason: error },
+	]);
+	expect(calls).toHaveLength(1);
+	expect(peekGitStatus("ws-retry", branch, "main")).toEqual(cached);
+	expect(await read("ws-retry", branch, "main")).toEqual(cached);
+});
+
+test("disconnect and reconnect isolate old successes, errors and pending requests", async () => {
+	const store = useAppStore.getState();
+	store.setStatus("connected");
+	const scope = { kind: "commit", sha: "abc" } as const;
+	const cached = await read("ws-reconnect", scope, "");
+	const connected = readGitStatus("ws-reconnect", scope, "");
+	const first = replies.shift();
+	store.setStatus("disconnected");
+	const offline = readGitStatus("ws-reconnect", scope, "");
+	const second = replies.shift();
+	first?.resolve(status("stale"));
+	await connected;
+	expect(peekGitStatus("ws-reconnect", scope, "")).toEqual(cached);
+	store.setStatus("connected");
+	const fresh = readGitStatus("ws-reconnect", scope, "");
+	const third = replies.shift();
+	second?.reject(new RequestError("UNKNOWN_COMMIT", "gone offline"));
+	await expect(offline).rejects.toThrow("gone offline");
+	expect(peekGitStatus("ws-reconnect", scope, "")).toEqual(cached);
+	const joined = readGitStatus("ws-reconnect", scope, "");
+	expect(replies).toHaveLength(0);
+	third?.resolve(status("fresh"));
+	expect(await Promise.all([fresh, joined])).toEqual([status("fresh"), status("fresh")]);
+	expect(peekGitStatus("ws-reconnect", scope, "")).toEqual(status("fresh"));
 });
 
 test("the cache keeps only the most recently used entries", async () => {
@@ -69,9 +135,13 @@ test("the cache keeps only the most recently used entries", async () => {
 test("removing a workspace drops its entries", async () => {
 	await read("ws-gone", branch, "main");
 	await read("ws-kept", branch, "main");
+	const pending = readGitStatus("ws-gone", branch, "main");
+	const reply = replies.shift();
 	useAppStore.setState({
 		removedWorkspaceIds: { ...useAppStore.getState().removedWorkspaceIds, "ws-gone": true },
 	});
+	reply?.resolve(status("removed"));
+	await pending;
 	expect(peekGitStatus("ws-gone", branch, "main")).toBeNull();
 	expect(peekGitStatus("ws-kept", branch, "main")).not.toBeNull();
 	await read("ws-gone", branch, "main");

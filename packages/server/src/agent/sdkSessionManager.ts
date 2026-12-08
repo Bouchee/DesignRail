@@ -145,6 +145,12 @@ import {
 	requirementsSkill,
 } from "./requirementsTools";
 import {
+	anchorIndex,
+	type InterruptionAnchor,
+	makeResourceNotice,
+	resourceNotices,
+} from "./resourceInterruptions";
+import {
 	SANDBOX_ARCHIVE_BYTES,
 	SandboxMemory,
 	SandboxMemoryRunner,
@@ -209,6 +215,7 @@ interface PendingDesignReview {
 }
 
 interface ActiveRun {
+	interruptionAnchor?: InterruptionAnchor;
 	designReview?: PendingDesignReview;
 	state?: RunState<SessionContext, SessionAgent>;
 	sandbox?: UnixLocalSandboxSession;
@@ -349,11 +356,11 @@ function publishDialog(request: ExtUiRequest): void {
 		),
 	);
 }
-function childApproval(entry: Entry): ApprovalRequest | undefined {
+function childApproval(entry: Entry, children?: SessionRecord[]): ApprovalRequest | undefined {
 	if (entry.store.record.childRun) return undefined;
 	let candidates: SessionRecord[];
 	try {
-		candidates = childRecords(entry);
+		candidates = children ?? childRecords(entry);
 	} catch (error) {
 		if (
 			error &&
@@ -382,10 +389,10 @@ function childApproval(entry: Entry): ApprovalRequest | undefined {
 			}
 		: undefined;
 }
-function visibleState(entry: Entry): SessionState {
+function visibleState(entry: Entry, children?: SessionRecord[]): SessionState {
 	const state = structuredClone(entry.store.record.state);
 	if (!state.needsInput) {
-		const request = childApproval(entry);
+		const request = childApproval(entry, children);
 		if (request) state.needsInput = { kind: "dialog", interactionId: request.id, request };
 	}
 	if (state.needsInput?.kind === "dialog") {
@@ -424,7 +431,7 @@ function idleState(): SessionState {
 		backgroundWork: false,
 	};
 }
-function stateRecord(entry: Entry): SessionStateRecord {
+function stateRecord(entry: Entry, children?: SessionRecord[]): SessionStateRecord {
 	const record = entry.store.record;
 	const title = stripAnsi(record.title ?? "").trim();
 	const firstPrompt = firstPromptOfTexts(
@@ -436,7 +443,7 @@ function stateRecord(entry: Entry): SessionStateRecord {
 		sessionId: record.sessionId,
 		workspaceId: record.workspaceId,
 		projectId: projectOf(record.workspaceId) ?? "",
-		state: visibleState(entry),
+		state: visibleState(entry, children),
 		...(title ? { title } : {}),
 		...(firstPrompt ? { firstPrompt } : {}),
 	};
@@ -542,9 +549,9 @@ function textOf(content: unknown): string {
 		)
 		.join("\n");
 }
-function summaryOf(entry: Entry): SessionSummary {
+function summaryOf(entry: Entry, children?: SessionRecord[]): SessionSummary {
 	const record = entry.store.record;
-	const state = stateRecord(entry);
+	const state = stateRecord(entry, children);
 	return {
 		sessionId: record.sessionId,
 		workspaceId: record.workspaceId,
@@ -932,12 +939,13 @@ async function waitForToolResponse(
 	).get(call.name);
 	if (!policy) throw new Error("The interactive tool is unavailable");
 	policy.validateArgs?.(args);
-	if (
-		Object.values(entry.store.record.toolResponses).some(
-			(answer) => answer.runId === run.id && answer.toolCallId === call.callId,
-		)
-	)
+	const receipt = Object.values(entry.store.record.toolResponses).find(
+		(receipt) => receipt.runId === run.id && receipt.toolCallId === call.callId,
+	);
+	if (receipt) {
+		if (!isSupersededAnswer(receipt.response)) run.interruptionAnchor = { answer: call.callId };
 		return;
+	}
 	const saved = entry.store.record.pendingToolResponse;
 	if (saved?.runId === run.id && saved.toolCallId === call.callId && saved.agentNode !== agentNode)
 		throw new Error("The pending question belongs to another agent");
@@ -1044,6 +1052,7 @@ export function respondToTool(
 		delete record.pendingToolResponse;
 		record.state.needsInput = null;
 	});
+	run.interruptionAnchor = { answer: toolCallId };
 	emit(entry, { type: "message_end", message });
 	delete run.toolResponse;
 	notifyState(entry);
@@ -1462,6 +1471,7 @@ function queueResourceCompletion(
 	text: string,
 	customType: string,
 	details: unknown,
+	userTriggered = false,
 ): void {
 	assertAdditionalInputAllowed(parent);
 	if (
@@ -1484,6 +1494,7 @@ function queueResourceCompletion(
 		record.messages.push(message);
 		record.queue.push({
 			id: `resource-input-${id}`,
+			...(userTriggered ? { userTriggered: true } : {}),
 			kind: "followUp",
 			state: "pending",
 			text,
@@ -1531,6 +1542,7 @@ function finishChild(child: Entry, status: ChildRunRecord["status"], reason?: st
 			record.childRun.status = status;
 			record.childRun.finishedAt = Date.now();
 			record.state.execution = "idle";
+			delete record.state.runStartedAt;
 			record.state.needsInput = null;
 			record.state.completion = {
 				completionId: record.state.runId ?? record.sessionId,
@@ -1712,7 +1724,12 @@ async function childTools(entry: Entry, run: ActiveRun): Promise<Tool<SessionCon
 								content: metadata.task,
 								timestamp: Date.now(),
 							});
-							current.state = { ...idleState(), execution: "running", runId: childRun.id };
+							current.state = {
+								...idleState(),
+								execution: "running",
+								runId: childRun.id,
+								runStartedAt: Date.now(),
+							};
 						});
 					const model = child.store.record.model;
 					if (!model) throw new Error("Child model is unavailable");
@@ -2297,11 +2314,16 @@ export function setAgentTitleHost(host: AgentTitleHost | undefined): void {
 }
 function titleTools(entry: Entry, run: ActiveRun): Tool[] {
 	if (!titleHost || entry.store.record.childRun) return [];
+	const record = entry.store.record;
+	const missing = record.title?.trim() ? [] : ["chat_title"];
+	if (titleHost.workspaceNeedsName(record.sessionId)) missing.push("workspace_name", "branch");
 	return [
 		tool({
 			errorFunction: null,
 			name: "set_title",
-			description: `Set a concise chat title. ${titleHost.workspaceNeedsName(entry.store.record.sessionId) ? "Also supply workspace_name and branch for the unnamed workspace." : "Existing user names are preserved."}`,
+			description: missing.length
+				? `Naming is pending. For any request asking for work, however small, call set_title with ${missing.join(", ")} before your other tools, after reading a linked ticket or PR if needed. This includes a quick code question or one-line edit even when no workflow applies. A greeting or message with no task is exempt. Use concise names.`
+				: "Set a concise name. Existing chat and workspace names are preserved.",
 			parameters: z.object({
 				chat_title: z.string().nullable().optional(),
 				workspace_name: z.string().nullable().optional(),
@@ -2520,6 +2542,7 @@ export async function sendReviewFixToSession(
 	sessionId: string,
 	text: string,
 	details: unknown,
+	origin: "automatic" | "user" = "automatic",
 ): Promise<void> {
 	const entry = mustGet(sessionId);
 	assertAdditionalInputAllowed(entry);
@@ -2531,7 +2554,14 @@ export async function sendReviewFixToSession(
 	return new Promise<void>((resolveFix, rejectFix) => {
 		entry.fixCompletions?.set(inputId, { resolve: resolveFix, reject: rejectFix });
 		try {
-			queueResourceCompletion(entry, messageId, text, "review-fix-request", details);
+			queueResourceCompletion(
+				entry,
+				messageId,
+				text,
+				"review-fix-request",
+				details,
+				origin === "user",
+			);
 			if (!entry.store.record.messages.some((message) => message.id === messageId))
 				throw new Error("The review fix was not accepted");
 		} catch (error) {
@@ -2578,6 +2608,7 @@ function reconcileStoredChildren(parent: Entry): void {
 				current.childRun.completionDelivered = true;
 			}
 			current.state.execution = "idle";
+			delete current.state.runStartedAt;
 			current.state.needsInput = null;
 			current.state.completion = {
 				completionId: current.state.runId ?? current.sessionId,
@@ -3504,6 +3535,57 @@ function commitHandoffOwner(entry: Entry, run: ActiveRun, node: string): void {
 	notifyState(entry);
 }
 
+function interruptionHistory(
+	entry: Entry,
+	run: ActiveRun,
+	input: AgentInputItem[],
+): AgentInputItem[] {
+	const { record } = entry.store;
+	if (record.childRun) return input;
+	let notices = resourceNotices(record.messages);
+	const anchor = run.interruptionAnchor;
+	if (anchor && anchorIndex(input, anchor) >= 0) {
+		const unadmitted = notices.filter(
+			(row) => !Object.hasOwn(record.inputItems, row.id) && anchorIndex(input, row.anchor) < 0,
+		);
+		if (unadmitted.length) {
+			entry.store.update((record) => {
+				for (const row of unadmitted) {
+					const message = record.messages.find((message) => message.id === row.messageId);
+					if (message?.role === "custom")
+						message.details = { version: 1, anchor, resourceIds: row.resourceIds };
+				}
+			});
+		} else {
+			const scope = resourceScope(entry);
+			const current = ownedResourceSnapshots(entry);
+			const notice = makeResourceNotice(
+				anchor,
+				new Set(notices.flatMap((row) => row.resourceIds)),
+				[
+					...resourceHistoryOf(scope, "command", current).finished,
+					...resourceHistoryOf(scope, "subagent", current).finished,
+				],
+			);
+			if (notice)
+				entry.store.update((record) => {
+					record.messages.push(notice);
+				});
+		}
+		notices = resourceNotices(entry.store.record.messages);
+		delete run.interruptionAnchor;
+	}
+	if (!notices.length) return input;
+	const result = [...input];
+	for (const notice of notices) {
+		if (result.some((item) => item.id === notice.id)) continue;
+		const index = anchorIndex(result, notice.anchor);
+		if (index >= 0)
+			result.splice(index + 1, 0, { role: "user", id: notice.id, content: notice.content });
+	}
+	return result;
+}
+
 /** Applies the current agent's Handoff history policy to the model request; the Session keeps all. */
 function modelHistoryView(
 	entry: Entry,
@@ -3728,7 +3810,15 @@ async function executeRun(
 					entry.store.update((record) => {
 						delete record.runCheckpoint;
 					});
-				return { ...modelData, input: modelHistoryView(entry, run, agent, modelData.input) };
+				return {
+					...modelData,
+					input: modelHistoryView(
+						entry,
+						run,
+						agent,
+						interruptionHistory(entry, run, modelData.input),
+					),
+				};
 			},
 		};
 		const runner = run.memory
@@ -4201,6 +4291,7 @@ async function executeRun(
 					delete run.approval;
 				}
 				entry.store.record.state.execution = "idle";
+				delete entry.store.record.state.runStartedAt;
 				entry.store.record.state.needsInput = null;
 				entry.store.record.state.completion =
 					terminal.stopReason === "aborted"
@@ -4561,6 +4652,7 @@ export function sendHostMessageToSession(
 		record.messages.push(message);
 		record.queue.push({
 			id: `host-input-${details.operationId}`,
+			userTriggered: true,
 			kind: "followUp",
 			state: "pending",
 			text,
@@ -4936,7 +5028,10 @@ function promptEntry(
 		content: images?.length ? [{ type: "text", text }, ...images] : text,
 		timestamp: Date.now(),
 	};
-	const queuedInput = entry.store.record.queue.some((input) => input.id === id);
+	const queued = entry.store.record.queue.find((input) => input.id === id);
+	const queuedInput = !!queued;
+	if ((!queued?.internal || queued.userTriggered) && !isControlMessage(text))
+		run.interruptionAnchor = { prompt: id };
 	const backgroundWork =
 		ownedResourceSnapshots(entry).some(resourceIsLive) || !!entry.reviewScopes?.size;
 	const firstSeq = entry.store.record.eventSeq + 1;
@@ -4950,6 +5045,7 @@ function promptEntry(
 			...idleState(),
 			execution: "running",
 			runId: run.id,
+			runStartedAt: message.timestamp,
 			queuedCount: record.queue.filter((input) => !input.internal).length,
 			backgroundWork,
 		};
@@ -5127,6 +5223,7 @@ export async function ensureSessionAttached(
 	) {
 		entry.store.update((current) => {
 			current.state.execution = "idle";
+			delete current.state.runStartedAt;
 			current.state.needsInput = null;
 			current.state.completion = {
 				completionId: current.state.runId ?? randomUUID(),
@@ -5244,16 +5341,33 @@ export const sessionImageSource: ImageSource = {
 		return null;
 	},
 };
+function sessionListing() {
+	const roots = new Map<string, SessionRecord[]>();
+	const children = new Map<string, SessionRecord[]>();
+	for (const disk of listSessionRecords()) {
+		const record = sessions.get(disk.sessionId)?.store.record ?? disk;
+		const groups = record.childRun ? children : roots;
+		const key = record.childRun?.parentSessionId ?? record.workspaceId;
+		const group = groups.get(key);
+		if (group) group.push(record);
+		else groups.set(key, [record]);
+	}
+	return (workspaceId: string, cwd: string) => {
+		const directory = resolve(cwd);
+		return (roots.get(workspaceId) ?? [])
+			.filter((record) => record.cwd === directory)
+			.map((record) =>
+				summaryOf(
+					sessions.get(record.sessionId) ?? { store: new PersistentSession(record) },
+					children.get(record.sessionId)?.filter((child) => child.workspaceId === workspaceId) ??
+						[],
+				),
+			)
+			.sort((a, b) => b.updatedAt - a.updatedAt);
+	};
+}
 export async function listSessions(workspaceId: string, cwd: string): Promise<SessionSummary[]> {
-	const records = listSessionRecords().filter(
-		(record) =>
-			!record.childRun && record.workspaceId === workspaceId && record.cwd === resolve(cwd),
-	);
-	return records
-		.map((record) =>
-			summaryOf(sessions.get(record.sessionId) ?? { store: new PersistentSession(record) }),
-		)
-		.sort((a, b) => b.updatedAt - a.updatedAt);
+	return sessionListing()(workspaceId, cwd);
 }
 export interface SessionStateWorkspace {
 	id: string;
@@ -5264,8 +5378,10 @@ export async function listSessionStates(
 	workspaces: readonly SessionStateWorkspace[],
 ): Promise<SessionStateRecord[]> {
 	const records: SessionStateRecord[] = [];
+	if (!workspaces.length) return records;
+	const summaries = sessionListing();
 	for (const workspace of workspaces)
-		for (const summary of await listSessions(workspace.id, workspace.cwd))
+		for (const summary of summaries(workspace.id, workspace.cwd))
 			records.push({
 				sessionId: summary.sessionId,
 				workspaceId: workspace.id,

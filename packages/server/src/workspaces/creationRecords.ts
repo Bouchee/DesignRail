@@ -1,8 +1,8 @@
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 import type { WorkspaceCreation, WorkspaceCreationRemoved } from "@thinkrail/contracts";
-import { canonicalPath } from "../git";
 import {
 	loadWorkspaceCreations,
+	realThroughAncestors,
 	saveWorkspaceCreations,
 	type WorkspaceCreationRecord,
 } from "../persistence";
@@ -82,10 +82,10 @@ export function deleteCreation(id: string): WorkspaceCreationRecord | undefined 
 }
 
 export function creationOwnsPath(path: string): boolean {
-	const wanted = canonicalPath(path);
+	const wanted = realThroughAncestors(path);
 	return loadWorkspaceCreations().some((record) => {
-		const rel = relative(canonicalPath(record.worktreePath), wanted);
-		return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+		const rel = relative(realThroughAncestors(record.worktreePath), wanted);
+		return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 	});
 }
 

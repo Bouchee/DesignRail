@@ -45,7 +45,7 @@ Durable host state—projects, workspaces, cross-frontend app config, terminal c
   (`<dataDir>/chats`) names the reserved folder: `isUnderChatsRoot()` is the lexical test for spellings
   DesignRail stored, `landsInChatsRoot()` the door policy for a path someone typed or picked
   (lexical, or canonical through the nearest existing ancestors — [[submodule-server-projects]]).
-- **Public surface (barrel):** `dataDir`, `chatsRoot`, `isUnderChatsRoot`, `landsInChatsRoot`, `loadChats`, `chatsStoreProblem` (+ `ChatsStoreProblem`),
+- **Public surface (barrel):** `dataDir`, `chatsRoot`, `isUnderChatsRoot`, `landsInChatsRoot`, `realThroughAncestors` (physical path through the nearest existing directory), `loadChats`, `chatsStoreProblem` (+ `ChatsStoreProblem`),
   `isChatsContainer`, `isChatWorkspace`, `PersistedChats`, `CHATS_FILE_VERSION`, the data-folder helpers above, project/workspace/config and terminal-catalog load-save operations, session receipt load-save operations.
 
 - **Allowed deps:** `contracts` (`Project`, `Workspace`, `AppConfig`, `HostEnvironment`, `LayoutPreset`, `DEFAULT_CONFIG`,

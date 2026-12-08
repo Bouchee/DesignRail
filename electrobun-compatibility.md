@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: Electrobun compatibility — host adaptations and upgrade removal gates
 parent: architecture
-references: [module-desktop, submodule-desktop-updates, module-ci-release, module-artifact-tests]
+references: [module-desktop, submodule-desktop-updates, module-ci-release, module-artifact-tests, module-browser-e2e]
 tags: [electrobun, hutch, compatibility]
 ---
 
@@ -131,6 +131,8 @@ product contract (it then guards upstream's behavior instead).
 - **macOS signing from the expanded `.app.tar.zst`.** Owner [[module-ci-release]], `build-binary`.
   **Removal gate:** Hutch writes final version metadata before `postBuild` and exposes the uncompressed
   app before `postWrap`. Verify the private signing qualification.
+
+- **Desktop startup under Xvfb.** Owner [[module-browser-e2e]], `desktopStartup.ts`. A live Electrobun launcher can hang while opening its X display and never publish the host origin. The desktop runner reports whether `xdpyinfo` answers, reaps the launcher and its descendants, and retries startup once. **Removal gate:** verify sustained first-attempt readiness on Linux CI after an Electrobun or virtual-display fix.
 
 ## Removed
 

@@ -20,7 +20,7 @@ It consumes finished artifacts; it does not build the application or supply appl
 - **Owns:** artifact locators, isolated environments, native/installer smoke entrypoints, shared host
   probes, their fixtures and helper unit tests, and the public build action's desktop packaging-invocation
   and artifact-collector contract tests.
-- **Public surface:** `locateDesktopLauncher`, `waitForDocument`, `within`
+- **Public surface:** `locateDesktopLauncher`, `reapProcess`, `waitForDocument`, `within`
 - **Allowed deps:** contracts for the current wire protocol version; CLI's public artifact-name helper;
   server's sanctioned history-fixture export; shared
   release identity, its Windows file identity and icon, and retrying teardown; `resedit` to read Windows
@@ -32,7 +32,7 @@ It consumes finished artifacts; it does not build the application or supply appl
   production packages importing this package, or real-user state mutation during tests.
 
 The root smoke commands execute the CLI, desktop and installer entrypoints directly. Browser E2E
-orchestration stays in [[module-browser-e2e]] and imports the pure locator, ready-document poller and timer-clearing `within` deadline through this package's barrel.
+orchestration stays in [[module-browser-e2e]] and imports the locator, owned process-tree cleanup, ready-document poller and timer-clearing `within` deadline through this package's barrel.
 Unit tests and strict typechecking use ordinary workspace Turbo tasks; there is no package build step,
 SDK preparation, declaration generation, or Playwright test discovery here. Product unit tests remain
 with their owning modules. The process-tree lifecycle test reads a fixture pid file only once it parses as
@@ -73,7 +73,9 @@ Each executable must pass two checks, and each fails the release before publicat
 
 The resource-directory walk is local because `pe-library` refuses Bun's `.bun` section after `.rsrc`;
 `resedit` parses the icon-group and version structures.
-Native desktop smoke loads the real UI and verifies route/preload messaging plus the production external
+Native desktop smoke loads the real UI and verifies route/preload messaging, the remembered page zoom (the UI
+launch seeds `page-zoom.json` at 80% beside its `routes.json`, and the launcher's page-zoom probe must read
+back 0.8 after the `dom-ready` restore), plus the production external
 navigation path against a cross-origin loopback server that stands in for the internet. A scripted
 navigation, a plain link, a `_blank` link and `window.open` must each record exactly one external open and
 no main-frame commit (`did-commit-navigation`) to their URL, so the window never left its origin. A request

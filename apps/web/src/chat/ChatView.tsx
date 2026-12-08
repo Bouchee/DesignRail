@@ -50,7 +50,7 @@ import {
 	type SubmitBehavior,
 } from "./Composer";
 import { DEFAULT_DOCK_FOLD, type DockFold, dockCollapsed, withDockCollapsed } from "./dockFold";
-import { mentionLookup } from "./fileTargets";
+import { mentionLookup, type OpenChatFile } from "./fileTargets";
 import { HistoryOverlay } from "./HistoryOverlay";
 import { awaitingToolCallIdOf } from "./interactionState";
 import { McpServerDetail } from "./McpServerDetail";
@@ -98,7 +98,7 @@ export default function ChatView({
 }: {
 	sessionId: string;
 	workspaceId: string;
-	onOpenFile?: ((path: string) => void) | undefined;
+	onOpenFile?: OpenChatFile | undefined;
 	landingChord: string;
 }) {
 	const t = useT();

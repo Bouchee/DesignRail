@@ -30,6 +30,8 @@ configuration; CSS caps the SVG to its available width. Strict security, theme h
 limits remain in force.
 Syntax parsing does not prove SVG layout success.
 
+Inline diagrams retain their natural height up to `min(60vh, 480px)`. Clipped diagrams provide zoom, drag-to-pan, reset and fullscreen controls. Scaling does not change the viewport height, and wheel scrolling remains with the surrounding document. Small diagrams show only the fullscreen control.
+
 ## Mermaid state
 
 Lazy parser initialization installs a temporary DOM.

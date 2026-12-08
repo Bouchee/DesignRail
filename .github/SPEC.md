@@ -80,8 +80,8 @@ not an artifact replay.
 
 Browser jobs retry the Playwright browser download a bounded number of times, a network fault that otherwise
 ejects an entry from the merge queue; inside a job Playwright retries a failed test once on CI (source and
-artifact configs alike), a test that passes on that retry is reported flaky and does not fail the job, and
-no job is re-run automatically. They install Chromium without `--with-deps`: the runner image already
+artifact configs alike). CI uploads the HTML report after a failure or a pass on retry. Its `FLAKY.txt` lists
+the tests that passed on retry. The jobs install Chromium without `--with-deps`: the runner image already
 carries its shared libraries, and the extra apt packages (CJK/Thai/X fonts) feed no assertion while their
 Ubuntu-mirror download was the slowest step of the job, often for minutes. A missing library fails
 Chromium's launch loudly. The one exception is the source no-agent E2E job, which also runs the
@@ -128,9 +128,8 @@ saved on a PR or merge-group ref is private to that ref, so the `CI cache` workf
 push to main, on the runner image each consumer pins, the one scope every PR and merge group can restore. The install step is bounded at ten minutes: a
 mirror that trickles bytes never trips apt's own timeouts and would otherwise hold the job for hours. The
 jobs start Xvfb as their own step and proceed only once an X client connects to the exported `DISPLAY`; a
-server that never answers is restarted a bounded number of times, then fails the job. Beyond the suites'
-single Playwright retry, only the virtual display is retried: once it is proven, the smoke and browser tests
-get no further environment retries.
+server that never answers is restarted a bounded number of times, then fails the job. After Xvfb is ready, the desktop E2E
+runner can relaunch a still-running desktop once if it fails to publish its host origin within 30 seconds.
 
 A platform's native behavior is proven only on that platform. Windows remains a PR gate because its
 executable, environment, path, and trash behavior differs materially from POSIX hosts. Its subprocess unit

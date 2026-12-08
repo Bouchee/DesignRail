@@ -146,6 +146,7 @@ are ambiguous between the web URL parser and Git, so validation never accepts on
 executes another. Git uses the host's existing
 credential helpers and SSH configuration; no credentials are collected by ThinkRail. The parent must
 already be a directory. Every existing destination (including an empty directory or symlink) rejects.
+Validation errors carry typed reasons and safe interpolation parameters for client-side localization.
 An exclusive mkdir reserves the destination before Git starts. Failures and cancellation clean only that
 reservation, checking its filesystem identity before deletion; a replacement entry is never removed.
 Clone is asynchronous, has a 30-minute deadline, and cancellation waits for process teardown before

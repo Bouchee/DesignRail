@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
@@ -12,8 +12,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Workspace } from "@thinkrail/contracts";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
+import * as gitService from "../git";
 import { setSyncGitTimeoutForTests } from "../git";
 import { createWorkspace } from "./creations";
 import {
@@ -37,6 +39,7 @@ import {
 	setWorkspaceReview,
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
+	setWorktreeDirectoryResolver,
 	syncWorkspaceBranch,
 	unsettleWorkspace,
 	type WorkspaceLifecycleEvent,
@@ -101,9 +104,132 @@ beforeEach(() => {
 
 afterEach(() => {
 	setWorkspacePublisher(null);
+	setWorktreeDirectoryResolver(null);
 	rmSync(dataDir, { recursive: true, force: true });
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+});
+
+test("a configured worktree directory takes new managed worktrees as <root>/<slug>/<branch>", async () => {
+	const root = join(dataDir, "nearby");
+	setWorktreeDirectoryResolver(() => root);
+	const ws = await createWorkspace("p1");
+	expect(ws.worktreePath).toBe(join(root, "repo", ws.branch));
+	expect(existsSync(join(ws.worktreePath, "README.md"))).toBe(true);
+	expect(existsSync(join(dataDir, "worktrees"))).toBe(false);
+});
+
+test("an empty or non-absolute worktree directory falls back to the data-dir default", async () => {
+	const values = [undefined, "", "  ", "relative/worktrees"];
+	for (const [index, value] of values.entries()) {
+		setWorktreeDirectoryResolver(() => value);
+		const ws = await createWorkspace("p1");
+		expect(ws.worktreePath).toBe(join(dataDir, "worktrees", "repo", `workspace-${index + 1}`));
+	}
+	expect(existsSync(join(dataDir, "relative"))).toBe(false);
+});
+
+test("changing the worktree directory never moves or deletes existing worktrees", async () => {
+	const first = join(dataDir, "first");
+	const second = join(dataDir, "second");
+	setWorktreeDirectoryResolver(() => first);
+	const a = await createWorkspace("p1");
+	writeFileSync(join(a.worktreePath, "work.txt"), "uncommitted\n");
+	setWorktreeDirectoryResolver(() => second);
+	const b = await createWorkspace("p1");
+	setWorktreeDirectoryResolver(null);
+	const c = await createWorkspace("p1");
+
+	expect([a, b, c].map((ws) => ws.worktreePath)).toEqual([
+		join(first, "repo", "workspace-1"),
+		join(second, "repo", "workspace-2"),
+		join(dataDir, "worktrees", "repo", "workspace-3"),
+	]);
+	expect((await worktrees()).map((ws) => ws.worktreePath).sort()).toEqual(
+		[a, b, c].map((ws) => ws.worktreePath).sort(),
+	);
+	await removeWorkspace(b.id);
+	expect(existsSync(b.worktreePath)).toBe(false);
+	expect(readFileSync(join(a.worktreePath, "work.txt"), "utf8")).toBe("uncommitted\n");
+	expect(existsSync(join(c.worktreePath, "README.md"))).toBe(true);
+});
+
+test.skipIf(!canSymlink)(
+	"a changed root alias cannot redirect removal of an existing managed worktree",
+	async () => {
+		const root = join(dataDir, "managed");
+		const alias = join(dataDir, "chosen");
+		const replacement = join(dataDir, "next");
+		mkdirSync(root);
+		symlinkSync(root, alias);
+		setWorktreeDirectoryResolver(() => alias);
+		const workspace = await createWorkspace("p1");
+		const other = join(replacement, "repo", workspace.branch);
+		mkdirSync(other, { recursive: true });
+		writeFileSync(join(other, "notes.txt"), "keep");
+		rmSync(alias);
+		symlinkSync(replacement, alias);
+		await removeWorkspace(workspace.id);
+		expect(existsSync(workspace.worktreePath)).toBe(false);
+		expect(readFileSync(join(other, "notes.txt"), "utf8")).toBe("keep");
+	},
+);
+
+test("a worktree directory inside a managed workspace is refused before anything is created", async () => {
+	const first = await createWorkspace("p1");
+	for (const root of [first.worktreePath, join(first.worktreePath, "nested")]) {
+		setWorktreeDirectoryResolver(() => root);
+		await expect(createWorkspace("p1")).rejects.toMatchObject({
+			code: "WORKSPACE_PATH_TAKEN",
+			message: expect.stringContaining("already open in DesignRail"),
+		});
+	}
+	expect(existsSync(join(first.worktreePath, "repo"))).toBe(false);
+	expect(existsSync(join(first.worktreePath, "nested"))).toBe(false);
+	expect(registeredWorktrees(repo)).toEqual([realpathSync.native(repo), first.worktreePath]);
+	expect((await worktrees()).map((ws) => ws.id)).toEqual([first.id]);
+});
+
+test("a worktree directory inside a user's checkout is refused", async () => {
+	const external = join(dataDir, "attached");
+	git(repo, "worktree", "add", external, "-b", "feature/attached", "main");
+	await openExistingWorktree("p1", external);
+	for (const root of [repo, join(repo, ".worktrees"), dataDir, join(external, "worktrees")]) {
+		setWorktreeDirectoryResolver(() => root);
+		await expect(createWorkspace("p1")).rejects.toMatchObject({ code: "WORKSPACE_PATH_TAKEN" });
+	}
+	expect(existsSync(join(repo, "repo"))).toBe(false);
+	expect(existsSync(join(repo, ".worktrees"))).toBe(false);
+	expect(existsSync(join(external, "worktrees"))).toBe(false);
+	expect(await worktrees()).toHaveLength(1);
+});
+
+test.skipIf(!canSymlink)(
+	"a worktree directory reached through a symlink is checked at its real location",
+	async () => {
+		const first = await createWorkspace("p1");
+		const alias = join(dataDir, "alias");
+		symlinkSync(first.worktreePath, alias);
+		setWorktreeDirectoryResolver(() => join(alias, "worktrees"));
+		await expect(createWorkspace("p1")).rejects.toMatchObject({ code: "WORKSPACE_PATH_TAKEN" });
+		expect(existsSync(join(first.worktreePath, "worktrees"))).toBe(false);
+	},
+);
+
+test("the default worktree root stays usable inside a user's checkout, such as a home-folder repo", async () => {
+	git(dataDir, "init", "-b", "main");
+	writeFileSync(
+		join(dataDir, "projects.json"),
+		JSON.stringify([
+			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+			{ id: "p0", name: "home", path: dataDir, slug: "home", lastOpened: 0 },
+		]),
+	);
+	for (const configured of [undefined, join(dataDir, "worktrees")]) {
+		setWorktreeDirectoryResolver(() => configured);
+		const ws = await createWorkspace("p1");
+		expect(ws.worktreePath.startsWith(join(dataDir, "worktrees", "repo"))).toBe(true);
+	}
 });
 
 test("createWorkspace cuts a fresh branch from baseRef and records it as the base", async () => {
@@ -534,6 +660,376 @@ test("renameWorkspace without a branch slug changes only the display name", asyn
 	expect(listed.find((workspace) => workspace.id === sibling.id)?.baseBranch).toBe(ws.branch);
 });
 
+test.each([
+	["origin with upstream", "origin", true],
+	["origin without upstream", "origin", false],
+	["fork/team with upstream", "fork/team", true],
+	["fork/team without upstream", "fork/team", false],
+])("published workspace branches keep their Git identity (%s)", async (_case, remote, upstream) => {
+	const ws = await createWorkspace("p1");
+	const sibling = await createWorkspace("p1", undefined, ws.branch);
+	const remoteRepo = join(dataDir, "published.git");
+	git(repo, "init", "--bare", remoteRepo);
+	git(repo, "remote", "add", remote, remoteRepo);
+	git(ws.worktreePath, "push", ...(upstream ? ["--set-upstream"] : []), remote, ws.branch);
+	git(repo, "config", "push.default", "simple");
+	const tracking = gitOut(repo, "config", "--get-regexp", `^branch\\.${ws.branch}\\.`);
+	const review = { kind: "pull-request", number: 8, state: "open" } as const;
+	setWorkspaceReview(ws.id, review, ws.branch);
+	setWorkspaceDiffBase(ws.id, ws.branch);
+	const events: WorkspaceLifecycleEvent[] = [];
+	setWorkspacePublisher((event) => events.push(event));
+
+	const { workspace, branchKept } = renameWorkspace(ws.id, "Published Workspace", {
+		branch: "new-task-name",
+		by: "s1",
+	});
+
+	expect(gitOut(ws.worktreePath, "symbolic-ref", "--short", "HEAD")).toBe(ws.branch);
+	expect(branchKept).toBe("published");
+	expect(workspace).toMatchObject({
+		name: "Published Workspace",
+		branch: ws.branch,
+		worktreePath: ws.worktreePath,
+		baseBranch: ws.baseBranch,
+		diffBase: ws.branch,
+		renamed: true,
+		review,
+	});
+	expect(workspace.branchNamePending).toBeUndefined();
+	expect(events).toEqual([{ kind: "updated", workspace }]);
+	expect(listWorkspaceRecords("p1").find((row) => row.id === sibling.id)?.baseBranch).toBe(
+		ws.branch,
+	);
+	expect(gitOut(repo, "config", "--get-regexp", `^branch\\.${ws.branch}\\.`)).toBe(tracking);
+	expect(gitOut(repo, "show-ref", "--verify", "refs/heads/new-task-name")).toBe("");
+	git(ws.worktreePath, "commit", "--allow-empty", "-m", "after naming");
+	if (upstream) git(ws.worktreePath, "push");
+	else git(ws.worktreePath, "push", remote, ws.branch);
+	expect(gitOut(remoteRepo, "--git-dir", remoteRepo, "rev-parse", `refs/heads/${ws.branch}`)).toBe(
+		gitOut(ws.worktreePath, "rev-parse", "HEAD"),
+	);
+});
+
+test("published workspace branches keep an upstream whose tracking ref was pruned", async () => {
+	const ws = await createWorkspace("p1");
+	const remoteRepo = join(dataDir, "published.git");
+	git(repo, "init", "--bare", remoteRepo);
+	git(repo, "remote", "add", "origin", remoteRepo);
+	git(ws.worktreePath, "push", "--set-upstream", "origin", ws.branch);
+	git(repo, "update-ref", "-d", `refs/remotes/origin/${ws.branch}`);
+
+	const { workspace, branchKept } = renameWorkspace(ws.id, "Keep upstream", {
+		branch: "keep-upstream",
+		by: "s1",
+	});
+
+	expect(gitOut(ws.worktreePath, "symbolic-ref", "--short", "HEAD")).toBe(ws.branch);
+	expect(branchKept).toBe("published");
+	expect(workspace).toMatchObject({ name: "Keep upstream", branch: ws.branch, renamed: true });
+	expect(workspace.branchNamePending).toBeUndefined();
+	expect(gitOut(repo, "config", `branch.${ws.branch}.merge`)).toBe(`refs/heads/${ws.branch}`);
+});
+
+test("published workspace branches keep an upstream with a different branch name", async () => {
+	const ws = await createWorkspace("p1");
+	const remoteRepo = join(dataDir, "published.git");
+	git(repo, "init", "--bare", remoteRepo);
+	git(repo, "remote", "add", "origin", remoteRepo);
+	git(ws.worktreePath, "push", "--set-upstream", "origin", "HEAD:refs/heads/already-published");
+
+	const { workspace, branchKept } = renameWorkspace(ws.id, "Keep destination", {
+		branch: "keep-destination",
+	});
+
+	expect(workspace.branch).toBe(ws.branch);
+	expect(branchKept).toBe("published");
+	expect(gitOut(repo, "config", `branch.${ws.branch}.merge`)).toBe("refs/heads/already-published");
+});
+
+test("a remote branch with only the same basename does not prevent workspace naming", async () => {
+	const ws = await createWorkspace("p1");
+	const remoteRepo = join(dataDir, "published.git");
+	git(repo, "init", "--bare", remoteRepo);
+	git(repo, "remote", "add", "origin", remoteRepo);
+	git(ws.worktreePath, "push", "origin", `HEAD:refs/heads/feature/${ws.branch}`);
+
+	const { workspace, branchKept } = renameWorkspace(ws.id, "Local task", { branch: "local-task" });
+
+	expect(branchKept).toBeUndefined();
+	expect(workspace.branch).toBe("local-task");
+	expect(gitOut(ws.worktreePath, "symbolic-ref", "--short", "HEAD")).toBe("local-task");
+});
+
+test.each(["teammate", "squashed workspace"])(
+	"a fetched same-name branch from a %s does not prevent workspace naming",
+	async (source) => {
+		const remoteRepo = join(dataDir, "origin.git");
+		git(repo, "init", "--bare", "-b", "main", remoteRepo);
+		git(repo, "remote", "add", "origin", remoteRepo);
+		git(repo, "push", "origin", "main");
+		const other = join(dataDir, "other");
+		git(dataDir, "clone", remoteRepo, other);
+		git(other, "config", "user.name", "other");
+		git(other, "config", "user.email", "other@thinkrail.test");
+		git(other, "config", "commit.gpgsign", "false");
+		git(other, "switch", "-c", "workspace-1");
+		writeFileSync(join(other, "other.txt"), "other workspace\n");
+		git(other, "add", "other.txt");
+		git(other, "commit", "-m", "other workspace");
+		git(other, "push", "origin", "workspace-1");
+		git(repo, "fetch", "origin", "--", "workspace-1");
+		if (source === "squashed workspace") {
+			git(repo, "merge", "--squash", "origin/workspace-1");
+			git(repo, "commit", "-m", "squash the previous workspace");
+		}
+		const ws = await createWorkspace("p1");
+		git(ws.worktreePath, "fetch", "origin", "--", ws.branch);
+		const previousRemote = gitOut(
+			remoteRepo,
+			"--git-dir",
+			remoteRepo,
+			"rev-parse",
+			`refs/heads/${ws.branch}`,
+		);
+
+		const { workspace, branchKept } = renameWorkspace(ws.id, "Fix login", {
+			branch: "fix-login",
+			by: "s1",
+		});
+
+		expect(ws.branch).toBe("workspace-1");
+		expect(branchKept).toBeUndefined();
+		expect(workspace.branch).toBe("fix-login");
+		expect(workspace.branchNamePending).toBeUndefined();
+		git(ws.worktreePath, "commit", "--allow-empty", "-m", "my work");
+		git(ws.worktreePath, "push", "--set-upstream", "origin", workspace.branch);
+		expect(
+			gitOut(remoteRepo, "--git-dir", remoteRepo, "rev-parse", `refs/heads/${ws.branch}`),
+		).toBe(previousRemote);
+		expect(gitOut(remoteRepo, "--git-dir", remoteRepo, "rev-parse", "refs/heads/fix-login")).toBe(
+			gitOut(ws.worktreePath, "rev-parse", "HEAD"),
+		);
+	},
+);
+
+test.each(["--depth=1", "--single-branch"])(
+	"an upstream pushed from a %s clone keeps the workspace branch without a tracking ref",
+	async (cloneOption) => {
+		const remoteRepo = join(dataDir, "origin.git");
+		git(repo, "init", "--bare", "-b", "main", remoteRepo);
+		git(repo, "push", remoteRepo, "main");
+		const clone = join(dataDir, "clone");
+		git(dataDir, "clone", cloneOption, pathToFileURL(remoteRepo).href, clone);
+		git(clone, "config", "user.name", "test");
+		git(clone, "config", "user.email", "t@thinkrail.test");
+		git(clone, "config", "commit.gpgsign", "false");
+		git(clone, "config", "push.default", "simple");
+		writeFileSync(
+			join(dataDir, "projects.json"),
+			JSON.stringify([{ id: "p1", name: "repo", path: clone, slug: "repo", lastOpened: 1 }]),
+		);
+		const ws = await createWorkspace("p1");
+		git(ws.worktreePath, "push", "--set-upstream", "origin", ws.branch);
+		expect(gitOut(clone, "for-each-ref", "--format=%(upstream)", `refs/heads/${ws.branch}`)).toBe(
+			"",
+		);
+		expect(gitOut(clone, "show-ref", "--verify", `refs/remotes/origin/${ws.branch}`)).toBe("");
+
+		const { workspace, branchKept } = renameWorkspace(ws.id, "Fix login", {
+			branch: "fix-login",
+			by: "s1",
+		});
+
+		expect(branchKept).toBe("published");
+		expect(workspace.branch).toBe(ws.branch);
+		expect(workspace.branchNamePending).toBeUndefined();
+		expect(gitOut(clone, "config", `branch.${ws.branch}.remote`)).toBe("origin");
+		expect(gitOut(clone, "config", `branch.${ws.branch}.merge`)).toBe(`refs/heads/${ws.branch}`);
+		git(ws.worktreePath, "commit", "--allow-empty", "-m", "after naming");
+		git(ws.worktreePath, "push");
+		expect(
+			gitOut(remoteRepo, "--git-dir", remoteRepo, "rev-parse", `refs/heads/${ws.branch}`),
+		).toBe(gitOut(ws.worktreePath, "rev-parse", "HEAD"));
+	},
+);
+
+test.each([
+	["base", false],
+	["own commit", true],
+])(
+	"a branch pushed without an upstream at its %s keeps its name after local commits",
+	async (_case, ownCommit) => {
+		const ws = await createWorkspace("p1");
+		const remoteRepo = join(dataDir, "published.git");
+		git(repo, "init", "--bare", remoteRepo);
+		git(repo, "remote", "add", "origin", remoteRepo);
+		if (ownCommit) git(ws.worktreePath, "commit", "--allow-empty", "-m", "published work");
+		git(ws.worktreePath, "push", "origin", ws.branch);
+		git(ws.worktreePath, "commit", "--allow-empty", "-m", "local work");
+
+		const { workspace, branchKept } = renameWorkspace(ws.id, "Keep publication", {
+			branch: "keep-publication",
+			by: "s1",
+		});
+
+		expect(branchKept).toBe("published");
+		expect(workspace.branch).toBe(ws.branch);
+		expect(workspace.branchNamePending).toBeUndefined();
+		expect(gitOut(repo, "config", "--get", `branch.${ws.branch}.remote`)).toBe("");
+		git(ws.worktreePath, "push", "origin", ws.branch);
+	},
+);
+
+test.each(["remote", "merge"])(
+	"a branch with only upstream %s configured is still unpublished",
+	async (key) => {
+		const ws = await createWorkspace("p1");
+		git(
+			repo,
+			"config",
+			`branch.${ws.branch}.${key}`,
+			key === "remote" ? "origin" : "refs/heads/main",
+		);
+
+		const { workspace, branchKept } = renameWorkspace(ws.id, "Local task", {
+			branch: "local-task",
+		});
+
+		expect(branchKept).toBeUndefined();
+		expect(workspace.branch).toBe("local-task");
+	},
+);
+
+test("missing promised history keeps the branch unverified without fetching it", async () => {
+	const ws = await createWorkspace("p1");
+	const remoteRepo = join(dataDir, "published.git");
+	git(repo, "init", "--bare", remoteRepo);
+	git(repo, "remote", "add", "origin", remoteRepo);
+	git(ws.worktreePath, "commit", "--allow-empty", "-m", "published work");
+	git(ws.worktreePath, "push", "origin", ws.branch);
+	const published = gitOut(ws.worktreePath, "rev-parse", "HEAD");
+	git(ws.worktreePath, "commit", "--allow-empty", "-m", "local work");
+	git(repo, "config", "core.repositoryformatversion", "1");
+	git(repo, "config", "extensions.partialClone", "origin");
+	git(repo, "config", "remote.origin.promisor", "true");
+	rmSync(join(repo, ".git", "objects", published.slice(0, 2), published.slice(2)));
+
+	const { workspace, branchKept } = renameWorkspace(ws.id, "Named safely", {
+		branch: "named-safely",
+		by: "s1",
+	});
+
+	expect(branchKept).toBe("unverified");
+	expect(workspace).toMatchObject({
+		name: "Named safely",
+		branch: ws.branch,
+		renamed: true,
+		branchNamePending: "s1",
+	});
+	const missing = Bun.spawnSync(
+		["git", "-C", ws.worktreePath, "--no-lazy-fetch", "cat-file", "-e", published],
+		{ stdout: "ignore", stderr: "ignore" },
+	);
+	expect(missing.success).toBe(false);
+	git(ws.worktreePath, "cat-file", "-e", published);
+	const retried = renameWorkspace(ws.id, workspace.name, { branch: "named-safely", by: "s1" });
+	expect(retried.branchKept).toBe("published");
+	expect(retried.workspace.branch).toBe(ws.branch);
+	expect(retried.workspace.branchNamePending).toBeUndefined();
+});
+
+test.skipIf(process.platform === "win32").each(["for-each-ref", "remote", "config"])(
+	"an unreadable publication check (%s) keeps the branch and allows a later retry",
+	async (command) => {
+		const ws = await createWorkspace("p1");
+		const { workspace, branchKept } = await withGitWrapper(
+			`if [ "$3" = "${command}" ]; then exit 1; fi`,
+			() => renameWorkspace(ws.id, "Named safely", { branch: "named-safely", by: "s1" }),
+		);
+
+		expect(branchKept).toBe("unverified");
+		expect(workspace).toMatchObject({
+			name: "Named safely",
+			branch: ws.branch,
+			renamed: true,
+			branchNamePending: "s1",
+		});
+		expect(gitOut(ws.worktreePath, "symbolic-ref", "--short", "HEAD")).toBe(ws.branch);
+		const retried = renameWorkspace(ws.id, workspace.name, { branch: "named-safely", by: "s1" });
+		expect(retried.branchKept).toBeUndefined();
+		expect(retried.workspace.branch).toBe("named-safely");
+		expect(retried.workspace.branchNamePending).toBeUndefined();
+	},
+);
+
+posix("a Git without --no-lazy-fetch still names past an unrelated same-name branch", async () => {
+	const remoteRepo = join(dataDir, "origin.git");
+	git(repo, "init", "--bare", "-b", "main", remoteRepo);
+	git(repo, "remote", "add", "origin", remoteRepo);
+	const teammate = gitOut(
+		repo,
+		"commit-tree",
+		"-m",
+		"teammate work",
+		`${gitOut(repo, "rev-parse", "HEAD")}^{tree}`,
+	);
+	git(repo, "push", "origin", `${teammate}:refs/heads/workspace-1`);
+	const ws = await createWorkspace("p1");
+	git(ws.worktreePath, "fetch", "origin", "--", ws.branch);
+
+	const { workspace, branchKept } = await withGitWrapper(
+		'if [ "$3" = --no-lazy-fetch ]; then echo "unknown option: --no-lazy-fetch" >&2; exit 129; fi',
+		() => renameWorkspace(ws.id, "Fix login", { branch: "fix-login", by: "s1" }),
+	);
+
+	expect(ws.branch).toBe("workspace-1");
+	expect(branchKept).toBeUndefined();
+	expect(workspace.branch).toBe("fix-login");
+});
+
+posix("an unreadable publication ancestry keeps the branch and allows a later retry", async () => {
+	const ws = await createWorkspace("p1");
+	const remoteRepo = join(dataDir, "published.git");
+	git(repo, "init", "--bare", remoteRepo);
+	git(repo, "remote", "add", "origin", remoteRepo);
+	git(ws.worktreePath, "push", "origin", ws.branch);
+	git(ws.worktreePath, "commit", "--allow-empty", "-m", "local work");
+	const { workspace, branchKept } = await withGitWrapper(
+		'if [ "$3" = rev-list ]; then exit 1; fi',
+		() => renameWorkspace(ws.id, "Named safely", { branch: "named-safely", by: "s1" }),
+	);
+
+	expect(branchKept).toBe("unverified");
+	expect(workspace).toMatchObject({
+		name: "Named safely",
+		branch: ws.branch,
+		renamed: true,
+		branchNamePending: "s1",
+	});
+	const retried = renameWorkspace(ws.id, workspace.name, { branch: "named-safely", by: "s1" });
+	expect(retried.branchKept).toBe("published");
+	expect(retried.workspace.branch).toBe(ws.branch);
+	expect(retried.workspace.branchNamePending).toBeUndefined();
+});
+
+posix(
+	"a publication read timeout still names the workspace without moving its branch",
+	async () => {
+		const ws = await createWorkspace("p1");
+		setSyncGitTimeoutForTests(100);
+		const { workspace, branchKept } = await withGitWrapper(
+			'if [ "$3" = for-each-ref ]; then sleep 1; fi',
+			() => renameWorkspace(ws.id, "Named safely", { branch: "named-safely", by: "s1" }),
+		).finally(() => setSyncGitTimeoutForTests(undefined));
+
+		expect(branchKept).toBe("unverified");
+		expect(workspace).toMatchObject({ name: "Named safely", branch: ws.branch, renamed: true });
+		expect(workspace.branchNamePending).toBe("s1");
+		expect(gitOut(ws.worktreePath, "symbolic-ref", "--short", "HEAD")).toBe(ws.branch);
+	},
+);
+
 test("renameWorkspace keeps any-script display names and derives the branch only from the slug", async () => {
 	const ws = await createWorkspace("p1");
 	const renamed = renameWorkspace(ws.id, "Ревью #567: Добавить зум", {
@@ -746,6 +1242,50 @@ test("creating after a rename skips the freed name whose worktree dir is still o
 	expect(next.branch).toBe("workspace-2");
 	expect(next.worktreePath).not.toBe(ws.worktreePath);
 	expect(existsSync(next.worktreePath)).toBe(true);
+});
+
+test.each([
+	{ name: undefined, branch: "workspace-2" },
+	{ name: "Workspace 1", branch: "workspace-1-2" },
+])(
+	"creation skips a missing worktree's registered path and uses $branch",
+	async ({ name, branch }) => {
+		const stale = {
+			id: "missing-workspace",
+			projectId: "p1",
+			name: "Old workspace",
+			branch: "old-workspace",
+			worktreePath: join(dataDir, "worktrees", "repo", "workspace-1"),
+			baseBranch: "main",
+			renamed: true,
+		} satisfies Workspace;
+		writeFileSync(join(dataDir, "workspaces.json"), JSON.stringify([stale]));
+
+		const ws = await createWorkspace("p1", name);
+
+		expect(ws).toMatchObject({ branch, name: name ?? branch });
+		expect(existsSync(join(ws.worktreePath, "README.md"))).toBe(true);
+		expect(existsSync(stale.worktreePath)).toBe(false);
+		expect(listWorkspaceRecords("p1")).toContainEqual(stale);
+	},
+);
+
+test("a missing path containing a registered project blocks creation but not branch-only renaming", async () => {
+	const path = join(dataDir, "worktrees", "repo", "workspace-1");
+	writeFileSync(
+		join(dataDir, "projects.json"),
+		JSON.stringify([
+			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+			{ id: "p2", name: "nested", path: join(path, "nested"), slug: "nested", lastOpened: 2 },
+		]),
+	);
+
+	const ws = await createWorkspace("p1");
+	const renamed = renameWorkspace(ws.id, "Workspace 1", { branch: "workspace-1" }).workspace;
+
+	expect(basename(ws.worktreePath)).toBe("workspace-2");
+	expect(renamed).toMatchObject({ branch: "workspace-1", worktreePath: ws.worktreePath });
+	expect(existsSync(path)).toBe(false);
 });
 
 test("auto naming skips a long run of existing workspace-N branches in one pass", async () => {
@@ -1463,4 +2003,32 @@ test("setWorkspaceReview persists a trimmed snapshot and stays silent when nothi
 	expect(setWorkspaceReview(ws.id, review, "some-other-branch")).toBeNull();
 	expect(listWorkspaceRecords("p1").find((row) => row.id === ws.id)?.review).toBeUndefined();
 	expect(events).toHaveLength(3);
+});
+
+test("a branch switch while listing never labels the new branch with the old branch's diff stats", async () => {
+	const ws = await createWorkspace("p1");
+	writeFileSync(join(ws.worktreePath, "old-only.txt"), "old branch change\n");
+	git(ws.worktreePath, "add", "old-only.txt");
+	git(ws.worktreePath, "commit", "-m", "old branch change");
+	const realGit = gitService.gitAsync;
+	let switched = false;
+	const probe = spyOn(gitService, "gitAsync").mockImplementation(async (path, args, options) => {
+		const result = await realGit(path, args, options);
+		if (path === ws.worktreePath && args.includes("--shortstat") && !switched) {
+			expect(result.out).toContain("1 insertion");
+			git(ws.worktreePath, "switch", "-c", "replacement", "main");
+			syncWorkspaceBranch(ws.id);
+			switched = true;
+		}
+		return result;
+	});
+	try {
+		const row = (await listWorkspaces("p1")).find((candidate) => candidate.id === ws.id);
+		expect(switched).toBe(true);
+		expect(row?.branch).toBe("replacement");
+		expect(row?.diffStats).toBeUndefined();
+		expect((await worktrees())[0]?.diffStats).toEqual({ added: 0, removed: 0 });
+	} finally {
+		probe.mockRestore();
+	}
 });

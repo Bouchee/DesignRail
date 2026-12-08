@@ -61,9 +61,10 @@ afterEach(() => {
 	for (const root of roots.splice(0)) removeTree(root);
 });
 
-test("the public barrel exposes only the desktop locator, ready-document poller and deadline", () => {
+test("the public barrel exposes the desktop locator, process cleanup, ready-document poller and deadline", () => {
 	expect(Object.keys(artifactTests).sort()).toEqual([
 		"locateDesktopLauncher",
+		"reapProcess",
 		"waitForDocument",
 		"within",
 	]);

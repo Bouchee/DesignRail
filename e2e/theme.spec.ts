@@ -29,6 +29,7 @@ async function openAppearance(page: Page) {
 /** Opens Appearance with its fixed-mode theme list, which the page keeps in a collapsed disclosure. */
 async function openThemeList(page: Page) {
 	const dialog = await openAppearance(page);
+	await expect(dialog.getByTestId("interface-zoom")).toHaveCount(0);
 	await expandDisclosure(dialog.getByTestId("theme-toggle"));
 	return dialog;
 }

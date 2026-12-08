@@ -81,7 +81,8 @@ no telemetry observer. Browser error reports use the host's bounded, closed-clas
 
 - **Owns:** the process-level Pino adapter, level/env resolution, scoped façade, JSONL schema and privacy
   policy, pino-roll configuration and startup cleanup invocation, pretty stderr, and the shared
-  `describeError` used by the independent crash report.
+  `describeError` used by the independent crash report. Its optional JSON replacer masks structured
+  credential fields for that report.
 - **Public surface (barrel):** `logger`, `Logger`, `LogLevel`, `initLogging`, `InitLoggingOptions`,
   `setLogLevel`, `logsDir`, `describeError`, `observeLoggedErrors`.
 - **Allowed deps:** `persistence` (`dataDir`); `pino`, `pino-pretty`, `pino-roll`; Node path/streams.

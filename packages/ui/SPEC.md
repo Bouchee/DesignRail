@@ -74,6 +74,13 @@ pi, app stores, transport and theme runtime are forbidden. Tokens remain global 
 under `apps/web/src/styles`; utilities follow [[web-color]], [[web-spacing]] and [[web-typography]].
 The app's Tailwind sources and adoption guards include this package and extension web halves.
 
+`./toolbar` exposes `Toolbar` for a named group of controls. Tab enters at its remembered control
+and leaves in one step. The axis arrows move focus and wrap, and Home/End move to the endpoints.
+Arrow navigation skips hidden and disabled controls. Text entry and portalled menus retain their
+keys. Set `ToolbarRoving` to `false` for a surface that owns the Tab order or arrow keys.
+`handleToolbarKeyDown` shares movement with the workbench rails, which choose their own Tab stop.
+The toolbar adoption test enforces the shared primitive and documents the rail exception.
+
 ## Button system
 
 `button` is the one implementation of an action button: `Button` (text, optional `iconLeft` /
@@ -96,6 +103,10 @@ flips; an explicit `wrapTrigger` keeps the span permanently (and isolates a seco
 ordinary action in the app, the renderer package and extension web halves renders through it; a raw
 `<button>` carrying a button skin is rejected by `apps/web/src/styles/buttonUsage.test.ts` unless that
 test's documented specialized list names it.
+
+When disabled (including loading), a string tooltip that differs from the button’s label also becomes
+`aria-description` on the native button. An explicit caller description wins. Rich tooltip content
+needs a caller-supplied accessible description. Native disabled behavior and hover tooltips remain intact.
 
 - **Variants** (exactly five): `primary` (accent fill — the main action of a surface), `soft-primary`
   (accent tint + accent text; also every former transparent "green ghost"), `outline` (neutral bordered),
@@ -152,14 +163,14 @@ test's documented specialized list names it.
 ## Primitive invariants
 
 The per-file surface is `button`, `switch`, `dialog`, `dropdown-menu`, `context-menu`, `menu-styles`,
-`popover`, `command` (cmdk combobox body), `textarea`, `tooltip`, `resizable`, `toast`, `toggle-segment`
+`popover`, `command` (cmdk combobox body with a localized accessible name supplied by `label`), `textarea`, `tooltip`, `resizable`, `toast`, `toggle-segment`
 (the slim header toggle: active segment on `control-bg-selected` + `text-default`, `data-active` /
 `aria-pressed`, and an explicit `tabIndex={0}` because the macOS WKWebView skips a `<button>` without one
 on Tab), `skeleton` (`SkeletonRows` / `LoadingRegion`, the one loading placeholder; its usage rules
 live in the web components spec), and `attention-line` (`AttentionLine`, the "Your input is needed · Agent is
 waiting" line; `announced` hides the visible line from assistive tech once the always-mounted polite
 region carries the announcement, `announcement` replaces its default text, `live={false}` drops the region), and `keycaps` (`Keycaps`, a row of
-`<kbd>` caps for already-formatted key labels, a repeated key such as double Shift included), alongside `utils`, `keyboard`, `local-keys`, `theme` and `fonts`.
+`<kbd>` caps for already-formatted key labels, a repeated key such as double Shift included), alongside `toolbar`, `utils`, `keyboard`, `local-keys`, `theme` and `fonts`.
 `menu-styles` is shared by the menu primitives and custom app menu rows. `toggle-segment` and `skeleton`
 moved here from the app when the resource renderers became a package, because both the app and
 [[module-resource-renderers]] use them; `attention-line` moved for the same reason when the
@@ -171,7 +182,13 @@ moved here from the app when the resource renderers became a package, because bo
   which uses `round()` when the browser supports it. Consumers can still override positioning.
   `DialogContent` contains what it holds: width and max height keep a window gutter, the body scrolls by default, long text wraps, and `DialogFooter` wraps its actions and then their labels (a footer `Button` grows past its fixed height only then). A caller adding a pinned footer scrolls an inner `min-h-0 flex-1` body; one portalling popovers into the content element sets `overflow-visible` and scrolls an inner body. An inner scroll body is `relative`: otherwise an absolutely positioned descendant (an `sr-only` label) takes the dialog as its containing block and stretches the dialog's own scroll area, giving it a second scrollbar. Flex rows of data still need `min-w-0`. `DialogPanel` renders Radix content in place
   without a portal or overlay for caller-positioned, non-modal dialogs; title/role semantics, Escape
-  dismissal, and focus return remain Radix-owned while surrounding UI stays interactive.
+  dismissal remain Radix-owned while surrounding UI stays interactive. Both content variants remember the
+  focused opener before open autofocus (or from the first focus entry when a child autofocuses first)
+  and return to it on close while it remains connected, including without a `DialogTrigger` or shell
+  recovery. Caller autofocus cancellation and an intentional focus
+  move outside the closing content take precedence; a removed opener falls through to the host recovery.
+  The record belongs to the content node: delayed close cleanup cannot erase a later open, and a
+  completed close releases the record.
 - **An active IME owns the key** ([[module-web]]'s text-field rule). `isImeComposing` is `isComposing`
   or the legacy `keyCode` 229 sentinel, the same test cmdk applies. The sentinel is needed because
   `compositionend` may come before the final keydown, leaving `isComposing` false while the IME still
@@ -183,6 +200,8 @@ moved here from the app when the resource renderers became a package, because bo
   file-level, and each allow-list entry carries its reason.
 - React 19 refs pass through controls; dialog/popover portals preserve accessible focus and scroll
   behavior. Popover accepts a host Dialog container for scroll-lock compatibility.
+- `Command` requires a caller-localized `label`: cmdk's hidden label names the search input, so a
+  placeholder alone cannot name it. The suggestion list keeps its independently localized label.
 - Icon-only controls use `IconTooltip` with `aria-label`, not native `title`; one root `TooltipProvider`
   sets the delay. Native `title` remains only for non-control truncation fallbacks or surfaces outside
   the provider (the app's review widgets). `wrapTrigger` supplies the interactive flex span for a disabled

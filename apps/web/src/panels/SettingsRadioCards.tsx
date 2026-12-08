@@ -86,10 +86,15 @@ export function SettingsRadioCards<T extends string>({
 						data-pending={pending === choice.id || undefined}
 						className={cn(
 							"flex items-center gap-8 rounded-sm border px-12 py-8 text-left transition-colors has-[:focus-visible]:focus-ring",
-							choiceDisabled ? "cursor-default" : "cursor-pointer",
-							active
-								? "border-primary-muted bg-clip-padding bg-primary-subtle"
-								: "border-border-default hover:bg-control-bg-hovered",
+							choiceDisabled
+								? "cursor-default border-control-disabled-border bg-control-disabled-bg text-control-disabled-text [&_span]:text-inherit [&_svg]:text-inherit"
+								: "cursor-pointer",
+							!choiceDisabled &&
+								(pending === choice.id
+									? "border-feedback-warning bg-feedback-warning-subtle hover:bg-feedback-warning-subtle"
+									: active
+										? "border-primary-muted bg-clip-padding bg-primary-subtle"
+										: "border-border-default hover:bg-control-bg-hovered"),
 						)}
 					>
 						<input

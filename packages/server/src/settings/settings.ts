@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import {
 	type AppConfig,
 	type AppConfigUpdate,
@@ -18,14 +19,17 @@ import {
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
 	isSystemThemePair,
+	isTerminalFontSize,
 	isTerminalWindowsShell,
 	isThemeMode,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	LINE_WIDTH_COLUMNS,
 	QUESTION_PANEL_HEIGHT_PERCENT,
 	RECENT_MODELS_LIMIT,
 	REVIEW_AUTO_FIX_ROUNDS,
 	sameModel,
+	TERMINAL_FONT_SIZE,
 	type WireModel,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
@@ -70,6 +74,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	subagentMaxConcurrent: true,
 
 	settleIdleDays: true,
+	worktreeDirectory: true,
 	disabledExtensions: true,
 	extensionSettings: true,
 	otherAgentSkills: true,
@@ -78,6 +83,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	interfaceFont: true,
 	codeFont: true,
 	codeFontSize: true,
+	terminalFontSize: true,
 	codeLigatures: true,
 	fontWeightOffset: true,
 	keybindings: true,
@@ -241,6 +247,15 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 		);
 	}
 	if (
+		runtimeUpdate.terminalFontSize !== undefined &&
+		runtimeUpdate.terminalFontSize !== null &&
+		!isTerminalFontSize(runtimeUpdate.terminalFontSize)
+	) {
+		throw new Error(
+			`terminalFontSize must be a whole number from ${TERMINAL_FONT_SIZE.min} to ${TERMINAL_FONT_SIZE.max}, or null`,
+		);
+	}
+	if (
 		runtimeUpdate.fontWeightOffset !== undefined &&
 		!isFontWeightOffset(runtimeUpdate.fontWeightOffset)
 	) {
@@ -250,6 +265,7 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	}
 
 	const {
+		worktreeDirectory,
 		defaultModel,
 		defaultEffort,
 		reviewModel,
@@ -345,6 +361,15 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	if (systemThemePair !== undefined && !isSystemThemePair(systemThemePair)) {
 		throw new Error("systemThemePair must contain light and dark theme ids");
 	}
+	if (
+		worktreeDirectory != null &&
+		(!isWorktreeDirectory(worktreeDirectory) || !isAbsolute(worktreeDirectory.trim()))
+	) {
+		throw new CodedError(
+			"WORKTREE_DIRECTORY_INVALID",
+			"worktreeDirectory must be an absolute host folder or null",
+		);
+	}
 	const current = getConfig();
 
 	const nextThemeMode = themeMode ?? (theme !== undefined ? "fixed" : current.themeMode);
@@ -381,6 +406,8 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 				}),
 		...(nextKeybindings === undefined ? {} : { keybindings: nextKeybindings }),
 	};
+	if (worktreeDirectory === null) delete next.worktreeDirectory;
+	else if (worktreeDirectory !== undefined) next.worktreeDirectory = worktreeDirectory.trim();
 	if (defaultModel !== undefined) {
 		if (defaultModel === null) delete next.defaultModel;
 		else next.defaultModel = defaultModel;

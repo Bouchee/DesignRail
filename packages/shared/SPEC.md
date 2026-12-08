@@ -57,11 +57,13 @@ untouched by this utility.
   paste into the folder, and extensions
   through the host-owned `WorkspaceFiles.createArtifact` capability before saving — so recreating a folder someone cleaned never
   leaves files git would stage;
-  `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()`;
+  `@thinkrail/shared/codedError` → `CodedError`, `errorCodeOf()` and `errorDetailOf()`;
   `@thinkrail/shared/toolHomes` → `toolHomeEnv(home)`, the environment that points every agent tool's
   config home (Claude Code, Codex, Gemini, Copilot, Kimi, Grok) under one sandbox home and clears the
   overrides that would reach outside it — the single list every hermetic host spawner (e2e, workflow
   harness, artifact probes) applies, so a new detection source cannot leak the developer's real sign-ins;
+  `@thinkrail/shared/ambientCredentials` → `stripAmbientModelCredentials(env)`, the product's
+  case-insensitive credential-name list applied to server tests and E2E process environments;
   `@thinkrail/shared/removeTree` → `removeTree()`, the retrying recursive remove every teardown of a tree
   a child process ran from goes through;
   `@thinkrail/shared/spawn` → `spawnSyncCaptured()` + `spawnSyncCapturedBytes()` + `spawnDetached()`, the
@@ -83,7 +85,9 @@ untouched by this utility.
   `spawnDetached()` (fire-and-forget `unref`) over `Bun.spawnSync` / `Bun.spawn`, always
   `windowsHide: true` except where a `spawnDetached` caller passes `windowsHide: false` to launch a GUI
   app whose own window is the point (the file-manager reveal). Bun 1.4.0 maps that option to libuv
-  `UV_PROCESS_WINDOWS_HIDE`; the seam prevents background console spawns from omitting it. The two
+  `UV_PROCESS_WINDOWS_HIDE`; the seam prevents background console spawns from omitting it.
+  Callers that compose their own Windows argument quoting can pass `windowsVerbatimArguments: true`,
+  as the Explorer launchers do. The two
   bespoke bounded runners (`server/subprocess` `runBounded`) sets it directly.
 - **Allowed deps:** Bun/Node runtime, contracts types, and build-only icon dependencies.
 - **Forbidden:** importing `server` / `web` / any `pi` package; being imported by `web` (it carries
@@ -166,11 +170,10 @@ untouched by this utility.
     11 taskbar's 24 px frame and read as blurry there.
   - **Frame order.** Frames are ordered largest first, because Bun's compiler keeps a named icon group
     that maps only icon #1 (oven-sh/bun#32428, [[module-cli]]).
-- **/codedError** — `CodedError(code, message)` + `errorCodeOf(err)`: an error carrying a wire
-  `WsErrorCode`, so a failure a client must react to *specifically* travels as a name rather than a string
-  to pattern-match. It lives here because both ends of the seam need it and neither may import the other:
-  the module that knows the failure throws it (today `server/src/git`, for a vanished commit scope) and the
-  host's request handler reads it onto `WsResponse.errorCode`.
+- **/codedError** — `CodedError(code, message, detail?)` carries a `WsErrorCode` and, for codes with
+  defined reasons, an optional typed reason and interpolation parameters. The host sends the original
+  message, `errorCodeOf(err)` onto `WsResponse.errorCode`, and `errorDetailOf(err)` onto
+  `WsResponse.errorDetail` when present.
 - **/removeTree** — `removeTree(path, options?)`: delete a tree that a child process ran from, and keep
   trying while the failure is one a short wait can resolve (`EBUSY`, `EMFILE`, `ENFILE`, `ENOTEMPTY`,
   `EPERM`, `EACCES`) — ten attempts with a linear 100 ms backoff by default. It exists because Windows
@@ -189,7 +192,7 @@ untouched by this utility.
   scratch, the intended home for future host files like a cached spec index; **not** hidden from the file
   tree), `WORKSPACE_CONTEXT_DIR` (its `context/` scratch dir for temp docs), and `WORKSPACE_TODOS_DIR`
   (`context/todos/` — the chat TODO plans, one JSON per session, so they're ephemeral with the rest of
-  the scratch). The engine-independent `@thinkrail/todos/core` uses Node built-ins only,
+  the scratch). `DELETE_CLAIM_PREFIX` names the private folder into which the host moves an entry before sending it to the trash under its original basename. The engine-independent `@thinkrail/todos/core` uses Node built-ins only,
   so it keeps a local mirror of the todos path; this module is the host-side source of truth. Distinct
   from the *home* state dir `~/.designrail` (server `persistence`). (The `.gitignore` *body* the host seeds
   into the scratch dir — a lone `*` — is a one-off inlined at that call site, not a path, so it lives

@@ -24,6 +24,7 @@ export type { ConnectionStatus, TransportOptions } from "./transport";
 export {
 	getTransport,
 	initTransport,
+	loadWorkspaceRows,
 	respondToTool,
 	runHostUpdate,
 	supportsChangeMutations,

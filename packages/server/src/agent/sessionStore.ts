@@ -55,6 +55,7 @@ export interface StoredInput {
 	kind: "steering" | "followUp";
 	state: "pending" | "staged";
 	internal?: boolean | undefined;
+	userTriggered?: boolean | undefined;
 	error?: string | undefined;
 }
 
@@ -301,6 +302,7 @@ const approvalSchema = z.discriminatedUnion("kind", [
 	approvalAnchorSchema.extend({ kind: z.literal("select"), options: z.array(z.string()) }),
 ]);
 const stateSchema = z.object({
+	runStartedAt: z.number().finite().nonnegative().optional(),
 	execution: z.enum(["idle", "running"]),
 	runId: z.string().nullable(),
 	needsInput: z.union([
@@ -486,6 +488,7 @@ const recordSchema = z
 				kind: z.enum(["steering", "followUp"]),
 				state: z.enum(["pending", "staged"]),
 				internal: z.boolean().optional(),
+				userTriggered: z.boolean().optional(),
 				error: z.string().optional(),
 			}),
 		),

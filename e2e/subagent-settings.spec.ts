@@ -225,7 +225,10 @@ test("global and workspace subagent limits persist, inherit, and converge across
 		await expect(source.globalLimit).toHaveValue("6");
 		await expect(source.workspaceLimit).toHaveValue("2");
 
-		await wire.request("workspace.setSubagentMaxConcurrent", { id, value: null });
+		await source.workspaceLimit.selectText();
+		await source.workspaceLimit.press("Backspace");
+		await expect(source.workspaceLimit).toHaveValue("");
+		await source.workspaceLimit.press("Enter");
 		for (const current of [source, observer]) {
 			await expect(current.workspaceLimit).toHaveValue("");
 			await expect(current.limitSource).toHaveAttribute("data-source", "global");

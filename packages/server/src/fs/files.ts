@@ -1,9 +1,13 @@
 import {
 	closeSync,
+	constants,
 	type Dirent,
+	fstatSync,
+	lstatSync,
 	openSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	readSync,
 	realpathSync,
 	statSync,
@@ -35,12 +39,50 @@ function isGitMetadataPath(root: string, candidate: string): boolean {
 		.some((part) => part.toLowerCase() === ".git");
 }
 
-export function isWorktreeContent(realRoot: string, real: string): boolean {
-	return isContained(realRoot, real) && !isGitMetadataPath(realRoot, real);
+const SPELLING_DIFFERS_FROM_DISK = process.platform === "win32";
+
+function isGitAliasPath(realRoot: string, real: string): boolean {
+	if (!SPELLING_DIFFERS_FROM_DISK) return false;
+	try {
+		return isGitMetadataPath(realpathSync.native(realRoot), realpathSync.native(real));
+	} catch {
+		return false;
+	}
 }
 
-function containedRealPath(root: string, abs: string): string {
-	const realRoot = realpathSync(root);
+function isLink(abs: string): boolean {
+	try {
+		readlinkSync(abs);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function isGitAliasLeaf(realRoot: string, abs: string): boolean {
+	if (isLink(abs)) {
+		const git = lstatSync(join(dirname(abs), ".git"), { bigint: true, throwIfNoEntry: false });
+		const entry = lstatSync(abs, { bigint: true, throwIfNoEntry: false });
+		return !!git && !!entry && git.dev === entry.dev && git.ino === entry.ino;
+	}
+	try {
+		return SPELLING_DIFFERS_FROM_DISK
+			? isGitAliasPath(realRoot, abs)
+			: isGitMetadataPath(realRoot, realpathSync(abs));
+	} catch {
+		return false;
+	}
+}
+
+export function isWorktreeContent(realRoot: string, real: string): boolean {
+	return (
+		isContained(realRoot, real) &&
+		!isGitMetadataPath(realRoot, real) &&
+		!isGitAliasPath(realRoot, real)
+	);
+}
+
+function containedRealPath(realRoot: string, abs: string): string {
 	const missing: string[] = [];
 	let cursor = abs;
 	while (true) {
@@ -58,12 +100,14 @@ function containedRealPath(root: string, abs: string): string {
 			continue;
 		}
 		if (!isContained(realRoot, real)) throw new Error("Path escapes the worktree");
-		if (isGitMetadataPath(realRoot, real)) throw new Error("The .git directory is not readable");
+		if (isGitMetadataPath(realRoot, real) || isGitAliasPath(realRoot, real)) {
+			throw new Error("The .git directory is not readable");
+		}
 		return join(real, ...missing);
 	}
 }
 
-function resolveUnderRoot(
+export function resolveWorktreePath(
 	root: string,
 	path: string,
 	followLeaf: boolean,
@@ -71,7 +115,12 @@ function resolveUnderRoot(
 	const abs = resolve(root, path);
 	if (!isContained(resolve(root), abs)) throw new Error("Path escapes the worktree");
 	if (isGitMetadataPath(resolve(root), abs)) throw new Error("The .git directory is not readable");
-	return { abs, real: containedRealPath(root, followLeaf ? abs : dirname(abs)) };
+	const realRoot = realpathSync(root);
+	const real = containedRealPath(realRoot, followLeaf ? abs : dirname(abs));
+	if (!followLeaf && isGitAliasLeaf(realRoot, abs)) {
+		throw new Error("The .git directory is not readable");
+	}
+	return { abs, real };
 }
 
 export function resolveInWorktree(
@@ -81,12 +130,12 @@ export function resolveInWorktree(
 ): { root: string; abs: string; real: string } {
 	const ws = loadWorkspaces().find((workspace) => workspace.id === workspaceId);
 	if (!ws) throw new Error(`Unknown workspace: ${workspaceId}`);
-	return { root: ws.worktreePath, ...resolveUnderRoot(ws.worktreePath, path, followLeaf) };
+	return { root: ws.worktreePath, ...resolveWorktreePath(ws.worktreePath, path, followLeaf) };
 }
 
 export function readableFileSize(root: string, path: string): number | "missing" | null {
 	try {
-		const stats = statSync(resolveUnderRoot(root, path, true).abs);
+		const stats = statSync(resolveWorktreePath(root, path, true).abs);
 		return stats.isFile() ? stats.size : "missing";
 	} catch (error) {
 		const code =
@@ -109,6 +158,16 @@ function entryKind(root: string, dir: string, entry: Dirent): FileNode["kind"] {
 	}
 }
 
+export function worktreeEntryKind(root: string, path: string): FileNode["kind"] | null {
+	try {
+		const stats = statSync(resolveWorktreePath(root, path, true).real);
+		if (stats.isDirectory()) return "dir";
+		return stats.isFile() ? "file" : null;
+	} catch {
+		return null;
+	}
+}
+
 export function readDir(workspaceId: string, path: string): FileNode[] {
 	const { root, abs } = resolveInWorktree(workspaceId, path, true);
 
@@ -126,28 +185,48 @@ export function readDir(workspaceId: string, path: string): FileNode[] {
 
 const BOUNDED_READ_CHUNK = 64 * 1024;
 
-function readBounded(abs: string, maxBytes: number): Uint8Array {
+function readBounded(fd: number, maxBytes: number): Uint8Array {
 	if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
 		throw new Error("maxBytes must be a non-negative integer");
 	}
-	const fd = openSync(abs, "r");
-	try {
-		const chunks: Buffer[] = [];
-		let total = 0;
-		while (true) {
-			const chunk = Buffer.allocUnsafe(Math.min(BOUNDED_READ_CHUNK, maxBytes + 1 - total));
-			const read = readSync(fd, chunk, 0, chunk.length, total);
-			if (read === 0) break;
-			chunks.push(chunk.subarray(0, read));
-			total += read;
-			if (total > maxBytes) {
-				throw new CodedError("FILE_TOO_LARGE", "The file is larger than the read allows");
-			}
+	const chunks: Buffer[] = [];
+	let total = 0;
+	while (true) {
+		const chunk = Buffer.allocUnsafe(Math.min(BOUNDED_READ_CHUNK, maxBytes + 1 - total));
+		const read = readSync(fd, chunk, 0, chunk.length, total);
+		if (read === 0) break;
+		chunks.push(chunk.subarray(0, read));
+		total += read;
+		if (total > maxBytes) {
+			throw new CodedError("FILE_TOO_LARGE", "The file is larger than the read allows");
 		}
-		return Buffer.concat(chunks, total);
+	}
+	return Buffer.concat(chunks, total);
+}
+
+export function readRegularFileBytes(realPath: string, maxBytes?: number): Uint8Array {
+	const fd = openSync(
+		realPath,
+		constants.O_RDONLY |
+			(process.platform === "win32" ? 0 : constants.O_NOFOLLOW | constants.O_NONBLOCK),
+	);
+	try {
+		if (!fstatSync(fd).isFile()) {
+			throw new CodedError("RESOURCE_UNAVAILABLE", "The path is not a regular file");
+		}
+		return maxBytes === undefined ? readFileSync(fd) : readBounded(fd, maxBytes);
 	} finally {
 		closeSync(fd);
 	}
+}
+
+export function readWorktreeFileBytes(
+	workspaceId: string,
+	path: string,
+	maxBytes?: number,
+): Uint8Array {
+	const { real } = resolveInWorktree(workspaceId, path, true);
+	return readRegularFileBytes(real, maxBytes);
 }
 
 export function readFile(
@@ -155,9 +234,7 @@ export function readFile(
 	path: string,
 	options: { readonly maxBytes?: number } = {},
 ): { content: string; meta: ResourceMeta } {
-	const { abs } = resolveInWorktree(workspaceId, path, true);
-	const bytes =
-		options.maxBytes === undefined ? readFileSync(abs) : readBounded(abs, options.maxBytes);
+	const bytes = readWorktreeFileBytes(workspaceId, path, options.maxBytes);
 	const meta = resourceMeta(bytes, path);
 	return { content: meta.text ? decodeText(bytes) : "", meta };
 }

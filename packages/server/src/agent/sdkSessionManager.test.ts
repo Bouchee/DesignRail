@@ -38,6 +38,7 @@ import {
 	saveProjects,
 	saveWorkspaces,
 } from "../persistence";
+import { recordResource } from "../resourceHistory";
 import { resetConfigCache, updateConfig } from "../settings";
 import * as subprocessModule from "../subprocess";
 import { setTrashImplementationForTests } from "../trash";
@@ -70,6 +71,7 @@ import {
 	renameSession,
 	resolveExtUi,
 	respondToTool,
+	sendReviewFixToSession,
 	sendSteeringNow,
 	setExtUiPublisher,
 	setSessionProjectResolver,
@@ -88,6 +90,7 @@ import {
 	type ToolGrant,
 	workspaceTools,
 } from "./sdkTools";
+import * as sessionStore from "./sessionStore";
 import { readSessionRecord, sessionRecordPath, writeSessionRecord } from "./sessionStore";
 import { setWebAccessKey } from "./webAccess";
 import { setContinueToolHost, setWorkspaceToolsHost } from "./workspaceActions";
@@ -1958,6 +1961,294 @@ test("session lists project stored titles as plain text without changing the rec
 	expect(readSessionRecord(sessionId)?.title).toBe(storedTitle);
 });
 
+function storedChild(
+	parent: sessionStore.SessionRecord,
+	id: string,
+	detached: boolean,
+): sessionStore.SessionRecord {
+	return {
+		...parent,
+		sessionId: id,
+		childRun: {
+			parentSessionId: parent.sessionId,
+			toolCallId: id,
+			task: "Inspect the worktree",
+			definition: { name: "worker", source: "builtin", description: "", systemPrompt: "Inspect" },
+			enabledExtensions: [],
+			detached,
+			createdAt: new Date().toISOString(),
+			status: "running",
+			completionDelivered: false,
+			collected: false,
+		},
+	};
+}
+
+test("workspace state listing scans disk once, shares child records and observes later disk changes", async () => {
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	await renameSession(sessionId, "workspace", worktree, "Live");
+	const rootRecord = readSessionRecord(sessionId);
+	if (!rootRecord) throw new Error("Missing test record");
+	writeSessionRecord({ ...rootRecord, title: "Disk" });
+	const child = storedChild(rootRecord, "asking", false);
+	writeSessionRecord({
+		...child,
+		pendingApproval: {
+			request: {
+				id: "approval",
+				sessionId: child.sessionId,
+				runId: "child-run",
+				revision: 1,
+				toolCallId: "call",
+				kind: "confirm",
+				title: "Allow edit?",
+				message: "Edit",
+			},
+			checkpoint: "",
+		},
+	});
+	const other = { sessionId: "other", workspaceId: "other-workspace", cwd: join(root, "other") };
+	writeSessionRecord({ ...rootRecord, ...other, title: "Other" });
+	writeFileSync(sessionRecordPath("broken"), "{");
+	const workspaces = [
+		{ id: "workspace", projectId: "p1", cwd: worktree },
+		{ id: other.workspaceId, projectId: "p2", cwd: other.cwd },
+	];
+	const read = spyOn(sessionStore, "listSessionRecords");
+	try {
+		const projected = await listSessionStates(workspaces);
+		expect(projected[0]?.state.needsInput).toMatchObject({
+			kind: "dialog",
+			request: { id: "approval", sessionId, title: "worker: Allow edit?" },
+		});
+		expect(projected[1]?.state.needsInput).toBeNull();
+		expect(projected.map((row) => [row.title, row.projectId])).toEqual([
+			["Live", "p1"],
+			["Other", "p2"],
+		]);
+		expect(read).toHaveBeenCalledTimes(1);
+		rmSync(sessionRecordPath("broken"));
+		rmSync(sessionRecordPath(child.sessionId));
+		await removeSession(sessionId);
+		writeSessionRecord({ ...rootRecord, title: "Updated" });
+		rmSync(sessionRecordPath(other.sessionId));
+		read.mockClear();
+		expect((await listSessionStates(workspaces)).map((row) => row.title)).toEqual(["Updated"]);
+		expect(read).toHaveBeenCalledTimes(1);
+		expect(await listSessionStates([])).toEqual([]);
+		expect(read).toHaveBeenCalledTimes(1);
+	} finally {
+		read.mockRestore();
+	}
+});
+
+test("two cold SDK hosts repair owned children and keep one interruption notice", async () => {
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	await removeSession(sessionId);
+	const parent = readSessionRecord(sessionId);
+	if (!parent) throw new Error("Missing parent");
+	for (const id of ["foreground", "detached"])
+		writeSessionRecord(storedChild(parent, id, id === "detached"));
+	archiveRunningCommand("detached", "owned-command");
+	archiveRunningCommand("other-parent", "foreign-command");
+	recordResource(
+		{ workspaceId: "workspace", sessionId },
+		{
+			kind: "command",
+			summary: {
+				id: "stopped-command",
+				sessionId,
+				name: "stopped",
+				command: "sleep 1",
+				startedAt: 1,
+				finishedAt: 2,
+				status: "stopped",
+			},
+		},
+	);
+	for (let restart = 0; restart < 2; restart++) {
+		const result = Bun.spawnSync(
+			[
+				process.execPath,
+				join(import.meta.dir, "resourceInterruptions.fixture.ts"),
+				sessionId,
+				worktree,
+			],
+			{ timeout: 10_000, env: { ...process.env } },
+		);
+		expect(result.stderr.toString()).toBe("");
+		expect(result.exitCode).toBe(0);
+	}
+}, 25_000);
+
+test("an automatic review fix leaves interruptions for the manually requested fix", async () => {
+	const model = new ScriptedModel([done(), done()]);
+	configureAgentModelFactory(() => model);
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	archiveRunningCommand(sessionId, "lost-before-review");
+	await sendReviewFixToSession(sessionId, "Apply automatic fix", {}, "automatic");
+	expect(noticeRows(model.calls[0]?.request.input)).toEqual([]);
+	await sendReviewFixToSession(sessionId, "Apply requested fix", {}, "user");
+	expect(noticeRows(model.calls[1]?.request.input)).toHaveLength(1);
+	model.assertComplete();
+});
+
+function archiveRunningCommand(sessionId: string, id: string) {
+	recordResource(
+		{ workspaceId: "workspace", sessionId },
+		{
+			kind: "command",
+			summary: { id, sessionId, name: id, command: "sleep 30", status: "running", startedAt: 100 },
+		},
+	);
+}
+const noticeRows = (input: unknown) =>
+	Array.isArray(input)
+		? input.filter(
+				(item) => typeof item?.content === "string" && item.content.startsWith("Host status:"),
+			)
+		: [];
+
+test("an automatic completion from a real background command preserves the pending interruption", async () => {
+	const model = new ScriptedModel([
+		modelResponse([
+			functionCall(
+				"background_command",
+				{ action: "start", name: "finishes", command: "echo complete" },
+				{ callId: "new-command" },
+			),
+		]),
+		done(),
+		done(),
+		done(),
+	]);
+	configureAgentModelFactory(() => model);
+	setExtUiPublisher((request) => {
+		if (request.kind === "confirm") resolveExtUi(approvalResponse(request, true));
+	});
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	archiveRunningCommand(sessionId, "lost-command");
+	const delivered = latch();
+	setSessionStatePublisher((row) => {
+		if (row.sessionId === sessionId && model.calls.length === 3 && row.state.execution === "idle")
+			delivered.release();
+	});
+	nudgeSession(sessionId, `${TODO_NUDGE_PREFIX}check progress`, "control");
+	await delivered.promise;
+	expect(
+		readSessionRecord(sessionId)?.messages.some(
+			(message) =>
+				message.role === "custom" && message.customType === "background-command-completion",
+		),
+	).toBe(true);
+	expect(noticeRows(model.calls[2]?.request.input)).toEqual([]);
+	await promptSession(sessionId, "Report interruptions");
+	expect(noticeRows(model.calls[3]?.request.input)).toHaveLength(1);
+	model.assertComplete();
+});
+
+test("the full archive is reported in bounded batches and compaction retains delivery receipts", async () => {
+	const model = new ScriptedModel([
+		done(),
+		done(),
+		done(),
+		modelResponse([assistantMessage("Earlier interruptions were reported.")]),
+		done(),
+	]);
+	configureAgentModelFactory(() => model);
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	for (let index = 0; index < 21; index++) archiveRunningCommand(sessionId, `cmd-${index}`);
+	await promptSession(sessionId, "First report");
+	await promptSession(sessionId, "Remaining report");
+	await promptSession(sessionId, "Keep the last exchange");
+	const notices = noticeRows(readSessionRecord(sessionId)?.history);
+	expect(notices.map((item) => item.content.split("\n").length - 1)).toEqual([20, 1]);
+	expect(
+		new Set(
+			notices.flatMap((item) =>
+				item.content
+					.split("\n")
+					.slice(1)
+					.map((row: string) => JSON.parse(row).id),
+			),
+		).size,
+	).toBe(21);
+	expect(notices.every((item) => item.content.length <= 12_000)).toBe(true);
+	await compactSession(sessionId, { operationId: "compact-interruptions" });
+	expect(noticeRows(readSessionRecord(sessionId)?.history)).toHaveLength(0);
+	await removeSession(sessionId);
+	await ensureSessionAttached(sessionId, "workspace", worktree);
+	await promptSession(sessionId, "Continue");
+	expect(noticeRows(model.calls.at(-1)?.request.input)).toHaveLength(0);
+	expect(
+		readSessionRecord(sessionId)?.messages.filter(
+			(item) => item.role === "custom" && item.customType === "resource-interruptions",
+		),
+	).toHaveLength(2);
+	model.assertComplete();
+});
+
+test("an interrupted SDK background command reaches its owner once after reopening, including after provider failure", async () => {
+	const model = new ScriptedModel([
+		modelResponse([
+			functionCall(
+				"background_command",
+				{ action: "start", name: "lost-background", command: "sleep 60" },
+				{ callId: "bg" },
+			),
+		]),
+		done(),
+		done(),
+		done(),
+		modelError(new Error("offline provider failure")),
+		done(),
+	]);
+	configureAgentModelFactory(() => model);
+	setExtUiPublisher((request) => {
+		if (request.kind === "confirm") resolveExtUi(approvalResponse(request, true));
+	});
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	const other = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	await promptSession(sessionId, "Start a background command");
+	expect(getSessionState(sessionId).backgroundWork).toBe(true);
+	await removeSession(sessionId);
+	await getSessionMessages(sessionId, "workspace", worktree);
+	expect(model.calls).toHaveLength(2);
+	await promptSession(other.sessionId, "Other chat");
+	expect(noticeRows(model.calls[2]?.request.input)).toHaveLength(0);
+	const idle = latch();
+	setSessionStatePublisher((record) => {
+		if (
+			model.calls.length === 4 &&
+			record.sessionId === sessionId &&
+			record.state.execution === "idle"
+		)
+			idle.release();
+	});
+	nudgeSession(sessionId, `${TODO_NUDGE_PREFIX}check progress`, "control");
+	await idle.promise;
+	expect(noticeRows(model.calls[3]?.request.input)).toHaveLength(0);
+	await promptSession(sessionId, "What stopped?");
+	expect(noticeRows(model.calls[4]?.request.input)).toEqual([
+		expect.objectContaining({ content: expect.stringContaining("lost-background") }),
+	]);
+	expect(getSessionState(sessionId).completion?.outcome).toBe("failed");
+	await removeSession(sessionId);
+	await ensureSessionAttached(sessionId, "workspace", worktree);
+	await promptSession(sessionId, "Try again");
+	expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
+	expect(noticeRows(readSessionRecord(sessionId)?.history)).toHaveLength(1);
+	expect(noticeRows(model.calls[5]?.request.input)).toEqual(
+		noticeRows(model.calls[4]?.request.input),
+	);
+	expect(
+		readSessionRecord(sessionId)?.messages.filter(
+			(message) => message.role === "custom" && message.customType === "resource-interruptions",
+		),
+	).toHaveLength(1);
+	model.assertComplete();
+});
+
 test("automatic titles cannot overwrite a manual title or another accepted automatic title", async () => {
 	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
 	const manual = renameSession(sessionId, "workspace", worktree, "Manual name");
@@ -2078,6 +2369,8 @@ test("an idle TODO nudge executes the SDK tools once and survives retry after re
 test("a running TODO nudge is a follow-up after normal settlement and never steering", async () => {
 	const ready = latch();
 	const finish = latch();
+	let followUpStart: number | undefined;
+	let followUpRunId: string | null = null;
 	const model = new ScriptedModel([
 		modelResponder(async () => {
 			ready.release();
@@ -2085,12 +2378,18 @@ test("a running TODO nudge is a follow-up after normal settlement and never stee
 			return [functionCall("todo_list", {}, { callId: "original-list" })];
 		}),
 		done(),
-		done(),
+		modelResponder(() => {
+			const state = getSessionState(sessionId);
+			followUpStart = state.runStartedAt;
+			followUpRunId = state.runId;
+			return [assistantMessage("done")];
+		}),
 	]);
 	configureAgentModelFactory(() => model);
 	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
 	const run = promptSession(sessionId, "original");
 	await ready.promise;
+	const firstRun = getSessionState(sessionId);
 	const text = `${TODO_NUDGE_PREFIX}Read the updated list.`;
 	expect(nudgeSession(sessionId, text, "todo-nudge-queued")).toEqual({ disposition: "queued" });
 	nudgeSession(sessionId, text, "todo-nudge-queued");
@@ -2104,6 +2403,9 @@ test("a running TODO nudge is a follow-up after normal settlement and never stee
 	expect(queuedMessages(sessionId)).toEqual({ steering: [], followUp: [] });
 	finish.release();
 	await run;
+	if (firstRun.runStartedAt === undefined) throw new Error("Missing first run timestamp");
+	expect(followUpStart).toBeGreaterThanOrEqual(firstRun.runStartedAt);
+	expect(followUpRunId).not.toBe(firstRun.runId);
 	expect(model.calls).toHaveLength(3);
 	const middle = model.calls[1]?.request.input;
 	const last = model.calls[2]?.request.input;
@@ -2414,6 +2716,9 @@ test("closing and reattaching a pending approval rebuilds executors, keeps model
 	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
 	const running = promptSession(sessionId, "run durable");
 	await ready.promise;
+	const { runId, runStartedAt } = getSessionState(sessionId);
+	expect(runStartedAt).toBeNumber();
+	expect(readSessionRecord(sessionId)?.state.runStartedAt).toBe(runStartedAt);
 	const saved = readSessionRecord(sessionId)?.pendingApproval;
 	if (!saved) throw new Error("No saved approval");
 	await removeSession(sessionId);
@@ -2428,6 +2733,7 @@ test("closing and reattaching a pending approval rebuilds executors, keeps model
 	});
 	await getSessionMessages(sessionId, "workspace", worktree);
 	await restored.promise;
+	expect(getSessionState(sessionId)).toMatchObject({ runId, runStartedAt });
 	if (!card) throw new Error("Missing restored card");
 	expect(card.id).toBe(saved.request.id);
 	resolveExtUi(approvalResponse(card, true));
@@ -2442,6 +2748,8 @@ test("closing and reattaching a pending approval rebuilds executors, keeps model
 		5, 5,
 	]);
 	expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
+	expect(getSessionState(sessionId).runStartedAt).toBeUndefined();
+	expect(readSessionRecord(sessionId)?.state.runStartedAt).toBeUndefined();
 	resolveExtUi(approvalResponse(card, true));
 	expect(readFileSync(join(worktree, "once.txt"), "utf8")).toBe("once");
 	model.assertComplete();
@@ -2556,6 +2864,7 @@ test("durable questions restore with their original identity and apply each vali
 		disabledExtensions: ["ask-user-question"],
 		extensionSettings: { "ask-user-question": { richPreviews: false } },
 	});
+	archiveRunningCommand(sessionId, "question-interruption");
 	const snapshot = await getSessionMessages(sessionId, "workspace", worktree);
 	const anchor = snapshot.summary.state?.needsInput;
 	if (anchor?.kind !== "tool-response") throw new Error("No restored question anchor");
@@ -2587,6 +2896,11 @@ test("durable questions restore with their original identity and apply each vali
 		if (Date.now() > deadline) throw new Error("Question did not settle");
 		await Bun.sleep(5);
 	}
+	expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
+	expect(noticeRows(readSessionRecord(sessionId)?.history)).toHaveLength(1);
+	expect(noticeRows(model.calls.at(-1)?.request.input)).toEqual([
+		expect.objectContaining({ content: expect.stringContaining("question-interruption") }),
+	]);
 	expect(
 		readSessionRecord(sessionId)?.messages.filter(
 			(item) => item.role === "custom" && item.customType === "tool-response",

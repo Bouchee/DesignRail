@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEvent, TurnChangeSet } from "@thinkrail/contracts";
@@ -27,6 +35,7 @@ beforeEach(() => {
 	git(repo, "config", "user.email", "t@thinkrail.test");
 	git(repo, "config", "user.name", "test");
 	git(repo, "config", "commit.gpgsign", "false");
+	git(repo, "config", "core.excludesFile", join(dataDir, "empty-excludes"));
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	writeFileSync(join(repo, ".gitignore"), "ignored.log\n");
 	git(repo, "add", "-A");
@@ -70,6 +79,7 @@ test("a worktree snapshot captures tracked edits and untracked files without tou
 	writeFileSync(join(repo, "README.md"), "# repo\n\nedited\n");
 	writeFileSync(join(repo, "new.txt"), "new\n");
 	writeFileSync(join(repo, "ignored.log"), "noise\n");
+	writeFinderMetadata();
 	const tree = await snapshotWorktree(repo);
 	expect(tree).not.toBeNull();
 	expect(tree).not.toBe(head);
@@ -278,6 +288,58 @@ test("a run that changes nothing records no turn", async () => {
 	await tracker.observe("s1", settle);
 	expect(listTurns("w1")).toEqual([]);
 	expect(existsSync(join(dataDir, "turns.json"))).toBe(false);
+});
+
+function writeFinderMetadata(): void {
+	mkdirSync(join(repo, "src"), { recursive: true });
+	writeFileSync(join(repo, ".DS_Store"), "finder\n");
+	writeFileSync(join(repo, "src/.DS_Store"), "finder\n");
+}
+
+test("a run that only creates untracked .DS_Store files records no turn", async () => {
+	const tracker = new TurnTracker(resolve);
+	await tracker.observe("s1", start);
+	writeFinderMetadata();
+	await tracker.observe("s1", settle);
+	expect(listTurns("w1")).toEqual([]);
+});
+
+test("untracked .DS_Store files are left out of a turn's change set and diff scope", async () => {
+	const tracker = new TurnTracker(resolve);
+	await tracker.observe("s1", start);
+	writeFileSync(join(repo, "README.md"), "# repo\n\nedited\n");
+	writeFinderMetadata();
+	writeFileSync(join(repo, "src/.DS_Store.backup"), "kept\n");
+	await tracker.observe("s1", settle);
+
+	const [turn] = listTurns("w1");
+	if (!turn) throw new Error("expected a turn");
+	const expected = ["README.md", "src/.DS_Store.backup"];
+	expect(turn.changes.map((change) => change.path).sort()).toEqual(expected);
+	const status = await gitStatus("w1", turnScope(turn));
+	expect(status.changes.map((change) => change.path).sort()).toEqual(expected);
+});
+
+test("tracked and staged .DS_Store edits during a run stay in its change set", async () => {
+	writeFileSync(join(repo, ".DS_Store"), "before\n");
+	git(repo, "add", "-f", ".DS_Store");
+	git(repo, "commit", "-m", "track finder metadata");
+	const tracker = new TurnTracker(resolve);
+	await tracker.observe("s1", start);
+	writeFileSync(join(repo, ".DS_Store"), "after\n");
+	mkdirSync(join(repo, "src"));
+	writeFileSync(join(repo, "src/.DS_Store"), "staged\n");
+	git(repo, "add", "-f", "src/.DS_Store");
+	const indexPath = join(repo, ".git", "index");
+	const indexBefore = readFileSync(indexPath);
+	await tracker.observe("s1", settle);
+	expect(readFileSync(indexPath)).toEqual(indexBefore);
+
+	const [turn] = listTurns("w1");
+	expect(turn?.changes.map((change) => `${change.status}:${change.path}`).sort()).toEqual([
+		"added:src/.DS_Store",
+		"modified:.DS_Store",
+	]);
 });
 
 test("a settle without a matching start, or a session the host cannot place, is ignored", async () => {

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
 	enterDefaultWorkspace,
+	isAppleKeyboard,
 	openFixtureProject,
 	pressPlatformShortcut,
 	revealWorkbenchTool,
@@ -10,10 +11,6 @@ const dialog = (page: Page) => page.getByTestId("shortcuts-dialog");
 const firstSection = (page: Page) => dialog(page).getByTestId("shortcuts-section").first();
 const currentSection = (page: Page) =>
 	dialog(page).locator('[data-testid="shortcuts-section"][data-current="true"]');
-
-async function isApple(page: Page): Promise<boolean> {
-	return page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform ?? ""));
-}
 
 async function pressShortcutsChord(page: Page): Promise<void> {
 	await pressPlatformShortcut(page, "Shift+Slash");
@@ -56,7 +53,7 @@ test("the left rail's keyboard icon opens it with General first, nothing highlig
 	const icon = page.getByTestId("left-layout-rail").getByTestId("open-shortcuts");
 	await icon.hover();
 	await expect(page.getByRole("tooltip")).toHaveText(
-		`Keyboard shortcuts${(await isApple(page)) ? "⌘" : "Ctrl"}?`,
+		`Keyboard shortcuts${(await isAppleKeyboard(page)) ? "⌘" : "Ctrl"}?`,
 	);
 	await icon.click();
 	await expect(dialog(page)).toBeVisible();
@@ -133,7 +130,7 @@ test("the filter narrows rows by name or by key, counts them, and its paging key
 	await expect(count).toHaveText(`1 of ${total}`);
 	await expect(rows.first()).toHaveAttribute("data-shortcut", "group.splitRight");
 	await expect(rows.first()).toContainText("Split right");
-	const apple = await isApple(page);
+	const apple = await isAppleKeyboard(page);
 	await expect(rows.first().locator("kbd")).toHaveText([apple ? "⌘" : "Ctrl", "\\"]);
 
 	await filter.fill("ctrl+shift+c");
@@ -201,7 +198,7 @@ test("a pane's Hide button shows its chord in the tooltip", async ({ page }) => 
 	await openFixtureProject(page);
 	await page.getByTestId("side-group-fold").hover();
 	await expect(page.getByRole("tooltip")).toHaveText(
-		`Hide pane${(await isApple(page)) ? "⌘" : "Ctrl"}B`,
+		`Hide pane${(await isAppleKeyboard(page)) ? "⌘" : "Ctrl"}B`,
 	);
 });
 
@@ -230,7 +227,7 @@ test("the palette's Keyboard shortcuts command opens the cheatsheet", async ({ p
 	await expect(page.getByTestId("search-palette")).toBeVisible();
 	await page.getByTestId("search-input").fill(">keyboard shortcuts");
 	const row = page.locator('[data-testid="search-row"][data-item-id="command:shortcuts.open"]');
-	await expect(row.locator("kbd")).toHaveText([(await isApple(page)) ? "⌘" : "Ctrl", "?"]);
+	await expect(row.locator("kbd")).toHaveText([(await isAppleKeyboard(page)) ? "⌘" : "Ctrl", "?"]);
 	await row.click();
 	await expect(page.getByTestId("search-palette")).toHaveCount(0);
 	await expect(dialog(page)).toBeVisible();

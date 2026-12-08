@@ -119,6 +119,7 @@ export function Workbench({
 	onRequestClose,
 	onRenameChat,
 	chatFirstPrompts,
+	fileReveal,
 	onNewChat,
 	onNewTerminal,
 	onGestureCanceled,
@@ -785,10 +786,11 @@ export function Workbench({
 				canRenameChat: onRenameChat !== undefined,
 				worktreePath,
 				chatFirstPrompts,
+				fileReveal,
 			});
 			return { tab, location, actions };
 		},
-		[chatFirstPrompts, maxBottomGroups, maxSideGroups, onRenameChat, t, worktreePath],
+		[chatFirstPrompts, fileReveal, maxBottomGroups, maxSideGroups, onRenameChat, t, worktreePath],
 	);
 	useEffect(
 		() =>
@@ -870,6 +872,7 @@ export function Workbench({
 		onRenameChat,
 		registerChatRename,
 		chatFirstPrompts,
+		fileReveal,
 		canFocusAdjacentGroup,
 		chromeShortcuts,
 	};

@@ -44,7 +44,12 @@ import {
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import { t as translate } from "@thinkrail/locales/react";
-import { isChatsContainer, isConnectedGeneration, useAppStore } from "../store";
+import {
+	isChatsContainer,
+	isConnectedGeneration,
+	sameWorkspaceComparison,
+	useAppStore,
+} from "../store";
 import { createSessionEventBatcher, shouldFlushSessionEventsBefore } from "./sessionEventBatcher";
 import { WsTransport } from "./transport";
 
@@ -250,20 +255,91 @@ function refreshUserFonts(connectionGeneration: number): void {
 	);
 }
 
+function reconcileWorkspaceRows(
+	listed: Workspace[],
+	before: Workspace[] | undefined,
+	current: Workspace[] | undefined,
+): Workspace[] {
+	if (before === current) return listed;
+	const original = new Map(before?.map((row) => [row.id, row]));
+	const live = new Map(current?.map((row) => [row.id, row]));
+	const result: Workspace[] = [];
+	for (const row of listed) {
+		const held = live.get(row.id);
+		if (held) {
+			result.push(original.get(row.id) === held ? row : held);
+			live.delete(row.id);
+		} else if (!original.has(row.id)) {
+			result.push(row);
+		}
+	}
+	for (const held of live.values()) {
+		if (held !== original.get(held.id)) result.push(held);
+	}
+	return result;
+}
+
+const workspaceListReads = new Map<string, symbol>();
+
+export async function loadWorkspaceRows(
+	projectId: string,
+	applyRows: (rows: Workspace[]) => void,
+): Promise<Workspace[]> {
+	const initial = useAppStore.getState();
+	const generation = initial.connectionGeneration;
+	const token = Symbol();
+	workspaceListReads.set(projectId, token);
+	const current = () =>
+		workspaceListReads.get(projectId) === token &&
+		isConnectedGeneration(useAppStore.getState(), generation);
+	const finish = () => {
+		if (workspaceListReads.get(projectId) === token) workspaceListReads.delete(projectId);
+	};
+	try {
+		const rows = await getTransport().request("workspace.list", {
+			projectId,
+			includeDiffStats: false,
+		});
+		const state = useAppStore.getState();
+		if (!current()) {
+			finish();
+			return state.workspaces[projectId] ?? [];
+		}
+		applyRows(
+			reconcileWorkspaceRows(rows, initial.workspaces[projectId], state.workspaces[projectId]),
+		);
+		const requestedRows = new Map(
+			useAppStore.getState().workspaces[projectId]?.map((row) => [row.id, row]),
+		);
+		void getTransport()
+			.request("workspace.list", { projectId })
+			.then((withStats) => {
+				if (!current()) return;
+				const relevant = withStats.filter((row) => {
+					const requested = requestedRows.get(row.id);
+					return requested && sameWorkspaceComparison(requested, row);
+				});
+				useAppStore.getState().mergeWorkspaceDiffStats(projectId, relevant);
+			})
+			.catch(() => {})
+			.finally(finish);
+		return useAppStore.getState().workspaces[projectId] ?? [];
+	} catch (error) {
+		finish();
+		throw error;
+	}
+}
+
 function refreshLoadedWorkspaceLists(connectionGeneration: number): void {
 	const snapshot = useAppStore.getState();
+	if (!isConnectedGeneration(snapshot, connectionGeneration)) return;
 	const openProjectIds = new Set(snapshot.projects.map((project) => project.id));
 	for (const [projectId, held] of Object.entries(snapshot.workspaces)) {
 		if (!openProjectIds.has(projectId)) continue;
 		const heldAtRequest = held.map((workspace) => workspace.id);
-		void getTransport()
-			.request("workspace.list", { projectId, includeDiffStats: false })
-			.then((workspaces) => {
-				const current = useAppStore.getState();
-				if (!isConnectedGeneration(current, connectionGeneration)) return;
-				applyWorkspaceListRefresh(projectId, heldAtRequest, workspaces);
-			})
-			.catch(() => {});
+		void loadWorkspaceRows(projectId, (rows) =>
+			applyWorkspaceListRefresh(projectId, heldAtRequest, rows),
+		).catch(() => {});
 	}
 }
 

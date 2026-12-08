@@ -30,6 +30,7 @@ engine architecture.
 - **Owns:** Electrobun configuration and lifecycle; native window policy, including the per-platform
   title-bar treatment and the window-chrome geometry it publishes to the web client; local `bootHost()` startup;
   packaged resource staging; the PI-compatible server-runtime bundle; desktop route preload/persistence;
+  the remembered native page zoom (*Native page zoom*);
   a bounded generic client-preference adapter under stable backend-profile/window identity; and the
   opt-in live-window test seam. Standalone artifact harnesses belong to [[module-artifact-tests]].
 - **Public surface:** the packaged desktop application and its installers. No test-helper library is
@@ -205,21 +206,23 @@ Command/Ctrl-`+` (`=`), `-`, and `0` zoom as a browser's default action: the des
 page handlers and yields any chord a handler already claimed with `preventDefault` (Monaco's `Mod+K` folding
 chords end on these keys), then sends a typed one-way request to the main process. A handler that only stops
 propagation also keeps the chord, so zoom is inert while such an input has focus. The main process steps from
-the webview's current native zoom to the adjacent bounded browser-style factor, so zoom changed outside the
-shortcuts (WebView2's Ctrl+wheel) cannot desync it.
+the webview's current native zoom to the adjacent browser-style factor. On Windows and Linux the preload
+also claims unhandled Ctrl+wheel events without other modifiers. Small deltas accumulate into a step.
 
 On macOS, WebKit's two-finger pinch lifecycle drives that same native page zoom continuously. The preload
 yields gestures claimed by page content and forwards validated scales; the main process captures native zoom
 at gesture start and applies each absolute scale against that baseline, bounded to 50%–200%, so updates never
-compound or introduce a second zoom owner. The web app owns no duplicate shortcut, gesture, or zoom state.
+compound. The main process commits settled gestures and discrete steps to `page-zoom.json` in desktop
+user data. It restores the last value on webview `dom-ready` and saves the native value before closing or
+quitting once restore has completed. Closing while the page is still loading leaves the saved value intact.
 
 The web app claims the main-row `Mod+0` (focus Projects, [[submodule-web-keybindings]]) in its capture
 phase, so the preload yields it and reset stays on `Mod+Numpad0`: the numpad key types `0` for the preload's
 `key` match and is not the web's `Digit0`. The preload also exposes the frozen non-enumerable
 `__THINKRAIL_NATIVE_PAGE_ZOOM__` `NativePageZoomBridge` ([[module-contracts]]) on every desktop platform:
-`request("in" | "out" | "reset")` sends the same `pageZoomRequested` message as the chords. The web palette's
-Zoom in / Zoom out / Reset zoom rows ([[submodule-web-shell]]) call it, so a keyboard without a numpad can
-still reset zoom; they display `Mod+=`, `Mod+-` and `Mod+Numpad0` and bind nothing.
+`request("in" | "out" | "reset", source)` sends the same `pageZoomRequested` message as the chords.
+`current()` and `subscribe()` expose the last published native value. Appearance and the palette use this
+bridge for their own displays and controls, including an accessible reset for keyboards without a numpad.
 
 ## Native window chrome
 
@@ -443,7 +446,8 @@ forwarded; counting receipt as well as handling lets the second phase detect a f
 click that the single-flight handler would drop. With a window-controls probe file,
 `window-controls-maximize` / `window-controls-restore` click the HTML caption button once it carries the
 expected label, and the launcher records every window-control request it handles plus the last published
-`NativeWindowState`. These hooks need the live window; their standalone
+`NativeWindowState`. With a page-zoom probe file (`THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE`) the launcher
+writes `{ zoom }` read back from `getPageZoom()` after each `dom-ready` restore. These hooks need the live window; their standalone
 drivers and assertions live in the test package, which product code never imports.
 
 ## Build and release

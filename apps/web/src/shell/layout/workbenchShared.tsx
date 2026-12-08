@@ -33,7 +33,7 @@ import {
 	type LayoutSide,
 	layoutTabName,
 } from "./model";
-import type { WorkbenchTabCommands } from "./tabActions";
+import type { FileTabReveal, WorkbenchTabCommands } from "./tabActions";
 import type {
 	LayoutAuxiliaryRegion,
 	LayoutCenterTab,
@@ -89,6 +89,7 @@ export interface WorkbenchProps {
 	) => void;
 	onRenameChat?: (sessionId: string, titleInput: string, currentTitle: string) => void;
 	chatFirstPrompts?: ChatFirstPrompts;
+	fileReveal?: FileTabReveal | undefined;
 	onNewChat: (groupId: string) => void;
 	onNewTerminal: (
 		groupId: string,
@@ -686,6 +687,7 @@ export interface SharedGroupProps {
 	onRenameChat: WorkbenchProps["onRenameChat"];
 	registerChatRename: RegisterChatRename;
 	chatFirstPrompts: WorkbenchProps["chatFirstPrompts"];
+	fileReveal: WorkbenchProps["fileReveal"];
 	canFocusAdjacentGroup: boolean;
 	chromeShortcuts: WorkbenchChromeShortcuts | undefined;
 }

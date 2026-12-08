@@ -22,18 +22,14 @@ compiled artifact. The one way anything in the host destroys a user's file.
   Linux path also needs the statically installed `@stroncium/procfs` `processMountinfo` parser that a
   compiled bundle cannot reach through a template-literal `require`. `setTrashImplementationForTests`
   swaps the whole implementation for tests that must not touch a real recycle bin.
-  **`claimAndTrashFile(path, claim, recovery, expected)`** is the one claim-then-trash path for a worktree
-  entry that a live writer (the agent) may recreate: it synchronously renames `path` to the caller-named
-  hidden `claim` before awaiting the trash move, so a recreation lands on the real path and is never the
-  object trashed. `expected` (`ClaimedEntry`: the validated real `parent` plus the leaf's `dev`/`ino`) is
-  what the caller checked in the same synchronous pass; before awaiting anything, the claim must still be
-  that inode and its folder must still resolve to that parent, or the claim is put back and
-  `CodedError("ENTRY_CHANGED")` is thrown — so a folder swapped for a link between the caller's check and
-  the rename never gets an entry outside the worktree trashed. When the trash (or that check) fails it
-  restores the claim without overwriting — a hard link for a file, a recreated link for a symlink, a
-  `rename` for a folder only after checking that the destination remains absent — and, if a concurrent recreation
-  wins, preserves the claim at `recovery` and names that path in the thrown error. Callers choose the
-  names (`changes` keeps its ULID receipt names, `fs` uses a UUID).
+  **`claimAndTrashFile(path, folder, recovery, expected)`** creates a private sibling folder (0700)
+  and moves the validated entry into it under its original basename. Before passing that path to the OS
+  trash, it checks the captured device, inode and real parent. The return value is the path passed to
+  the trash. OS restore metadata may point to the private folder. If the helper fails, the service
+  restores the entry at its original location when free. If a concurrent writer recreated the entry,
+  including an empty directory, the service preserves the claimed entry under `<recovery>/<basename>`
+  and reports that exact path. If the helper already moved the entry before reporting failure, the
+  service removes the empty claim folder and propagates the original error.
 - **Public surface (barrel):** `trashFile`, `claimAndTrashFile`, `ClaimedEntry`, `setBundledTrashHelpers`,
   `setTrashImplementationForTests`, `TrashImplementation`, `BundledTrashHelpers`.
 - **Allowed deps:** `trash` + `@stroncium/procfs` (external — its deep imports name their `.js` files,

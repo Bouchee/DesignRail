@@ -10,6 +10,7 @@ export * from "./model";
 export * from "./normalized";
 export * from "./presets";
 export {
+	type FileTabReveal,
 	type TabAction,
 	type TabActionEffect,
 	type TabActionSection,

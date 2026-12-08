@@ -4,6 +4,7 @@ import {
 	isReviewAutoFixRounds,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
+	isWorktreeDirectory,
 	RECENT_MODELS_LIMIT,
 	REVIEW_AUTO_FIX_ROUNDS,
 	type ReviewFixDetails,
@@ -37,6 +38,7 @@ import {
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	FS_MUTATIONS_PROTOCOL_VERSION,
+	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
@@ -91,6 +93,7 @@ import {
 	WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
+	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	WS_CHANNELS,
 	WS_METHODS,
 } from "./wsProtocol";
@@ -309,6 +312,12 @@ test("explicit artifact outputs and revealing a worktree entry are pinned to v13
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ARTIFACT_OUTPUTS_PROTOCOL_VERSION);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_REVEAL_PROTOCOL_VERSION);
 	expect(WS_METHODS.fsReveal).toBe("fs.reveal");
+});
+
+test("protocol advertises opening worktree files in the host default application", () => {
+	expect(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION).toBe(135);
+	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION);
 });
 
 test("chat attachments and base-ref resource previews are pinned to v132", () => {
@@ -747,4 +756,23 @@ test("the subagent catalog and availability intents have public RPC names", () =
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SUBAGENT_CATALOG_PROTOCOL_VERSION);
 	expect(WS_METHODS.subagentList).toBe("subagent.list");
 	expect(WS_METHODS.subagentSetEnabled).toBe("subagent.setEnabled");
+});
+
+test("the worktree directory setting is pinned to v134", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(134);
+	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(134);
+	expect(DEFAULT_CONFIG.worktreeDirectory).toBeUndefined();
+	for (const absolute of [
+		"/srv/worktrees",
+		" /srv/worktrees ",
+		"C:\\wt",
+		"D:/wt",
+		"\\\\host\\share",
+	]) {
+		expect(isWorktreeDirectory(absolute)).toBe(true);
+	}
+	for (const other of ["", "  ", "wt", "./wt", "../wt", "~/wt", "~", "C:wt", "/a\0b", 42]) {
+		expect(isWorktreeDirectory(other)).toBe(false);
+	}
+	expect(isWorktreeDirectory(`/${"x".repeat(4096)}`)).toBe(false);
 });

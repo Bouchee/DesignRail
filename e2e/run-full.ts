@@ -1,10 +1,10 @@
 import { join } from "node:path";
+import { stripAmbientModelCredentials } from "@thinkrail/shared/ambientCredentials";
 import {
 	createAgentRunPlan,
 	LIVE_PLAYWRIGHT_RUNNER_AUTH_ENV,
 	WEB_BUILD_READY_ENV,
 } from "./agentRunPlan";
-import { stripAmbientModelCredentials } from "./ambientCredentials";
 import { LIVE_AGENT_E2E_ENV } from "./fixtures/sdkAgent";
 import { REAL_SPEECH_E2E_ENV } from "./fixtures/speech";
 import {

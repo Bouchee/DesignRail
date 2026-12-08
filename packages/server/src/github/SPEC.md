@@ -15,20 +15,15 @@ Read-only local GitHub CLI (`gh`) auth status for the New-Workspace dialog's "Co
 
 ## Boundary
 
-- **Owns:** `githubAuthStatus()` → `Promise<{ connected, login?, scopes? }>` by shelling `gh auth status`
-  (parsing its report for the account + token scopes); `githubRefresh()` (re-shells the same check).
-  Degrades gracefully — a missing / un-authed / non-responding `gh` all resolve to `{ connected: false }`
-  so the dialog works fully offline. `THINKRAIL_GH_OFFLINE=1` forces the disconnected result without
-  shelling (e2e drives the offline path). Also `ghSetupProblem()` → `Promise<GhSetupProblem | null>` — the
-  *named* reason the direct gh path is unavailable (`missing` when the probe cannot launch `gh`,
-  `unauthenticated` when the probe exits non-zero, `null` when gh is usable or the
-  offline seam is on). Both probes run the same `gh auth status` under `subprocess`' `runBounded` at an 8s
-  budget (`GH_PROBE_TIMEOUT_MS`): `gh auth status` does a network round-trip, and the host is one event
-  loop — a `spawnSync` here would freeze every session for the probe's duration, which is exactly the
-  failure `runBounded` exists to rule out (see `subprocess/SPEC.md`). A probe that TIMED OUT reports `null`/
-  `{ connected: false }` (a transient network stall is not "signed out" — the silent compare fallback,
-  never the sign-in dialog). `pr` consumes `ghSetupProblem` (after a failed gh flow only) so the client can
-  show setup guidance instead of silently degrading to the compare page.
+- **Owns:** `githubAuthStatus()` and `githubRefresh()` probe the active github.com account via
+  `gh auth status --hostname github.com --active --json hosts`. The bounded subprocess has eight
+  seconds and returns machine-readable output with forced colors disabled. Login and scopes come
+  from the active account. A missing CLI, no github.com account, or a confirmed rejected credential
+  gives `connected: false`. Network errors, a timeout, unsupported options and malformed output
+  add `unverified: true` so Settings can retain its last confirmed answer.
+- `ghSetupProblem()` runs the same probe after a direct PR action fails. Failure to launch gh returns
+  `missing`. A confirmed sign-out returns `unauthenticated`. Every other result returns `null`
+  and preserves the compare-page hand-off. `THINKRAIL_GH_OFFLINE=1` skips the subprocess for local tests.
 - **Public surface (barrel):** `githubAuthStatus`, `githubRefresh`, `ghSetupProblem`.
 - **Allowed deps:** `contracts` (`GithubAuthStatus`); `subprocess` (`runBounded`, the bounded child both
   probes spawn under). No `git`/`projects` reach — it's a pure `gh` probe.

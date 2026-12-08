@@ -40,7 +40,8 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   bounded; the engine is supervised), `log`, `@thinkrail/contracts`, `@thinkrail/shared/codedError` and
   `/freePort`.
 - **Forbidden:**
-  - Deleting anything outside `<dataDir>/speech/`, which includes a PATH install.
+  - Deleting files outside `<dataDir>/speech/`. The Windows engine may unlink only the model alias
+    it created or a stale alias captured at startup. PATH installs are outside its ownership.
   - Logging, persisting or reporting transcripts or audio.
   - Fetching anything not in the manifest.
 
@@ -103,10 +104,23 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
     per-launch `--api-key`, so a browser page can't use the loopback port (WebSockets skip CORS). The
     key is on the command line, so it doesn't hide the port from a local process that can read `ps`;
     that process already runs as a user on the host;
-  - `--no-ui --asr-model <gguf>`.
+  - `--no-ui --asr-model <gguf>`, with the path prepared for the Windows runtime as described below.
   - It is ready once `GET /v1/models` answers with the key, within 120 s, which covers model load. An
     exit or timeout first becomes `engine: failed` / `SPEECH_ENGINE_FAILED`, with the last 500 bytes of
     stderr logged. The next dictation retries.
+- **Windows model path.** `nemo-speech.exe` 0.3.0 converts its model path to the system ANSI code
+  page, then passes those bytes to the GGUF reader, which expects UTF-8. For a path containing a
+  non-ASCII character, the host tries an ASCII 8.3 path from `GetShortPathNameW`. If there is no
+  such name, it tries to create an ASCII hard link in the temp directory, `%ProgramData%`, or
+  `%PUBLIC%`, using each directory's short path when needed. A hard link requires the same volume
+  and shares the model's file permissions. Creation uses an exclusive
+  `designrail-speech-<host pid>-<uuid>.gguf` name. If no base works, the host logs
+  `SPEECH_MODEL_ALIAS_FAILED` with no path and passes the original argument to the runtime.
+- **Alias lifetime.** A short path needs no cleanup. The engine unlinks its hard link at child exit
+  and attempts cleanup at the start of shutdown in case the host exits without awaiting it. Cleanup
+  checks the file identity, so it leaves an unrelated replacement alone. The next host startup captures
+  stale aliases before the orphan-engine stop can yield and removes them after the stop. It skips
+  directories, symlinks, aliases owned by a live host, and files created after the capture.
 - **Reuse.** A launch is claimed synchronously, before any await, so concurrent dictations share one
   engine. The same runtime and model reuse it; different inputs (a model switch) shut the previous
   launch down first.
@@ -132,7 +146,9 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
 - **Fixture.** `fakeNemoSpeech.ts` stands in for the CLI in unit and e2e tests. It answers `--version`,
   `doctor` and `serve`, the realtime protocol emits one scripted word per 160 ms of audio, and an
   optional log file records each `session.update`. `FAKE_SPEECH_STREAM_ERROR` makes it answer audio with
-  an in-band `error` event while it keeps running.
+  an in-band `error` event while it keeps running. `FAKE_SPEECH_MODEL_BODY` checks that the engine
+  receives a readable ASCII model path containing the given fixture bytes. `modelPath.test.ts`
+  exercises the native 8.3 lookup and hard-link fallback on Windows.
 
 ## Relay
 

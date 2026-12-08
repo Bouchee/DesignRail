@@ -97,6 +97,13 @@ import type {
 } from "./sessionProtocol";
 import type { SpeechErrorCode, SpeechModel, SpeechStatus } from "./speech";
 
+export const MAX_TERMINAL_PATH_CANDIDATES = 64;
+export const MAX_TERMINAL_PATH_LENGTH = 4096;
+
+export type TerminalPathTarget =
+	| { kind: "file" | "dir"; relPath: string }
+	| { kind: null; relPath: null };
+
 export interface TerminalDataPush {
 	id: string;
 	data: string;
@@ -130,7 +137,11 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 133;
+export const PROTOCOL_VERSION = 136;
+export const TERMINAL_LINKS_PROTOCOL_VERSION = 136;
+export const TERMINAL_FONT_SIZE_PROTOCOL_VERSION = 136;
+export const FS_OPEN_EXTERNALLY_PROTOCOL_VERSION = 135;
+export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 134;
 export const REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION = 133;
 export const CHAT_ATTACHMENTS_PROTOCOL_VERSION = 132;
 export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 132;
@@ -479,6 +490,7 @@ export const WS_METHODS = {
 	fsRename: "fs.rename",
 	fsMove: "fs.move",
 	fsReveal: "fs.reveal",
+	fsOpenExternally: "fs.openExternally",
 	artifactsList: "artifacts.list",
 	artifactsRestore: "artifacts.restore",
 	artifactsDiscard: "artifacts.discard",
@@ -504,6 +516,7 @@ export const WS_METHODS = {
 	terminalWrite: "terminal.write",
 	terminalResize: "terminal.resize",
 	terminalClose: "terminal.close",
+	terminalResolvePaths: "terminal.resolvePaths",
 	dialogSelectDirectory: "dialog.selectDirectory",
 	skillList: "skill.list",
 	skillsState: "skills.state",
@@ -1099,6 +1112,7 @@ export interface WsMethodMap {
 		result: { path: string };
 	};
 	"fs.reveal": { params: { workspaceId: string; path: string }; result: Ack };
+	"fs.openExternally": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.list": { params: { workspaceId: string }; result: WorkspaceArtifactsSnapshot };
 	"artifacts.restore": { params: { workspaceId: string; path: string }; result: Ack };
 	"artifacts.discard": { params: { workspaceId: string; path: string }; result: Ack };
@@ -1189,6 +1203,10 @@ export interface WsMethodMap {
 	"terminal.close": {
 		params: { workspaceId: string; tabKey: string; force?: boolean };
 		result: { closed: boolean; busy: boolean };
+	};
+	"terminal.resolvePaths": {
+		params: { id: string; candidates: string[] };
+		result: { targets: TerminalPathTarget[] };
 	};
 	"dialog.selectDirectory": { params: Record<string, never>; result: { path: string | null } };
 	"skill.list": { params: { projectId: string; baseRef?: string }; result: SlashCommandInfo[] };
@@ -1564,8 +1582,37 @@ export type WsErrorCode =
 	| "TEXT_SEARCH_TIMEOUT"
 	| "TEXT_SEARCH_FAILED"
 	| "FRAME_TOO_LARGE"
+	| "WORKTREE_DIRECTORY_INVALID"
 	| "KEYBINDINGS_INVALID"
+	| "SPEECH_MODEL_ALIAS_FAILED"
 	| SpeechErrorCode;
+
+export type WsErrorDetail = { reason: string; params?: Record<string, string | number> };
+
+export interface WsErrorReasons {
+	PROJECT_CLONE_INVALID:
+		| "url-required"
+		| "url-invalid"
+		| "url-local-path"
+		| "url-protocol"
+		| "url-credentials"
+		| "url-path-missing"
+		| "url-file-remote"
+		| "parent-required"
+		| "parent-not-folder"
+		| "name-required"
+		| "name-invalid"
+		| "destination-exists"
+		| "depth-invalid"
+		| "operation-invalid"
+		| "operation-running";
+	PROJECT_CLONE_FAILED: "destination-changed";
+	NOT_GIT: "not-repository";
+}
+
+export type WsErrorDetailFor<C extends WsErrorCode> = C extends keyof WsErrorReasons
+	? WsErrorDetail & { reason: WsErrorReasons[C] }
+	: never;
 
 export interface WsResponse {
 	id: string;
@@ -1573,6 +1620,7 @@ export interface WsResponse {
 	result?: unknown;
 	error?: string;
 	errorCode?: WsErrorCode;
+	errorDetail?: WsErrorDetail;
 }
 
 export interface WsPush {

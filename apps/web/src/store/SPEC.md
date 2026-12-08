@@ -128,12 +128,20 @@ re-read while a server starts. The state vocabulary and the attention/active pre
   non-rail gestures) with **`toggleProjectExpanded(projectId)`** (the chevron), **`expandProject(projectId)`**
   (idempotent reveal: workspace creation / worktree attach / the active-workspace visibility rule), and
   `selectProject`'s **`{ reveal: true }`** option — the user-gesture variant that enters a project's home and
-  expands its row in one write (rail row click, Welcome-screen open adoption); navigation restore and the
+  expands its row and the Projects section in one write (rail row click, Welcome-screen open adoption); navigation restore and the
   workspace-removal fallback call it bare, staying expansion-neutral. Project-snapshot installs prune
   expansion to the open rail (a closed project's entry drops; identity-stable when unchanged).
   **`hydrateExpandedProjects(projectIds)`** seeds the set at boot from the `panels/projectExpansion`
   persistence module — the store itself still touches no storage: that module owns the localStorage
   mirror (host-qualified key, best-effort writes, untrusted reads) and subscribes to changes.
+  **`collapsedPanelSections: Record<string, true>`** is the Projects panel's two top-level sections
+  (`PanelSectionId`: `"chats"` | `"projects"`) collapsed — the same per-browser view-state rationale as
+  rail expansion, with **`togglePanelSection(section)`** (the section header), **`expandPanelSection(section)`**
+  (idempotent reveal: a gesture that navigates into a section never leaves its destination hidden), and
+  **`hydrateCollapsedPanelSections(sections)`** seeding at boot from the `panels/panelSectionCollapse`
+  persistence module. That module prefers the native stable-preference adapter under an unqualified key
+  and falls back to the host-qualified localStorage mirror: the desktop host binds port 0, so its
+  origin changes every launch and a raw localStorage mirror alone cannot survive a desktop restart.
   **Settled shelf.** `selectors.ts` owns **`selectWorkspacePartition(state, projectId, now)`** — the one
   derivation of a project's rows into `live` and `settled` (each settled row carrying its reason:
   `override`, `review merged|closed`, or `idle since`), consumed by the rail, the topbar's *Switch to*
@@ -196,6 +204,11 @@ re-read while a server starts. The state vocabulary and the attention/active pre
   idempotent with the creating client's own post-create re-list); **`updateWorkspace(ws)`** folds a
   `workspace.updated` snapshot in: **replace** the record by `id` in `workspaces[ws.projectId]`, carrying
   over only the list-computed `diffStats` aggregate (the snapshot is the persisted record, which has none).
+  `setWorkspaces(projectId, rows, { withoutStats: true })` keeps a row's known `diffStats` the same way for a
+  list asked without stats. Any other list replaces them, so a stats-bearing list the host answered without
+  a row's stats (its comparison range no longer resolves) clears that badge.
+  **`mergeWorkspaceDiffStats(projectId, rows)`** applies a later stats-bearing list to the rows it returns,
+  setting or clearing only the aggregate when the ID, checkout path, branch, base branch and diff base still match. A comparison change drops the previous badge. Requests from an older connection or superseded sidebar read cannot publish stats.
   The push is authoritative, so a *replace* — never a merge: a merge could not clear an **optional field the
   host dropped** (`diffBase` re-pointed back to the creation base, the last `skillOverrides` entry removed,
   or `subagentsOverride` returned to inherited),
@@ -266,7 +279,7 @@ re-read while a server starts. The state vocabulary and the attention/active pre
   **The durable-title fold** routes
   `session_info_changed` through the same one-home chat-label mutation already used by extension-UI
   `setTitle`: each caller normalizes an absent name to the empty untitled name (worded at render by `lib`'s
-  `chatDisplayName`, as `selectChatTitle` does; `selectChatName` returns the stored name, and
+  `chatDisplayName`, as `selectChatTitle` does. `selectOpenChatTitles` lists open chat tabs and their display names for the review destination menu in one workspace; `selectChatName` returns the stored name, and
   `workspaceName(t, ws)` words the host-named default workspace). At the extension-UI trust boundary,
   `applyExtUi` treats any non-string title as absent text (`""`); the original orphan frame is retained
   and replay passes through that same normalization. Update the cached `ChatTab` and the same
@@ -634,7 +647,9 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   (`null` until the reader shows or hides the Markdown outline) and **`markdownOutlineSide: "left" |
   "right"`** (default right) are client-local the same way: `shell/markdownOutlinePreference` hydrates and
   persists them, `setMarkdownOutlineVisible` / `setMarkdownOutlineSide` change them, and `applyConfig` never
-  touches them. **`hiddenModels: ModelRef[]`** (`{ provider, id }` pairs) is a client-local model visibility
+  touches them. **`diffWrapLines: boolean`** starts off. The shell hydrates and persists it for the current
+  client. `setDiffWrapLines` updates every source diff, independently of host configuration.
+  **`hiddenModels: ModelRef[]`** (`{ provider, id }` pairs) is a client-local model visibility
   preference with pure **`hydrateHiddenModels(list)`** / **`setModelVisibility(model, visible)`** /
   **`toggleModelVisibility(model)`** actions; the store touches no storage — `chat/modelVisibility`
   hydrates and persists it, and `applyConfig` can never overwrite it. **`selectPickerModels(models,
@@ -646,7 +661,9 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   **toast queue** — **`toasts: Toast[]`** (oldest-first) with **`pushToast(toast) → id`** / **`dismissToast(id)`**
   and the ergonomic **`toast.error/success/warning/info(message, title?)`** helpers (wrap `pushToast` so a non-React
   call site — a `.catch` in a fire-and-forget wire call — can fire one) — lives here so any surface can raise
-  a transient notification. A toast may additionally carry `durationMs` and one `{ label, onClick }` action;
+  a transient notification. A toast may additionally carry `durationMs`, one `{ label, onClick }` action and a
+  `slot`: a toast pushed into a slot replaces the slot's live toast under a fresh id, so its timer and
+  entrance restart (the page-zoom toast, so each zoom step replaces the last);
   `panels/Toaster` renders that action through Radix `ToastAction` and otherwise owns timeout/swipe closure
   (errors persist until dismissed). `pushToast` **coalesces an identical actionless live toast** (same
   variant/title/message/duration — a retried failure returns the existing id instead of stacking a twin),
@@ -761,7 +778,8 @@ the reveal (only while it still carries that tick, so a newer reveal survives), 
 tab's saved `viewState` instead of jumping back to the hit. Like `rendererId` and `viewState`, the reveal
 lives only in this client's tab cache, never in the persisted layout document. Diff-only presentation keeps
 `view` split|inline via
-`setDiffTabView` (split by default) and `ignoreWhitespace` via `setDiffTabIgnoreWhitespace`. Legacy persisted
+`setDiffTabView` and `ignoreWhitespace` via `setDiffTabIgnoreWhitespace`. The stored `view` is the
+reader's explicit choice. Panels measure automatic layout locally while it is absent. Legacy persisted
 `view` on file documents and `rendered` on diff documents are outside the accepted cache shape and are
 ignored on read; no migration state exists. Opened by `ChangesPanel` at the `keep` intent (double click /
 *Open as tab*); a single click opens the **`ChangesTab`** instead. **`ChangesTab`** (`kind: "changes"`, id

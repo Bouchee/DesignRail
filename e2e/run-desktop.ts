@@ -4,8 +4,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { locateDesktopLauncher, waitForDocument, within } from "@thinkrail/artifact-tests";
+import { locateDesktopLauncher, reapProcess, within } from "@thinkrail/artifact-tests";
 import { artifactHostEnvironment } from "./artifactPlaywright";
+import { startDesktopHost } from "./desktopStartup";
 import {
 	E2E_DESKTOP_CACHE,
 	E2E_DESKTOP_CONTROL_FILE,
@@ -22,21 +23,6 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const desktopDir = fileURLToPath(new URL("../apps/desktop", import.meta.url));
 const launcher = locateDesktopLauncher(desktopDir, process.env.THINKRAIL_E2E_DESKTOP);
 
-function hostOrigin(document: unknown): string | undefined {
-	if (typeof document !== "object" || document === null) return undefined;
-	const { origin, mode } = document as { origin?: unknown; mode?: unknown };
-	return typeof origin === "string" && mode === "host" ? origin : undefined;
-}
-
-function waitForReady(exited: Promise<number>): Promise<string> {
-	return waitForDocument(E2E_DESKTOP_READY_FILE, hostOrigin, {
-		timeoutMs: 30_000,
-		what: "desktop host ready",
-		exited,
-		exitError: (code) => new Error(`desktop host exited before ready with ${code}`),
-	});
-}
-
 await holdE2eIdleSleep();
 const playwrightArgs = ["-c", "e2e/playwright.desktop.config.ts", ...process.argv.slice(2)];
 const listDir = mkdtempSync(join(tmpdir(), "thinkrail-e2e-test-lists-"));
@@ -48,23 +34,28 @@ const testListArgs = shardTestListArgs(
 );
 testListArgs.catch(() => {});
 await globalSetup();
-const desktop = Bun.spawn([launcher], {
-	cwd: repoRoot,
-	env: {
-		...process.env,
-		...artifactHostEnvironment(E2E_DESKTOP_CACHE),
-		THINKRAIL_DESKTOP_READY_FILE: E2E_DESKTOP_READY_FILE,
-		THINKRAIL_DESKTOP_CONTROL_FILE: E2E_DESKTOP_CONTROL_FILE,
-		THINKRAIL_DESKTOP_USER_DATA: E2E_DESKTOP_USER_DATA,
-		THINKRAIL_DESKTOP_E2E_HOST: "1",
-		THINKRAIL_DESKTOP_HIDDEN: "1",
-	},
-	stdout: "inherit",
-	stderr: "inherit",
-});
+function launchDesktop() {
+	return Bun.spawn([launcher], {
+		cwd: repoRoot,
+		env: {
+			...process.env,
+			...artifactHostEnvironment(E2E_DESKTOP_CACHE),
+			THINKRAIL_DESKTOP_READY_FILE: E2E_DESKTOP_READY_FILE,
+			THINKRAIL_DESKTOP_CONTROL_FILE: E2E_DESKTOP_CONTROL_FILE,
+			THINKRAIL_DESKTOP_USER_DATA: E2E_DESKTOP_USER_DATA,
+			THINKRAIL_DESKTOP_E2E_HOST: "1",
+			THINKRAIL_DESKTOP_HIDDEN: "1",
+		},
+		stdout: "inherit",
+		stderr: "inherit",
+	});
+}
 
+let desktop: Bun.Subprocess | undefined;
 try {
-	const origin = await waitForReady(desktop.exited);
+	const started = await startDesktopHost(launchDesktop, E2E_DESKTOP_READY_FILE);
+	desktop = started.desktop;
+	const { origin } = started;
 	const [laneArgs = []] = await testListArgs;
 	const playwright = Bun.spawn(
 		[process.execPath, "x", "playwright", "test", ...playwrightArgs, ...laneArgs],
@@ -81,7 +72,7 @@ try {
 	if (desktopExit !== 0) throw new Error(`desktop shutdown exited ${desktopExit}`);
 	if (testExit !== 0) process.exitCode = testExit;
 } catch (error) {
-	desktop.kill("SIGKILL");
+	if (desktop?.exitCode === null && desktop.signalCode === null) await reapProcess(desktop);
 	throw error;
 } finally {
 	globalTeardown();

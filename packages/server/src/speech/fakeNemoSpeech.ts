@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /** Test stand-in for the `nemo-speech` CLI; its behavior is specified in the speech SPEC (Engine). */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const BYTES_PER_WORD = 16_000 * 2 * 0.16;
@@ -25,6 +25,17 @@ if (args[0] !== "serve") {
 if (process.env.FAKE_SPEECH_FAIL_START) {
 	console.error("fake nemo-speech: failing on purpose");
 	process.exit(3);
+}
+if (process.env.FAKE_SPEECH_MODEL_BODY) {
+	const modelPath = flag("--asr-model");
+	if (
+		!modelPath ||
+		Buffer.byteLength(modelPath) !== modelPath.length ||
+		readFileSync(modelPath, "utf8") !== process.env.FAKE_SPEECH_MODEL_BODY
+	) {
+		console.error("fake nemo-speech: expected a readable ASCII model path");
+		process.exit(4);
+	}
 }
 
 if (process.env.FAKE_SPEECH_START_DELAY_MS) {

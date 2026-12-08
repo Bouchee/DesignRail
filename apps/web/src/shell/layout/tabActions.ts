@@ -54,6 +54,7 @@ export type TabActionEffect =
 	| { readonly kind: "rename" }
 	| { readonly kind: "focusGroup"; readonly delta: -1 | 1 }
 	| { readonly kind: "copy"; readonly text: string }
+	| { readonly kind: "run"; readonly run: () => void }
 	| { readonly kind: "hide"; readonly region: LayoutAuxiliaryRegion }
 	| { readonly kind: "revealTool"; readonly tool: LayoutToolId }
 	| { readonly kind: "close" };
@@ -69,6 +70,12 @@ export interface TabAction {
 	readonly effect: TabActionEffect;
 }
 
+export interface FileTabReveal {
+	readonly label: string;
+	readonly unavailableReason?: string | undefined;
+	readonly run: (path: string) => void;
+}
+
 export interface TabActionContext {
 	readonly document: WorkspaceLayoutDocument;
 	readonly tab: LayoutTab;
@@ -82,6 +89,7 @@ export interface TabActionContext {
 	readonly canRenameChat: boolean;
 	readonly worktreePath: string;
 	readonly chatFirstPrompts?: ChatFirstPrompts | undefined;
+	readonly fileReveal?: FileTabReveal | undefined;
 }
 
 export interface TabActionHandlers {
@@ -276,9 +284,12 @@ function primaryActions(t: Translator, context: TabActionContext): TabAction[] {
 	return actions;
 }
 
-function copyActions(t: Translator, { tab, worktreePath }: TabActionContext): TabAction[] {
+function fileActions(
+	t: Translator,
+	{ tab, worktreePath, fileReveal }: TabActionContext,
+): TabAction[] {
 	if (tab.kind !== "file" && tab.kind !== "diff") return [];
-	return [
+	const actions: TabAction[] = [
 		{
 			id: "tab.copyPath",
 			section: "copy",
@@ -296,6 +307,21 @@ function copyActions(t: Translator, { tab, worktreePath }: TabActionContext): Ta
 			effect: { kind: "copy", text: tab.path },
 		},
 	];
+	if (fileReveal) {
+		const { label, unavailableReason } = fileReveal;
+		actions.push({
+			id: "tab.revealInFileManager",
+			section: "copy",
+			surface: "both",
+			label,
+			testId: "file-reveal",
+			...(unavailableReason !== undefined
+				? { unavailable: { label, reason: unavailableReason } }
+				: {}),
+			effect: { kind: "run", run: () => fileReveal.run(tab.path) },
+		});
+	}
+	return actions;
 }
 
 function splitActions(t: Translator, context: TabActionContext): TabAction[] {
@@ -482,7 +508,7 @@ function groupActions(t: Translator, context: TabActionContext): TabAction[] {
 export function tabActions(t: Translator, context: TabActionContext): TabAction[] {
 	return [
 		...primaryActions(t, context),
-		...copyActions(t, context),
+		...fileActions(t, context),
 		...splitActions(t, context),
 		...moveActions(t, context),
 		...newGroupActions(t, context),
@@ -509,6 +535,9 @@ export function performTabAction(action: TabAction, handlers: TabActionHandlers)
 			return;
 		case "copy":
 			void copyText(effect.text);
+			return;
+		case "run":
+			if (!action.unavailable) effect.run();
 			return;
 		case "hide":
 			handlers.hide(effect.region);
