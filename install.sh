@@ -304,7 +304,7 @@ BIN_DIR="$PREFIX/bin"
 mkdir -p "$BIN_DIR"
 DEST="$BIN_DIR/DesignRail"
 [ "$OS" = "windows" ] && DEST="$BIN_DIR/DesignRail.exe"
-STAGED_BINARY=$(mktemp "$BIN_DIR/.raildesign.new.XXXXXX")
+STAGED_BINARY=$(mktemp "$BIN_DIR/.designrail.new.XXXXXX")
 if ! cp "$TMP/$ASSET_NAME" "$STAGED_BINARY"; then
     echo "Failed to stage DesignRail in $BIN_DIR; the previous executable was left unchanged." >&2
     exit 1
@@ -320,7 +320,7 @@ fi
 STAGED_BINARY=""
 echo "Installed → $DEST"
 
-CONFIG_DIR="$CONFIG_HOME/.config/raildesign"
+CONFIG_DIR="$CONFIG_HOME/.config/designrail"
 mkdir -p "$CONFIG_DIR"
 META_TMP=$(mktemp "$CONFIG_DIR/.install.json.tmp.XXXXXX")
 cat > "$META_TMP" <<EOF
@@ -366,15 +366,15 @@ case ":$PATH:" in
                     rc_line="export PATH=\"\$PATH:$BIN_DIR\""
                     ;;
                 fish)
-                    rc_file="$HOME/.config/fish/conf.d/raildesign.fish"
+                    rc_file="$HOME/.config/fish/conf.d/designrail.fish"
                     rc_line="fish_add_path '$BIN_DIR'"
                     ;;
                 *) PATH_NEEDS_MANUAL_ADD=1 ;;
             esac
 
             if [ -n "$rc_file" ]; then
-                marker_begin="# >>> raildesign PATH >>>"
-                marker_end="# <<< raildesign PATH <<<"
+                marker_begin="# >>> designrail PATH >>>"
+                marker_end="# <<< designrail PATH <<<"
                 markers_valid=1
                 if [ -f "$rc_file" ] && ! awk -v begin="$marker_begin" -v end="$marker_end" '
                     $0 == begin {

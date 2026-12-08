@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { E2E_DATA_DIR } from "./paths";
 import type { E2eWire } from "./wire";
 
-export const LIVE_AGENT_E2E_ENV = "RAILDESIGN_E2E_LIVE";
+export const LIVE_AGENT_E2E_ENV = "DESIGNRAIL_E2E_LIVE";
 export const DEFAULT_E2E_MODEL = "custom-e2e/deepseek-v4.1-flash";
 export interface E2eModelTarget {
 	provider: string;
@@ -40,7 +40,7 @@ export function seedAgentConfiguration(
 					id: target.provider,
 					name: "OpenCode Go",
 					baseUrl: "https://opencode.ai/inference/go/openai/v1",
-					apiKey: isLiveAgentE2e(env) ? "$RAILDESIGN_E2E_API_KEY" : "",
+					apiKey: isLiveAgentE2e(env) ? "$DESIGNRAIL_E2E_API_KEY" : "",
 					models: [
 						{
 							id: target.id,

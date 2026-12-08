@@ -46,8 +46,8 @@ terminal navigation and the corresponding palette commands. Desktop zoom remains
 
 ## Product identity and data
 
-The product is DesignRail, identifier `io.github.bouchee.raildesign`, CLI `DesignRail`.
-Fresh application records live under `~/.raildesign`; installers use independent metadata and caches.
+The product is DesignRail, identifier `io.github.bouchee.designrail`, CLI `DesignRail`.
+Fresh application records live under `~/.designrail`; installers use independent metadata and caches.
 The application never imports pi sessions, credentials or plugins, or official ThinkRail data.
 Fork releases and updates come only from `Bouchee/DesignRail`.
 
@@ -63,4 +63,4 @@ Personal accounts, per-user projects or credentials, RBAC, multi-tenant scheduli
 functions and cloud orchestration are outside this development plan. A later private server is one
 shared instance for one person or a trusted team.
 
-Artifacts is a host-owned workspace catalog of regular deliverables in .raildesign/context, excluding TODO state and scaffold/build dependencies. It keeps latest bytes, records the openable writing chat, groups results in Smart view and by chat round, provides a list and folder tree, and offers explicit Restore or Discard for external deletions. User Delete/Rename/Cut do not resurrect files; ignored outputs are live counts only. Client filters, seen watermarks and layout stay window-local. Diagram/comparison visualizations save validated Markdown through the active run's contained host capability. Completed task-specs remain status: done and are hidden from default task search.
+Artifacts is a host-owned workspace catalog of regular deliverables in .designrail/context, excluding TODO state and scaffold/build dependencies. It keeps latest bytes, records the openable writing chat, groups results in Smart view and by chat round, provides a list and folder tree, and offers explicit Restore or Discard for external deletions. User Delete/Rename/Cut do not resurrect files; ignored outputs are live counts only. Client filters, seen watermarks and layout stay window-local. Diagram/comparison visualizations save validated Markdown through the active run's contained host capability. Completed task-specs remain status: done and are hidden from default task search.

@@ -124,7 +124,7 @@ export function shareMcpOverrideWithRepo(options: {
 	const existing = readRawEntry(path, name);
 	if (existing !== undefined && (!isRecord(existing) || !isOverrideEntry(existing))) {
 		throw invalid(
-			`The repository's .raildesign/mcp.json already defines "${name}" — edit that entry instead.`,
+			`The repository's .designrail/mcp.json already defines "${name}" — edit that entry instead.`,
 		);
 	}
 	if (

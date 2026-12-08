@@ -297,9 +297,9 @@ test("stopping the config watcher drains a reload already waiting for SDK cleanu
 test("project entries require current resource trust and exact fingerprint; revocation closes the process before reload", async () => {
 	const pidFile = join(root, "pid");
 	const config = entry(pidFile);
-	mkdirSync(join(cwd, ".raildesign"));
+	mkdirSync(join(cwd, ".designrail"));
 	writeFileSync(
-		join(cwd, ".raildesign/mcp.json"),
+		join(cwd, ".designrail/mcp.json"),
 		JSON.stringify({ mcpServers: { docs: config } }),
 	);
 	policy = { resourceTrust: "granted", mcpApprovals: { docs: "stale" } };

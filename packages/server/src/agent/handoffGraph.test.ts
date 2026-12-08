@@ -13,7 +13,7 @@ import {
 
 let root: string, cwd: string, agentDir: string;
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-handoffs-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-handoffs-"));
 	cwd = join(root, "project");
 	agentDir = join(root, "data");
 });
@@ -109,7 +109,7 @@ test("a declaration for a missing definition is rejected", () => {
 test("a trusted project graph replaces the personal graph; untrusted project files are ignored", () => {
 	const agent = (name: string) => `---\nname: ${name}\ndescription: ${name}\n---\nYou are ${name}.`;
 	write(join(agentDir, "agents", "analyst.md"), agent("analyst"));
-	write(join(cwd, ".raildesign", "agents", "local.md"), agent("local"));
+	write(join(cwd, ".designrail", "agents", "local.md"), agent("local"));
 	write(
 		join(agentDir, "handoffs.json"),
 		JSON.stringify({
@@ -119,7 +119,7 @@ test("a trusted project graph replaces the personal graph; untrusted project fil
 		}),
 	);
 	write(
-		join(cwd, ".raildesign", "handoffs.json"),
+		join(cwd, ".designrail", "handoffs.json"),
 		JSON.stringify({
 			version: 1,
 			rootTargets: ["local"],
@@ -138,7 +138,7 @@ test("a trusted project graph replaces the personal graph; untrusted project fil
 test("absent documents supply no graph and a malformed one is not replaced by another source", () => {
 	expect(loadHandoffGraph({ cwd, agentDir, projectTrusted: true })).toBeUndefined();
 	write(join(agentDir, "handoffs.json"), JSON.stringify(graph));
-	write(join(cwd, ".raildesign", "handoffs.json"), "not json");
+	write(join(cwd, ".designrail", "handoffs.json"), "not json");
 	expect(() => loadHandoffGraph({ cwd, agentDir, projectTrusted: true })).toThrow("not valid JSON");
 });
 

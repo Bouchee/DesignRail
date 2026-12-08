@@ -8,7 +8,7 @@ import { projectTrustSummary } from "./projectTrust";
 let root: string;
 let cwd: string;
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-trust-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-trust-"));
 	cwd = join(root, "project");
 	mkdirSync(cwd);
 });
@@ -47,7 +47,7 @@ test("the summary inventories every application resource kind without executing 
 	];
 	for (const [index, [kind, path]] of files.entries()) {
 		const directory = join(cwd, String(index));
-		write(join(directory, ".raildesign", path), "throw new Error('must not execute')");
+		write(join(directory, ".designrail", path), "throw new Error('must not execute')");
 		expect((await projectTrustSummary(directory, options())).applicationResources).toEqual([kind]);
 	}
 });
@@ -62,7 +62,7 @@ test("external alias acknowledgement names remain separate from resource and MCP
 		"---\nname: reviewer\ndescription: Review\n---\nReview.",
 	);
 	write(
-		join(cwd, ".raildesign/mcp.json"),
+		join(cwd, ".designrail/mcp.json"),
 		JSON.stringify({
 			mcpServers: { docs: { url: "https://docs.example/mcp" }, disabled: { enabled: false } },
 		}),

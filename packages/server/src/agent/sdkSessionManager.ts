@@ -3930,7 +3930,7 @@ async function executeRun(
 				new Manifest({
 					root:
 						cwd === defaultRoot || cwd.startsWith(`${defaultRoot}/`)
-							? "/raildesign-workspace"
+							? "/designrail-workspace"
 							: defaultRoot,
 					extraPathGrants: [{ path: cwd, readOnly: true }],
 					...(run.selectionExecution ? { environment: run.selectionExecution.environment } : {}),

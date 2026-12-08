@@ -16,7 +16,7 @@ import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
 const BASE_TS = 1_700_860_000_000;
-const MOCKUPS = ".raildesign/context/mockups";
+const MOCKUPS = ".designrail/context/mockups";
 
 const mockup = (title: string) =>
 	`<!doctype html><html><body><main><h1>${title}</h1><p>Theme · Line width · Font</p></main></body></html>`;
@@ -27,7 +27,7 @@ function writeMockups(files: Record<string, string>): () => void {
 		mkdirSync(dirname(path), { recursive: true });
 		writeFileSync(path, content);
 	}
-	return () => rmSync(join(E2E_FIXTURE_REPO, ".raildesign"), { recursive: true, force: true });
+	return () => rmSync(join(E2E_FIXTURE_REPO, ".designrail"), { recursive: true, force: true });
 }
 
 function seedQuestionnaire(

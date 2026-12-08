@@ -85,9 +85,9 @@ read-only progress, revision, stale and cross-chat confirmation, reattachment, b
 and export reuse. The brief and revision are fixed test inputs. The proof retains the visible
 transcript, artifact and receipt, source locators/hashes, and request accounting.
 
-Run with the existing protected `RAILDESIGN_E2E_CONFIG`, an absolute
-`RAILDESIGN_E2E_DESIGN_AGENT_DIST` created by design-agent's `distribution/stage.py`, and a new
-disposable `RAILDESIGN_REQUIREMENTS_LEDGER` path. Set `RAILDESIGN_E2E_REQUIREMENTS_PYTHON`
+Run with the existing protected `DESIGNRAIL_E2E_CONFIG`, an absolute
+`DESIGNRAIL_E2E_DESIGN_AGENT_DIST` created by design-agent's `distribution/stage.py`, and a new
+disposable `DESIGNRAIL_REQUIREMENTS_LEDGER` path. Set `DESIGNRAIL_E2E_REQUIREMENTS_PYTHON`
 to an absolute Python 3.11+ executable when the hermetic test PATH does not already supply one.
 
 ```sh
@@ -96,8 +96,8 @@ bun run e2e:agent e2e/workflows/requirements-agent.live.spec.ts --retries=0
 
 The optional external distribution is required for this case. Its test-only preload admits at most
 32 requests to the verified model endpoint, sets model retries to zero and defaults to 60 seconds
-per request. `RAILDESIGN_REQUIREMENTS_REQUEST_CAP` can lower the cap to the remaining
-allowance after an earlier attempt. The preload accepts `RAILDESIGN_REQUIREMENTS_REQUEST_TIMEOUT_MS`
+per request. `DESIGNRAIL_REQUIREMENTS_REQUEST_CAP` can lower the cap to the remaining
+allowance after an earlier attempt. The preload accepts `DESIGNRAIL_REQUIREMENTS_REQUEST_TIMEOUT_MS`
 as an integer from 1 to 150000 ms and records the active timeout in the request ledger. Each
 requirements turn can run for 90 seconds and may make fewer than 24 tool calls.
 The request ledger includes the numeric `max_output_tokens` when sent and records the outbound
@@ -137,7 +137,7 @@ Allow 360 seconds for formal scheme start, 450 seconds for revision, 210 seconds
 for the scenario. The 150-second request deadline, request cap and zero retries still apply.
 
 ```sh
-RAILDESIGN_REQUIREMENTS_REQUEST_TIMEOUT_MS=150000 \
+DESIGNRAIL_REQUIREMENTS_REQUEST_TIMEOUT_MS=150000 \
   bun run e2e:agent e2e/workflows/scheme-generation-agent.live.spec.ts --retries=0
 ```
 

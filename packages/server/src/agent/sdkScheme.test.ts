@@ -48,7 +48,7 @@ const environment = {
 	OPENAI_MODEL: "deepseek-v4.1-flash",
 	OPENAI_API_KEY: "fixture",
 };
-const dist = process.env.RAILDESIGN_SCHEME_TEST_DIST;
+const dist = process.env.DESIGNRAIL_SCHEME_TEST_DIST;
 const goal = "设计一个静载导向机构";
 const limit = "导向端位移不大于 2 mm";
 const accept = "我确认当前展示的方案用于审阅。";
@@ -65,7 +65,7 @@ let root: string, cwd: string;
 let previous: Record<string, string | undefined>;
 
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-scheme-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-scheme-"));
 	cwd = join(root, "worktree");
 	mkdirSync(cwd);
 	previous = Object.fromEntries(Object.keys(environment).map((name) => [name, process.env[name]]));
@@ -231,7 +231,7 @@ function proposeRequirements(
 function checkInstalledScheme(independent: false | "pass" | "revise") {
 	return async () => {
 		if (!dist)
-			throw new Error("Set RAILDESIGN_SCHEME_TEST_DIST to a staged design-agent distribution.");
+			throw new Error("Set DESIGNRAIL_SCHEME_TEST_DIST to a staged design-agent distribution.");
 		const skills = join(root, "data", "skills");
 		for (const name of [
 			"requirements-workflow-host",
@@ -1326,7 +1326,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		setSessionSandbox(owner, true);
 		const selectionTmp = realpathSync(tmpdir());
 		const selectionDirs = () =>
-			readdirSync(selectionTmp).filter((name) => name.startsWith("raildesign-selection-"));
+			readdirSync(selectionTmp).filter((name) => name.startsWith("designrail-selection-"));
 		saveProjects([
 			{
 				id: "project",

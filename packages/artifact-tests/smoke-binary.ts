@@ -56,7 +56,7 @@ const adapter: ArtifactHostAdapter = {
 			);
 			const cache = env.XDG_CACHE_HOME;
 			if (!cache) throw new Error("XDG_CACHE_HOME is missing");
-			const runtimeDir = globSync(join(cache, "raildesign", "runtime", "*")).find((path) =>
+			const runtimeDir = globSync(join(cache, "designrail", "runtime", "*")).find((path) =>
 				existsSync(join(path, "macos-trash")),
 			);
 			if (!runtimeDir) throw new Error("CLI staged resources were not found");
@@ -129,7 +129,7 @@ try {
 		throw new Error("uninstall --help printed no usage");
 	}
 	if (existsSync(marker)) throw new Error("compiled binary executed a project bunfig preload");
-	if (existsSync(join(cache, "raildesign"))) {
+	if (existsSync(join(cache, "designrail"))) {
 		throw new Error("exit-only subcommand staged embedded assets");
 	}
 	await runArtifactHostProbes(adapter);

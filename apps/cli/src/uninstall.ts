@@ -38,13 +38,13 @@ import {
 } from "./paths";
 import { psQuote, runPowerShellScript, spawnDetachedPowerShell } from "./powershell";
 
-export const RC_BLOCK_BEGIN = "# >>> raildesign PATH >>>";
-export const RC_BLOCK_END = "# <<< raildesign PATH <<<";
+export const RC_BLOCK_BEGIN = "# >>> designrail PATH >>>";
+export const RC_BLOCK_END = "# <<< designrail PATH <<<";
 
 export const UNINSTALL_USAGE = `Usage: DesignRail uninstall [options]
 
 Remove DesignRail from this machine: the executable, the installer's PATH entry, the install
-metadata, and the binary's staging cache. Your app state (THINKRAIL_DATA_DIR or ~/.raildesign)
+metadata, and the binary's staging cache. Your app state (THINKRAIL_DATA_DIR or ~/.designrail)
 is kept unless you ask for it to be removed. pi's own state (~/.pi) is never touched.
 
 Options:
@@ -180,7 +180,7 @@ export function resolveUninstallTargets(input: ResolveUninstallInput): Uninstall
 		binDir,
 		pathEntryOwned,
 		rcFiles,
-		fishFile: windows ? "" : path.join(input.home, ".config", "fish", "conf.d", "raildesign.fish"),
+		fishFile: windows ? "" : path.join(input.home, ".config", "fish", "conf.d", "designrail.fish"),
 		installMetaFile: installMetaFile(input.home),
 		installConfigDir: installConfigDir(input.home),
 		stagingRoot: input.stagingRoot,

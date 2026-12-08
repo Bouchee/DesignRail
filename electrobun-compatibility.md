@@ -94,7 +94,7 @@ product contract (it then guards upstream's behavior instead).
   that delivers a cold-launch link while it loads, so `entry.ts` imports the bootstrap's listener first.
   **Removal gate:** Electrobun replays or buffers `open-url` for a listener added after startup. Verify
   `buildConfig.test.ts` (entry order), `deepLinkBootstrap.test.ts` and a cold launch from a
-  `raildesign://` link.
+  `designrail://` link.
 - **Leaving the bundle directory at startup.** Owner [[module-desktop]], `index.ts`. **Removal gates:**
   the read-before-`chdir` ordering goes once Electrobun resolves resources from the executable path;
   the `chdir` goes once its launcher starts the main process outside the replaceable bundle. Verify a
@@ -142,7 +142,7 @@ product contract (it then guards upstream's behavior instead).
 ## Not temporary workarounds
 
 No custom SDK resolver, metadata validator or command runner; the web-owned title bar; Linux without an
-application menu; unsupported DevTools focus and notification-click callbacks; and `raildesign://` links
+application menu; unsupported DevTools focus and notification-click callbacks; and `designrail://` links
 only on macOS (`app.urlSchemes` registers nothing on Windows or Linux) are deliberate choices or accepted
 gaps in [[module-desktop]]. An Electrobun upgrade does not remove them silently.
 

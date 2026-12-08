@@ -11,13 +11,13 @@ test("visualization names are bounded readable names with local timestamps", () 
 test("saving retries only occupied exclusive names and returns the actual host-owned path", async () => {
 	const saved = new Map<string, string>();
 	const files: WorkspaceFiles = {
-		artifactsDir: ".raildesign/context/",
+		artifactsDir: ".designrail/context/",
 		scratchDir: "",
 		check: async () => {},
 		createArtifact: async (name, content) => {
 			if (saved.has(name)) throw Object.assign(new Error("taken"), { code: "EEXIST" });
 			saved.set(name, content);
-			return `.raildesign/context/visualize/${name}`;
+			return `.designrail/context/visualize/${name}`;
 		},
 	};
 	const now = new Date(2026, 10, 15, 1, 2, 3);

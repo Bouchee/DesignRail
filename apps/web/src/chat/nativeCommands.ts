@@ -35,7 +35,7 @@ export const nativeChatCommands = (t: Translator): readonly SlashCommandItem[] =
 		source: "builtin",
 		sourceInfo: {
 			path: "<builtin:compact>",
-			source: "raildesign",
+			source: "designrail",
 			scope: "temporary",
 			origin: "top-level",
 		},

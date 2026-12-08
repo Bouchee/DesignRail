@@ -220,7 +220,7 @@ function schemeFiles(cwd: string) {
 		".git",
 		".generation",
 		".requirements",
-		".raildesign",
+		".designrail",
 		"requirements-output",
 	]);
 	return readdirSync(cwd, { recursive: true })
@@ -299,9 +299,9 @@ test(
 	"DesignRail reviews and separately exports a revised formal scheme from the same chat's baseline",
 	{ tag: "@agent" },
 	async ({ page }, testInfo) => {
-		const dist = process.env.RAILDESIGN_E2E_DESIGN_AGENT_DIST;
-		test.skip(!dist, "Set RAILDESIGN_E2E_DESIGN_AGENT_DIST to a staged design-agent distribution");
-		const ledger = process.env.RAILDESIGN_REQUIREMENTS_LEDGER;
+		const dist = process.env.DESIGNRAIL_E2E_DESIGN_AGENT_DIST;
+		test.skip(!dist, "Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to a staged design-agent distribution");
+		const ledger = process.env.DESIGNRAIL_REQUIREMENTS_LEDGER;
 		if (!dist || !ledger)
 			throw new Error("The staged distribution and an isolated request ledger are required");
 		expect(testInfo.retry).toBe(0);
@@ -318,9 +318,9 @@ test(
 		let ownsPython = false;
 		let wire = await E2eWire.connect();
 		try {
-			const suppliedPython = process.env.RAILDESIGN_E2E_REQUIREMENTS_PYTHON;
+			const suppliedPython = process.env.DESIGNRAIL_E2E_REQUIREMENTS_PYTHON;
 			if (suppliedPython && !isAbsolute(suppliedPython))
-				throw new Error("RAILDESIGN_E2E_REQUIREMENTS_PYTHON must name an absolute executable");
+				throw new Error("DESIGNRAIL_E2E_REQUIREMENTS_PYTHON must name an absolute executable");
 			const python = execFileSync(
 				suppliedPython ?? pythonName,
 				[

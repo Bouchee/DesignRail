@@ -49,7 +49,7 @@ function record(): SessionRecord {
 }
 beforeEach(() => {
 	previous = process.env.THINKRAIL_DATA_DIR;
-	directory = mkdtempSync(join(tmpdir(), "raildesign-session-store-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-session-store-"));
 	process.env.THINKRAIL_DATA_DIR = directory;
 });
 afterEach(() => {

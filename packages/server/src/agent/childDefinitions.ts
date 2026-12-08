@@ -106,7 +106,7 @@ export function discoverAgentDefinitions(options: DiscoverOptions): AgentDefinit
 		readDefinitionDir(join(options.agentDir, "agents"), "personal"),
 		...(options.includeProject
 			? [
-					readDefinitionDir(join(options.cwd, ".raildesign", "agents"), "project"),
+					readDefinitionDir(join(options.cwd, ".designrail", "agents"), "project"),
 					readDefinitionDir(join(options.cwd, ".agents", "agents"), "project"),
 				]
 			: []),

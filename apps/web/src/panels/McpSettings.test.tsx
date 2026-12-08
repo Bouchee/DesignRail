@@ -322,7 +322,7 @@ test("file-level config problems render one error notice per file with its path 
 			errors={[
 				{ source: "/data/mcp.json", message: "JSON Parse error: Expected '}'" },
 				{
-					source: "/repo/.raildesign/mcp.json",
+					source: "/repo/.designrail/mcp.json",
 					message: 'expected an object with an "mcpServers" object',
 				},
 			]}
@@ -331,7 +331,7 @@ test("file-level config problems render one error notice per file with its path 
 	expect(html.match(/data-testid="mcp-config-error"/g)).toHaveLength(2);
 	expect(html).toContain('role="alert"');
 	expect(html).toContain("Problem in /data/mcp.json");
-	expect(html).toContain('data-source="/repo/.raildesign/mcp.json"');
+	expect(html).toContain('data-source="/repo/.designrail/mcp.json"');
 	expect(html).toContain("JSON Parse error: Expected &#x27;}&#x27;");
 	expect(html.match(/Edit the configuration file to correct the error\./g)).toHaveLength(2);
 });

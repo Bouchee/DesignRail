@@ -26,9 +26,9 @@ test("selects real Bun and preserves the physical runtime resources without reti
 	const config = JSON.parse(result.stdout.toString());
 	expect(config.app).toEqual({
 		name: "DesignRail",
-		identifier: "io.github.bouchee.raildesign",
+		identifier: "io.github.bouchee.designrail",
 		version,
-		urlSchemes: ["raildesign"],
+		urlSchemes: ["designrail"],
 	});
 	expect(config.runtime).toEqual({ exitOnLastWindowClosed: true });
 	expect(config.build).toMatchObject({

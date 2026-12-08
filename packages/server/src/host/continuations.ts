@@ -109,7 +109,7 @@ function requestText(project: Project): string {
 
 function handoffText(details: ChatHandoffDetails): string {
 	return [
-		'<handoff source="raildesign-chat">',
+		'<handoff source="designrail-chat">',
 		`This chat continues a chat without a project${details.sourceTitle ? ` (“${details.sourceTitle}”)` : ""}. The summary its agent wrote:`,
 		"",
 		details.summary,

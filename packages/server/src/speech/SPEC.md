@@ -114,7 +114,7 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   such name, it tries to create an ASCII hard link in the temp directory, `%ProgramData%`, or
   `%PUBLIC%`, using each directory's short path when needed. A hard link requires the same volume
   and shares the model's file permissions. Creation uses an exclusive
-  `raildesign-speech-<host pid>-<uuid>.gguf` name. If no base works, the host logs
+  `designrail-speech-<host pid>-<uuid>.gguf` name. If no base works, the host logs
   `SPEECH_MODEL_ALIAS_FAILED` with no path and passes the original argument to the runtime.
 - **Alias lifetime.** A short path needs no cleanup. The engine unlinks its hard link at child exit
   and attempts cleanup at the start of shutdown in case the host exits without awaiting it. Cleanup

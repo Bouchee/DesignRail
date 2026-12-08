@@ -30,9 +30,9 @@ function file(fileName: string, family: string): UserFontFile {
 
 test("an empty or foreign hint reads as the default preference", () => {
 	expect(readFontsHint()).toEqual({ preference: DEFAULT_FONT_PREFERENCE, files: [] });
-	store.set("raildesign-fonts", JSON.stringify({ version: 2, preference: {} }));
+	store.set("designrail-fonts", JSON.stringify({ version: 2, preference: {} }));
 	expect(readFontsHint()).toEqual({ preference: DEFAULT_FONT_PREFERENCE, files: [] });
-	store.set("raildesign-fonts", "{");
+	store.set("designrail-fonts", "{");
 	expect(readFontsHint()).toEqual({ preference: DEFAULT_FONT_PREFERENCE, files: [] });
 });
 
@@ -56,7 +56,7 @@ test("the hint keeps only the custom files the preference names", () => {
 
 test("a hint written before the terminal had its own size reads as following the code size", () => {
 	const { terminalFontSize: _absent, ...older } = { ...DEFAULT_FONT_PREFERENCE, codeFontSize: 15 };
-	store.set("raildesign-fonts", JSON.stringify({ version: 1, preference: older, files: [] }));
+	store.set("designrail-fonts", JSON.stringify({ version: 1, preference: older, files: [] }));
 	expect(readFontsHint().preference).toEqual({
 		...DEFAULT_FONT_PREFERENCE,
 		codeFontSize: 15,
@@ -68,7 +68,7 @@ test("a stored face missing its weight is dropped instead of reaching FontFace a
 	const valid = file("FiraCode.woff2", "Fira Code");
 	const { weight: _weight, ...face } = valid.ok ? valid.face : { weight: null };
 	store.set(
-		"raildesign-fonts",
+		"designrail-fonts",
 		JSON.stringify({
 			version: 1,
 			preference: DEFAULT_FONT_PREFERENCE,

@@ -105,7 +105,7 @@ test("the plan shows the agent's latest message when it isn't asking or on a ste
 			},
 		],
 	});
-	const todosDir = join(repo, ".raildesign", "context", "todos");
+	const todosDir = join(repo, ".designrail", "context", "todos");
 	mkdirSync(todosDir, { recursive: true });
 	const todosPath = join(todosDir, `${session.id}.json`);
 	writeFileSync(
@@ -145,7 +145,7 @@ test("a pending question's file preview renders on the plan page and opens in a 
 }) => {
 	await openFixtureProject(page);
 	const repo = realpathSync(E2E_FIXTURE_REPO);
-	const mockups = join(repo, ".raildesign", "context", "mockups");
+	const mockups = join(repo, ".designrail", "context", "mockups");
 	mkdirSync(mockups, { recursive: true });
 	writeFileSync(
 		join(mockups, "plan-today.html"),
@@ -156,7 +156,7 @@ test("a pending question's file preview renders on the plan page and opens in a 
 			{
 				question: "Does the plan page look right?",
 				header: "Plan page",
-				previewFile: ".raildesign/context/mockups/plan-today.html",
+				previewFile: ".designrail/context/mockups/plan-today.html",
 				options: [{ label: "Looks right", description: "accurate as written" }],
 			},
 		],
@@ -217,6 +217,6 @@ test("a pending question's file preview renders on the plan page and opens in a 
 		).toBeVisible();
 	} finally {
 		rmSync(session.path, { force: true });
-		rmSync(join(repo, ".raildesign", "context", "mockups"), { recursive: true, force: true });
+		rmSync(join(repo, ".designrail", "context", "mockups"), { recursive: true, force: true });
 	}
 });

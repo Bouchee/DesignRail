@@ -82,7 +82,7 @@ export function hostEnvironment(
 }
 
 export async function runArtifactHostProbes(adapter: ArtifactHostAdapter): Promise<void> {
-	const root = mkdtempSync(join(tmpdir(), `raildesign-${adapter.name}-artifact-`));
+	const root = mkdtempSync(join(tmpdir(), `designrail-${adapter.name}-artifact-`));
 	const home = join(root, "home");
 	const data = join(root, "data");
 	const projectDir = join(root, "project");
@@ -96,7 +96,7 @@ export async function runArtifactHostProbes(adapter: ArtifactHostAdapter): Promi
 			"-c",
 			"user.name=DesignRail Smoke",
 			"-c",
-			"user.email=smoke@raildesign.invalid",
+			"user.email=smoke@designrail.invalid",
 			"commit",
 			"--quiet",
 			"-m",
@@ -172,13 +172,13 @@ export async function runArtifactHostProbes(adapter: ArtifactHostAdapter): Promi
 		await call("terminal.resize", { id: terminal.id, cols: 100, rows: 30 });
 		await call("terminal.write", {
 			id: terminal.id,
-			data: "echo raildesign-pty-probe > artifact-pty.txt\r",
+			data: "echo designrail-pty-probe > artifact-pty.txt\r",
 		});
 		const outputPath = join(workspace.worktreePath, "artifact-pty.txt");
 		await pollUntil(
 			() =>
 				existsSync(outputPath) &&
-				readFileSync(outputPath, "utf8").trim() === "raildesign-pty-probe",
+				readFileSync(outputPath, "utf8").trim() === "designrail-pty-probe",
 			{ timeoutMs: 10000, what: "PTY command in the selected worktree" },
 		);
 		const output = (await call("fs.readFile", {
@@ -186,7 +186,7 @@ export async function runArtifactHostProbes(adapter: ArtifactHostAdapter): Promi
 			path: "artifact-pty.txt",
 		})) as { content: string };
 		assert(
-			output.content.trim() === "raildesign-pty-probe",
+			output.content.trim() === "designrail-pty-probe",
 			"PTY output file differs from the host file view",
 		);
 		assert(

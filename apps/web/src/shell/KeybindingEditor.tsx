@@ -57,7 +57,7 @@ import { isDesktopShortcut } from "./shortcutCommands";
 import { hasNativeShortcuts } from "./useAppShortcuts";
 
 const CLAIM = "settings.keyboard";
-const FILE_NAME = "raildesign-keybindings.json";
+const FILE_NAME = "designrail-keybindings.json";
 const PRIMARY = "[data-focus-row-primary]";
 
 type Pending =

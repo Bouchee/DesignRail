@@ -286,9 +286,9 @@ for (const change of ["hidden", "disabled", "target"])
 test("project resource trust removal invalidates a captured read without another remote request", async () => {
 	const calls = join(root, "calls");
 	const config = configuration("direct", { MCP_FIXTURE_RESOURCE_CALLS_FILE: calls });
-	mkdirSync(join(cwd, ".raildesign"));
+	mkdirSync(join(cwd, ".designrail"));
 	writeFileSync(
-		join(cwd, ".raildesign/mcp.json"),
+		join(cwd, ".designrail/mcp.json"),
 		JSON.stringify({ mcpServers: { docs: config } }),
 	);
 	policy = {

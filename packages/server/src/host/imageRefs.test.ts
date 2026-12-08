@@ -55,7 +55,7 @@ let server: RunningServer;
 let sockets: WebSocket[];
 
 beforeEach(async () => {
-	root = realpathSync.native(mkdtempSync(join(tmpdir(), "raildesign-image-refs-")));
+	root = realpathSync.native(mkdtempSync(join(tmpdir(), "designrail-image-refs-")));
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");
 	resetConfigCache();
 	resetChatIdCache();
@@ -129,7 +129,7 @@ async function openWorkspace(client: Awaited<ReturnType<typeof connect>>) {
 		["init", "--quiet", "-b", "main"],
 		[
 			"-c",
-			"user.email=image-refs@raildesign.invalid",
+			"user.email=image-refs@designrail.invalid",
 			"-c",
 			"user.name=Image References Test",
 			"-c",

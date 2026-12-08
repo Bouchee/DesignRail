@@ -149,10 +149,10 @@ test("project config writes require current resource trust and approvals admit e
 	await expect(
 		mcpAdd({ workspaceId: "workspace", scope: "project", name: "docs", entry: stdio() }),
 	).rejects.toThrow("isn't trusted");
-	expect(existsSync(join(repo, ".raildesign/mcp.json"))).toBe(false);
+	expect(existsSync(join(repo, ".designrail/mcp.json"))).toBe(false);
 	setProjectTrust("project", true, undefined, { resources: true });
-	mkdirSync(join(repo, ".raildesign"));
-	const path = join(repo, ".raildesign/mcp.json");
+	mkdirSync(join(repo, ".designrail"));
+	const path = join(repo, ".designrail/mcp.json");
 	const config = stdio();
 	writeFileSync(path, JSON.stringify({ mcpServers: { docs: config } }));
 	const pending = await mcpList({ workspaceId: "workspace" });

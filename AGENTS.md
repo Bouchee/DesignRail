@@ -84,7 +84,7 @@ caused by the requested change, and rerun them without asking for approval at ea
   (`bun run e2e`) once after the combined implementation and before final handoff or PR — not once per
   TODO item or commit.
 - When the change touches real agent behavior, also run the focused live specs that cover it, e.g.
-  `bun run e2e:agent e2e/raildesign-stage1.live.spec.ts`; that needs no approval. Ask the user before running
+  `bun run e2e:agent e2e/designrail-stage1.live.spec.ts`; that needs no approval. Ask the user before running
   the complete `bun run e2e:full` suite: it spends real provider tokens and much more time.
 - Documentation/spec-only changes and test-harness-only changes use targeted checks unless they can
   affect the shipped runtime.
@@ -129,7 +129,7 @@ Green gates are necessary but not sufficient:
 ## Stack
 
 Bun + Turbo monorepo · TypeScript strict · React 19 + Zustand + Tailwind v4 · OpenAI Agents SDK.
-App state lives under `~/.raildesign`; the application identifier is `io.github.bouchee.raildesign`.
+App state lives under `~/.designrail`; the application identifier is `io.github.bouchee.designrail`.
 
 Dependencies pin exact versions. Cross-cutting dependencies are pinned once in the root
 `workspaces.catalog` and referenced through `catalog:`; peer dependencies and local protocols are the

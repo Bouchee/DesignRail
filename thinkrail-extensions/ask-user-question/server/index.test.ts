@@ -55,9 +55,9 @@ function compose(
 		setting: () => richPreviews,
 		workspaceFiles: {
 			check,
-			scratchDir: ".raildesign/context/mockups/",
-			artifactsDir: ".raildesign/context/",
-			createArtifact: async (name) => `.raildesign/context/visualize/${name}`,
+			scratchDir: ".designrail/context/mockups/",
+			artifactsDir: ".designrail/context/",
+			createArtifact: async (name) => `.designrail/context/visualize/${name}`,
 		},
 	};
 	const tool = askUserQuestion.sdkTools(services)[0];
@@ -160,7 +160,7 @@ describe("the SDK question tool", () => {
 			);
 		const rich = compose().tool;
 		expect(optionFields(rich)).toContain("previewFile");
-		expect(rich.description).toContain("`.raildesign/context/mockups/`");
+		expect(rich.description).toContain("`.designrail/context/mockups/`");
 		const plain = compose({ kind: "deferred" }, false).tool;
 		expect(optionFields(plain)).not.toContain("previewFile");
 		expect(plain.description).not.toContain("previewFile");

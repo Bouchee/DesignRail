@@ -15,7 +15,7 @@ import * as artifactTests from "./index";
 const roots: string[] = [];
 
 function packageDir(...files: string[]): string {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-artifact-test-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-artifact-test-"));
 	roots.push(root);
 	for (const file of files) {
 		const path = join(root, file);

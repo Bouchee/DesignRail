@@ -127,7 +127,7 @@ mock.module("electrobun/main", () => ({
       calls.push("updates");
       cwd.updates = process.cwd();
       if (failure === "updates") throw new Error("update metadata failed");
-      return { identifier: "io.github.bouchee.raildesign", channel: "canary", version: "0.0.1", hash: "abc", baseUrl: "https://example.invalid/u", name: "DesignRail-canary" };
+      return { identifier: "io.github.bouchee.designrail", channel: "canary", version: "0.0.1", hash: "abc", baseUrl: "https://example.invalid/u", name: "DesignRail-canary" };
     },
     updateInfo: () => updateInfo,
     onStatusChange: () => {},

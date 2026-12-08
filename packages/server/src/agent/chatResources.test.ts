@@ -16,7 +16,7 @@ let root: string;
 let previousData: string | undefined;
 const scope = { workspaceId: "workspace", sessionId: "parent", commandSessionIds: ["parent"] };
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-resources-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-resources-"));
 	previousData = process.env.THINKRAIL_DATA_DIR;
 	process.env.THINKRAIL_DATA_DIR = root;
 });

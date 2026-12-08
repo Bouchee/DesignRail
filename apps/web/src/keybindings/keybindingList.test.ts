@@ -219,7 +219,7 @@ describe("the keybindings file", () => {
 		const from = list({ overrides: { "search.open": ["Mod+KeyU"] } });
 		const file = keybindingsFile(from, ({ title, position }) => english(title, position));
 		expect([file.format, file.version, file.bindings.length]).toEqual([
-			"raildesign-keybindings",
+			"designrail-keybindings",
 			1,
 			from.entries.length,
 		]);
@@ -280,7 +280,7 @@ describe("the keybindings file", () => {
 
 describe("planImport", () => {
 	const file = (bindings: unknown[]) => ({
-		format: "raildesign-keybindings",
+		format: "designrail-keybindings",
 		version: 1,
 		bindings,
 	});
@@ -483,7 +483,7 @@ describe("local rows", () => {
 
 	test("import takes plain local keys, refuses navigation keys and keeps conflicts inside a scope", () => {
 		const file = (bindings: unknown[]) => ({
-			format: "raildesign-keybindings",
+			format: "designrail-keybindings",
 			version: 1,
 			bindings,
 		});

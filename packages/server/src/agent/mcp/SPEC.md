@@ -15,7 +15,7 @@ redacted status/log/result summaries, sign-in ownership and OAuth. These applica
 available during the SDK migration; delayed model-tool integration does not authorize deleting them.
 
 The global configuration is `<dataDir>/mcp.json`; explicit workspace configuration is
-`<worktree>/.raildesign/mcp.json`. No pi configuration, session or credential reader is retained.
+`<worktree>/.designrail/mcp.json`. No pi configuration, session or credential reader is retained.
 `loadMcpConfigFiles` keeps its existing `agentDir` argument name for the caller's explicit owned root.
 Project entries require matching per-entry trust. Persistent tool grants remain bound to the command/
 argument or URL target. Writes preserve unknown fields and file permissions and reject unsafe project

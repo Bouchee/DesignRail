@@ -35,7 +35,7 @@ function hasAgentDefinitions(path: string): boolean {
 }
 
 function applicationResourceKinds(cwd: string, options: SkillLoadOptions): ProjectResourceKind[] {
-	const applicationDir = join(canonical(cwd), ".raildesign");
+	const applicationDir = join(canonical(cwd), ".designrail");
 	const kinds = new Set<ProjectResourceKind>();
 	for (const [kind, entry] of APPLICATION_RESOURCES)
 		if (existsSync(join(applicationDir, entry))) kinds.add(kind);

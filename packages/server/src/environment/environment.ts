@@ -23,7 +23,7 @@ function nameKey(name: string): string {
 
 function isReserved(name: string): boolean {
 	return (
-		RESERVED_NAMES.has(name.toUpperCase()) || /^(THINKRAIL_|RAILDESIGN_)/.test(name.toUpperCase())
+		RESERVED_NAMES.has(name.toUpperCase()) || /^(THINKRAIL_|DESIGNRAIL_)/.test(name.toUpperCase())
 	);
 }
 

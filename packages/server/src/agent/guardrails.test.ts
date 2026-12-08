@@ -11,7 +11,7 @@ import {
 
 let root: string, cwd: string, dataDir: string;
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-guardrails-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-guardrails-"));
 	cwd = join(root, "project");
 	dataDir = join(root, "data");
 });
@@ -216,7 +216,7 @@ test("a trusted project file replaces the personal file; an untrusted one is ign
 	const rules = (name: string, literal: string) =>
 		JSON.stringify({ version: 1, rules: [{ name, stages: ["toolOutput"], literal }] });
 	write(join(dataDir, "guardrails.json"), rules("personal", "PERSONAL"));
-	write(join(cwd, ".raildesign", "guardrails.json"), rules("project", "PROJECT"));
+	write(join(cwd, ".designrail", "guardrails.json"), rules("project", "PROJECT"));
 	expect((await decide(load(false), "PERSONAL")).toolOutput).toBe("withhold:personal");
 	expect((await decide(load(false), "PROJECT")).toolOutput).toBe("allow");
 	expect((await decide(load(true), "PROJECT")).toolOutput).toBe("withhold:project");
@@ -281,7 +281,7 @@ test.each([
 });
 
 test("a malformed untrusted project file is ignored, not reported", () => {
-	write(join(cwd, ".raildesign", "guardrails.json"), "{");
+	write(join(cwd, ".designrail", "guardrails.json"), "{");
 	expect(() => load(false)).not.toThrow();
 	expect(() => load(true)).toThrow(GuardrailConfigurationError);
 });

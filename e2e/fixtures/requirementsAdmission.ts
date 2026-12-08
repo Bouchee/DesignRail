@@ -1,19 +1,19 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import { responsesClientSettings } from "@thinkrail/server/agent";
 
-const cap = Number(process.env.RAILDESIGN_REQUIREMENTS_REQUEST_CAP ?? "32");
+const cap = Number(process.env.DESIGNRAIL_REQUIREMENTS_REQUEST_CAP ?? "32");
 if (!Number.isInteger(cap) || cap < 1 || cap > 32)
 	throw new Error("Requirements acceptance request allowance must be an integer from 1 to 32");
-const requestTimeoutMs = Number(process.env.RAILDESIGN_REQUIREMENTS_REQUEST_TIMEOUT_MS ?? 60_000);
+const requestTimeoutMs = Number(process.env.DESIGNRAIL_REQUIREMENTS_REQUEST_TIMEOUT_MS ?? 60_000);
 if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1 || requestTimeoutMs > 150_000)
 	throw new Error("Requirements acceptance request timeout must be an integer from 1 to 150000 ms");
 const URL = "https://opencode.ai/inference/go/openai/v1/responses";
 const MODEL = "deepseek-v4.1-flash";
-const ledger = process.env.RAILDESIGN_REQUIREMENTS_LEDGER;
+const ledger = process.env.DESIGNRAIL_REQUIREMENTS_LEDGER;
 if (
 	!ledger ||
-	process.env.RAILDESIGN_E2E_LIVE !== "1" ||
-	process.env.RAILDESIGN_E2E_LIVE_RUNNER_AUTHORIZED !== "1"
+	process.env.DESIGNRAIL_E2E_LIVE !== "1" ||
+	process.env.DESIGNRAIL_E2E_LIVE_RUNNER_AUTHORIZED !== "1"
 ) {
 	throw new Error("Requirements acceptance admission requires the public live runner and a ledger");
 }

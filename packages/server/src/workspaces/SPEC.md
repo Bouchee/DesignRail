@@ -375,7 +375,7 @@ Preparation, checkout, registration and cleanup verify the target against the pi
   sharing physical-root and filesystem-case lookups for the batch. It leaves workspace records unchanged.
 - **`resolveWorkspacePath(path)`** (**async**; the wire's `workspace.resolvePath`, v122) — the one answer to
   "which open workspace holds this absolute path" for any client holding a path from outside the app's own
-  trees: desktop `raildesign://` deep links now, terminal path links next, and they reuse it rather than
+  trees: desktop `designrail://` deep links now, terminal path links next, and they reuse it rather than
   match roots themselves. Stored roots keep their `path.resolve` spelling, so a
   link spelled `/private/tmp/…` for a root stored as `/tmp/…`, or a real path a tool reports for a project
   opened through a symlinked folder, never matches as a string; the match is made on real paths instead.

@@ -92,8 +92,8 @@ describe("round footer", () => {
 	test("lists the round's artifacts by their name inside the artifacts folder", () => {
 		const html = footerHtml({
 			artifacts: [
-				{ path: ".raildesign/context/mockups/a.html", label: "mockups/a.html" },
-				{ path: ".raildesign/context/report.md", label: "report.md" },
+				{ path: ".designrail/context/mockups/a.html", label: "mockups/a.html" },
+				{ path: ".designrail/context/report.md", label: "report.md" },
 			],
 		});
 		expect(html).toContain('data-testid="turn-divider-artifacts"');

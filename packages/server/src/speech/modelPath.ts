@@ -7,9 +7,9 @@ import { CodedError } from "@thinkrail/shared/codedError";
 import { logger } from "../log";
 
 const log = logger("speech");
-const ALIAS_PREFIX = "raildesign-speech-";
+const ALIAS_PREFIX = "designrail-speech-";
 const ALIAS_NAME =
-	/^raildesign-speech-([1-9]\d*)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.gguf$/;
+	/^designrail-speech-([1-9]\d*)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.gguf$/;
 const noCleanup = () => {};
 
 export interface PreparedModelPath {

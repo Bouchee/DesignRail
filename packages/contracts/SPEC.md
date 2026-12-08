@@ -39,7 +39,7 @@ SDK guardrails add stop reason `guardrail` (non-executable tool calls), `Assista
 `tool_execution_end`. These are distinct from error, cancel, refusal and approval rejection. Stop
 reason `guardrail` comes from a user-input rule or the host output gate; it is not an SDK output
 guardrail result.
-`ProjectResourceKind` adds `guardrails` for `.raildesign/guardrails.json`.
+`ProjectResourceKind` adds `guardrails` for `.designrail/guardrails.json`.
 
 The application owns message, tool, usage and event types in `sessionProtocol.ts`. `session.event` carries `{sessionId,runId,seq,event}` with increasing per-session sequence numbers. Initial transcript hydration buffers events and applies only events above `SessionSummary.eventSeq`. Stable IDs join streamed and final messages. SDK details, routing credentials and checkpoints stay on the host. Confirmations carry session, run, interaction, call and revision ownership, and remain visible on reply failure. Queue entries have stable IDs, pending/staged admission state and an optional retained error; admitted input appears in the transcript under the same ID. Queue mutation addresses IDs, never mutable positions. Compaction uses an operation ID and keeps the full transcript. Advanced tool execution remains assigned to stage 3. DesignRail does not offer upstream analytics consent, surveys, Central or old Pi configuration folders.
 
@@ -410,7 +410,7 @@ for Git diagnostics and reasons the client cannot interpret.
   `fs.openExternally` accepts the same parameters and acknowledges handing a regular worktree
   file to the host's default application. The launched application runs on the host.
   The **Artifacts** tool's wire from **`ARTIFACTS_PROTOCOL_VERSION`** (v125): `artifacts.list` (`{ workspaceId }` →
-  **`WorkspaceArtifactsSnapshot`**: `dir` (the artifacts folder, `.raildesign/context`), `artifacts`
+  **`WorkspaceArtifactsSnapshot`**: `dir` (the artifacts folder, `.designrail/context`), `artifacts`
   (**`WorkspaceArtifact`**: worktree-relative `path`, `state: "live" | "deleted"` — deleted means gone from
   disk but restorable from the host's kept copy — `size`, `changedAt` (a deleted row's deletion
   generation: every new deletion of the same path has a newer value), `firstSeenAt`, the writing chat's
@@ -698,7 +698,7 @@ for Git diagnostics and reasons the client cannot interpret.
   notification bridge exposes `show({ title, subtitle?, body, silent? })` (fire-and-forget OS notification,
   no callback or id) and an optional `isWindowFocused()` that reports OS-level window focus — true even
   when DevTools has renderer focus, unlike `document.hasFocus()`. The deep-link bridge pushes
-  `NativeOpenFileRequest` (`file`, `line`, optional `column`) from an OS `raildesign://` URL; it is a
+  `NativeOpenFileRequest` (`file`, `line`, optional `column`) from an OS `designrail://` URL; it is a
   desktop-only subscription seam, not host-wire state. `isNativeOpenFileRequest` rejects malformed
   preload payloads using shared `NATIVE_OPEN_FILE_LIMITS`: a nonempty file path up to 4,096 characters without controls, and one-based whole
   line/column numbers up to 2,000,000. URI parsing and host containment remain separate checks. The page-zoom bridge requests `in`, `out` or `reset` through the native owner; the web keeps no zoom state. A browser

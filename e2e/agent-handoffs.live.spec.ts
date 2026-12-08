@@ -66,10 +66,10 @@ test("an SDK Handoff moves the chat to the analyst, which keeps the next turn @a
 	expect(info.retry).toBe(0);
 	expect(info.project.retries).toBe(0);
 	assertLivePlaywrightRunner(process.env, process.argv);
-	const ledgerPath = process.env.RAILDESIGN_HANDOFF_LEDGER;
-	const resultPath = process.env.RAILDESIGN_HANDOFF_RESULT;
+	const ledgerPath = process.env.DESIGNRAIL_HANDOFF_LEDGER;
+	const resultPath = process.env.DESIGNRAIL_HANDOFF_RESULT;
 	if (!ledgerPath || !resultPath)
-		throw new Error("Supply RAILDESIGN_HANDOFF_LEDGER and RAILDESIGN_HANDOFF_RESULT");
+		throw new Error("Supply DESIGNRAIL_HANDOFF_LEDGER and DESIGNRAIL_HANDOFF_RESULT");
 	const readLedger = (): Ledger => JSON.parse(readFileSync(ledgerPath, "utf8"));
 	const initial = readLedger();
 	expect(initial.request_cap).toBe(8);

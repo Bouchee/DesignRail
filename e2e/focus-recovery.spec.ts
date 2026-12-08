@@ -135,7 +135,7 @@ test("Plan's Show step focuses the step and Escape in add-task returns to its bu
 	const sessionId = await sessionIdOfFirstChat(page);
 	const flagged = commitFile(workspace.worktreePath, "parse.ts", "export const a = 1;\n", "parser");
 	const fixed = commitFile(workspace.worktreePath, "parse.ts", "export const a = 2;\n", "fix");
-	const todosDir = join(workspace.worktreePath, ".raildesign", "context", "todos");
+	const todosDir = join(workspace.worktreePath, ".designrail", "context", "todos");
 	mkdirSync(todosDir, { recursive: true });
 	const at = "2026-01-01T00:00:00Z";
 	writeFileSync(

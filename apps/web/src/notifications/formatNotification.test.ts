@@ -73,7 +73,7 @@ describe("formatNotification", () => {
 		expect(spec).toEqual({
 			title: "DesignRail",
 			body: "3 worktrees need your attention",
-			tag: "raildesign-attention",
+			tag: "designrail-attention",
 			target: { kind: "search" },
 		});
 	});
@@ -94,7 +94,7 @@ describe("formatNotification", () => {
 	test("exactly two sessions aggregate with plural wording and a fixed tag", () => {
 		const spec = formatNotification([event({ sessionId: "s1" }), event({ sessionId: "s2" })]);
 		expect(spec?.body).toBe("2 worktrees need your attention");
-		expect(spec?.tag).toBe("raildesign-attention");
+		expect(spec?.tag).toBe("designrail-attention");
 		expect(spec?.target).toEqual({ kind: "search" });
 	});
 

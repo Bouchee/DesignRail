@@ -575,7 +575,7 @@ comments on HTML are not offered yet.
 
 `thinkrail/html-interactive` ("Interactive") is the candidate for HTML matching the host's
 `interactiveHtml` globs — ThinkRail passes its agents' mockup directory (`WORKSPACE_MOCKUP_DIR`,
-`.raildesign/context/mockups/`) in a browser and **nothing inside the desktop window** (below) — ranked above
+`.designrail/context/mockups/`) in a browser and **nothing inside the desktop window** (below) — ranked above
 `thinkrail/html`, so a mockup opens interactive while tabs keep **Preview** (static) and **Source** as
 toggles. Any other HTML never runs script. The point is clickable prototypes (tabs, toggles, form controls)
 for comparing alternatives. Because the host has no auth ([[architecture]] Decision 7), a script that could

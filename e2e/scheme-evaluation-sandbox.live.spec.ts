@@ -22,9 +22,9 @@ test("a fresh chat calculates two candidates and commits a user choice through S
 	tag: "@agent",
 }, async () => {
 	test.setTimeout(600_000);
-	const distribution = process.env.RAILDESIGN_SCHEME_TEST_DIST;
+	const distribution = process.env.DESIGNRAIL_SCHEME_TEST_DIST;
 	if (!distribution)
-		throw new Error("Set RAILDESIGN_SCHEME_TEST_DIST to the staged design-agent distribution.");
+		throw new Error("Set DESIGNRAIL_SCHEME_TEST_DIST to the staged design-agent distribution.");
 	await resetApp();
 	const skills = join(E2E_DATA_DIR, "skills");
 	const installed: string[] = [];

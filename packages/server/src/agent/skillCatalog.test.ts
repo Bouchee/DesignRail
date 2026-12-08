@@ -162,7 +162,7 @@ test("the preserved search uses a public SDK FunctionTool", async () => {
 });
 
 test("an oversized admitted catalog searches an unlisted Skill through SDK and loads its real body", async () => {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-catalog-evidence-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-catalog-evidence-"));
 	try {
 		const applicationDir = join(root, "data"),
 			homeDir = join(root, "home"),
@@ -189,7 +189,7 @@ test("an oversized admitted catalog searches an unlisted Skill through SDK and l
 			"A reconciliation ends with quokka-reconciled: <N>.",
 		);
 		write(
-			join(cwd, ".raildesign/skills/quokka-admin"),
+			join(cwd, ".designrail/skills/quokka-admin"),
 			"quokka-admin",
 			"Reconcile quokka invoices.",
 			"Untrusted project instructions.",

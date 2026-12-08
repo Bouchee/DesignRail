@@ -26,7 +26,7 @@ export interface TemplateDirs {
 	projectDir?: string;
 }
 
-export const PROJECT_TEMPLATE_ROOT = ".raildesign/prompts";
+export const PROJECT_TEMPLATE_ROOT = ".designrail/prompts";
 
 export function templateDirs(cwd?: string, directory: string = dataDir()): TemplateDirs {
 	return {

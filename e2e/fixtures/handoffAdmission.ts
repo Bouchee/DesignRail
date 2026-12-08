@@ -257,12 +257,12 @@ function install(ledgerPath: string): () => void {
 }
 
 if (
-	process.env.RAILDESIGN_E2E_LIVE !== "1" ||
-	process.env.RAILDESIGN_E2E_LIVE_RUNNER_AUTHORIZED !== "1"
+	process.env.DESIGNRAIL_E2E_LIVE !== "1" ||
+	process.env.DESIGNRAIL_E2E_LIVE_RUNNER_AUTHORIZED !== "1"
 )
 	throw new Error("Handoff admission requires the protected public live runner");
-const ledgerPath = process.env.RAILDESIGN_HANDOFF_LEDGER;
-if (!ledgerPath) throw new Error("Set RAILDESIGN_HANDOFF_LEDGER to the approved request ledger");
+const ledgerPath = process.env.DESIGNRAIL_HANDOFF_LEDGER;
+if (!ledgerPath) throw new Error("Set DESIGNRAIL_HANDOFF_LEDGER to the approved request ledger");
 const shutdown = install(ledgerPath);
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);

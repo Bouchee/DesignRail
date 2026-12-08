@@ -211,7 +211,7 @@ test("enablement and exposure route by scope: user servers send only the changed
 		mcpSettingWrite("ws", project, { enabled: true }, { command: "x", enabled: false }).params,
 	).toMatchObject({ entry: { command: "x" } });
 	expect(() => mcpSettingWrite("ws", project, { enabled: true }, null)).toThrow(
-		".raildesign/mcp.json",
+		".designrail/mcp.json",
 	);
 });
 

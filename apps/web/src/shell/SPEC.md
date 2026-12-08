@@ -323,7 +323,7 @@ same pending request, never a newer owner's.
     when the `settings.changed` broadcast lands — no optimistic state; a refusal toasts. Below
     `supportsKeybindings` the list is read-only (every chord button `aria-disabled`, no Reset or Import)
     under one notice, "Update DesignRail to rebind shortcuts".
-  - **Export… / Import…** Export downloads `raildesign-keybindings.json` (`keybindingsFile`, English titles,
+  - **Export… / Import…** Export downloads `designrail-keybindings.json` (`keybindingsFile`, English titles,
     a Blob through `<a download>`). Import reads a picked `.json` with `planImport` — anything else toasts
     "This is not a DesignRail keybindings file" — and shows a summary dialog (Will change, Conflicts,
     Skipped with reasons, the unchanged count) whose "Apply n changes" sends the merged map once.

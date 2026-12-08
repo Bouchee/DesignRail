@@ -31,7 +31,7 @@ Blank rows are dropped. The applied and launch snapshots are captured at boot.
 
 - A malformed record or an unknown top-level field throws `Invalid environment record`.
 - Names must match `[A-Za-z_][A-Za-z0-9_]*`; duplicate names reject the complete update.
-- `PATH`, `HOME`, `USERPROFILE`, `OPENAI_API_KEY`, `THINKRAIL_*` and `RAILDESIGN_*` are reserved.
+- `PATH`, `HOME`, `USERPROFILE`, `OPENAI_API_KEY`, `THINKRAIL_*` and `DESIGNRAIL_*` are reserved.
 - Invalid rows return `{ok:false,issues}` and write nothing.
 - Invalid stored rows are skipped at boot; diagnostics contain field/code only.
 - A failed save changes neither the applied snapshot nor the stored result.

@@ -15,7 +15,7 @@ const STDIO_SERVER = fileURLToPath(
 );
 const USER_CONFIG = join(E2E_DATA_DIR, "mcp.json");
 const MCP_LOG = join(E2E_DATA_DIR, "mcp.log");
-const PROJECT_CONFIG_DIR = join(E2E_FIXTURE_REPO, ".raildesign");
+const PROJECT_CONFIG_DIR = join(E2E_FIXTURE_REPO, ".designrail");
 
 async function openMcpSettings(page: Page): Promise<void> {
 	await page.getByTestId("open-settings").click();

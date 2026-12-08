@@ -7,7 +7,7 @@ import { HistoryIndex } from "./historyIndex";
 import { sessionDirFor, writeFixtureSession } from "./testFixtures";
 
 test("fixture sessions use the real flat JSON record and stable transcript identities", async () => {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-history-fixture-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-history-fixture-"));
 	try {
 		const directory = sessionDirFor(root);
 		const written = writeFixtureSession(directory, {
@@ -75,7 +75,7 @@ test("fixture session IDs cannot escape the session directory", () => {
 });
 
 test("assistant fixtures retain validated review output and reject malformed or failed typed messages before writing", () => {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-review-history-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-review-history-"));
 	try {
 		const planReview = { verdict: "approve" as const, summary: "Complete", findings: [] };
 		const options = {
@@ -109,7 +109,7 @@ test("assistant fixtures retain validated review output and reject malformed or 
 });
 
 test("an empty fixture carries explicit session activity metadata", () => {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-history-empty-fixture-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-history-empty-fixture-"));
 	try {
 		const written = writeFixtureSession(sessionDirFor(root), {
 			id: "newest-empty",

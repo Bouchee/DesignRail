@@ -155,7 +155,7 @@ function installedLauncherPath(): string {
 		: join(
 				root,
 				process.platform === "win32" ? "local" : "xdg-data",
-				"io.github.bouchee.raildesign",
+				"io.github.bouchee.designrail",
 				channel,
 				"app",
 				"bin",

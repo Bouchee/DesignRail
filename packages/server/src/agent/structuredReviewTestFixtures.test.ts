@@ -27,7 +27,7 @@ let ledgerPath: string;
 let previous: (string | undefined)[];
 const keys = ["THINKRAIL_DATA_DIR", "OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY"] as const;
 beforeEach(async () => {
-	directory = mkdtempSync(join(tmpdir(), "raildesign-review-fixture-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-review-fixture-"));
 	previous = keys.map((key) => process.env[key]);
 	for (const key of keys) delete process.env[key];
 	process.env.THINKRAIL_DATA_DIR = directory;

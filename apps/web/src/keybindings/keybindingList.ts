@@ -399,7 +399,7 @@ export function resetChord(overrides: KeybindingOverrides, command: string): Key
 	return withOverride(overrides, command, null);
 }
 
-const KEYBINDINGS_FILE_FORMAT = "raildesign-keybindings";
+const KEYBINDINGS_FILE_FORMAT = "designrail-keybindings";
 const KEYBINDINGS_FILE_VERSION = 1;
 
 export interface KeybindingFileBinding {

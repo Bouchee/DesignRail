@@ -33,7 +33,7 @@ Standalone chats and their children do not receive them.
 The filesystem is the source of truth.
 The index is a derived read cache.
 It scans paths in name order and ignores generated, dependency and assistant scratch directories.
-The workspace's `.raildesign/context/attachments` input subtree is outside the index and all spec
+The workspace's `.designrail/context/attachments` input subtree is outside the index and all spec
 tool paths, including uploaded Markdown with valid frontmatter.
 It checks each file's modification time and size on every read.
 Changed or new files are parsed again.

@@ -48,7 +48,7 @@ const schema = {
 export const planReviewOutput: StandardSchemaWithJSON<PlanReviewOutput> = {
 	"~standard": {
 		version: 1,
-		vendor: "raildesign",
+		vendor: "designrail",
 		validate: (value) =>
 			isPlanReviewOutput(value)
 				? { value }

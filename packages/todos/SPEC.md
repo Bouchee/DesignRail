@@ -48,7 +48,7 @@ An `after` anchor must name a grouped step.
 
 ## Persistence and changes
 
-Each conversation has one file under `.raildesign/context/todos/<sessionId>.json`.
+Each conversation has one file under `.designrail/context/todos/<sessionId>.json`.
 `TodoStore` reads the file before each operation.
 Agent tools and user edits therefore share the same current data.
 Missing or corrupt data reads as an empty Plan.

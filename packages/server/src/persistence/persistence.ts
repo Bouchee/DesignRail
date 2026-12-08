@@ -47,7 +47,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function dataDir(): string {
 	const override = process.env.THINKRAIL_DATA_DIR;
-	if (!override?.trim()) return resolve(homedir(), ".raildesign");
+	if (!override?.trim()) return resolve(homedir(), ".designrail");
 	if (override === "~") return resolve(homedir());
 	if (override.startsWith("~/") || (process.platform === "win32" && override.startsWith("~\\"))) {
 		return resolve(join(homedir(), override.slice(2)));

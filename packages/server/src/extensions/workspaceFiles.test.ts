@@ -23,7 +23,7 @@ describe("workspace file checks shared by extension server halves", () => {
 		await expect(checkWorkspaceFile(`${MOCKUP_DIR}after.html`, cwd)).resolves.toBeUndefined();
 		await expect(checkWorkspaceFile("before.html", cwd)).resolves.toBeUndefined();
 		await expect(checkWorkspaceFile("missing.html", cwd)).rejects.toThrow("no such file");
-		await expect(checkWorkspaceFile(".raildesign", cwd)).rejects.toThrow("not a regular file");
+		await expect(checkWorkspaceFile(".designrail", cwd)).rejects.toThrow("not a regular file");
 		await expect(checkWorkspaceFile("../outside.html", cwd)).rejects.toThrow("inside it");
 		await expect(checkWorkspaceFile(join(cwd, "before.html"), cwd)).rejects.toThrow(
 			"relative to the workspace",
@@ -50,7 +50,7 @@ describe("workspace file checks shared by extension server halves", () => {
 	});
 
 	test("names the gitignored scratch directory for mockups", () => {
-		expect(MOCKUP_DIR).toBe(".raildesign/context/mockups/");
+		expect(MOCKUP_DIR).toBe(".designrail/context/mockups/");
 		expect(MOCKUP_DIR.startsWith(`${WORKSPACE_CONTEXT_DIR}/`)).toBe(true);
 	});
 });
@@ -91,13 +91,13 @@ function artifactFixture() {
 test("the run-scoped capability seeds the folder and creates exclusive files without replacing user ignore rules", async () => {
 	const { cwd, files } = artifactFixture();
 	expect(await files.createArtifact("diagram.md", "v1")).toBe(
-		".raildesign/context/visualize/diagram.md",
+		".designrail/context/visualize/diagram.md",
 	);
-	expect(readFileSync(join(cwd, ".raildesign/context/.gitignore"), "utf8")).toBe("*\n");
-	writeFileSync(join(cwd, ".raildesign/context/.gitignore"), "custom\n");
+	expect(readFileSync(join(cwd, ".designrail/context/.gitignore"), "utf8")).toBe("*\n");
+	writeFileSync(join(cwd, ".designrail/context/.gitignore"), "custom\n");
 	await expect(files.createArtifact("diagram.md", "v2")).rejects.toMatchObject({ code: "EEXIST" });
-	expect(readFileSync(join(cwd, ".raildesign/context/visualize/diagram.md"), "utf8")).toBe("v1");
-	expect(readFileSync(join(cwd, ".raildesign/context/.gitignore"), "utf8")).toBe("custom\n");
+	expect(readFileSync(join(cwd, ".designrail/context/visualize/diagram.md"), "utf8")).toBe("v1");
+	expect(readFileSync(join(cwd, ".designrail/context/.gitignore"), "utf8")).toBe("custom\n");
 	for (const name of ["../escape.md", "x/y.md", "x\\y.md", "file.html"])
 		await expect(files.createArtifact(name, "bad")).rejects.toThrow("Invalid artifact name");
 });
@@ -106,7 +106,7 @@ test("Stop during asynchronous preparation prevents any artifact directories or 
 	const saving = files.createArtifact("stopped.md", "bad");
 	stop();
 	await expect(saving).rejects.toThrow("Stopped");
-	expect(existsSync(join(cwd, ".raildesign"))).toBe(false);
+	expect(existsSync(join(cwd, ".designrail"))).toBe(false);
 });
 test("closing or replacing the workspace during preparation prevents a stale artifact save", async () => {
 	const { data, cwd, files, project } = artifactFixture();
@@ -118,18 +118,18 @@ test("closing or replacing the workspace during preparation prevents a stale art
 	renameSync(cwd, `${cwd}-old`);
 	mkdirSync(cwd);
 	await expect(moved).rejects.toThrow("no longer available");
-	expect(existsSync(join(cwd, ".raildesign"))).toBe(false);
+	expect(existsSync(join(cwd, ".designrail"))).toBe(false);
 });
 test("an artifact context or visualization folder that is a symlink never writes outside", async () => {
 	const { data, cwd, files } = artifactFixture();
 	const outside = join(data, "outside");
 	mkdirSync(outside);
-	mkdirSync(join(cwd, ".raildesign"));
-	symlinkSync(outside, join(cwd, ".raildesign", "context"), "junction");
+	mkdirSync(join(cwd, ".designrail"));
+	symlinkSync(outside, join(cwd, ".designrail", "context"), "junction");
 	await expect(files.createArtifact("linked.md", "bad")).rejects.toThrow("not a real directory");
-	rmSync(join(cwd, ".raildesign", "context"));
-	mkdirSync(join(cwd, ".raildesign", "context"));
-	symlinkSync(outside, join(cwd, ".raildesign", "context", "visualize"), "junction");
+	rmSync(join(cwd, ".designrail", "context"));
+	mkdirSync(join(cwd, ".designrail", "context"));
+	symlinkSync(outside, join(cwd, ".designrail", "context", "visualize"), "junction");
 	await expect(files.createArtifact("linked.md", "bad")).rejects.toThrow("real directory");
 	expect(existsSync(join(outside, "linked.md"))).toBe(false);
 });

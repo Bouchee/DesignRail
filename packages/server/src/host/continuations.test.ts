@@ -105,7 +105,7 @@ function project(name = "repo") {
 	mkdirSync(path);
 	git(path, "init", "-b", "main");
 	git(path, "config", "user.name", "test");
-	git(path, "config", "user.email", "test@raildesign.test");
+	git(path, "config", "user.email", "test@designrail.test");
 	git(path, "config", "commit.gpgsign", "false");
 	writeFileSync(join(path, "README.md"), "# Fixture\n");
 	git(path, "add", "README.md");
@@ -120,7 +120,7 @@ async function promptedChat(): Promise<ChatCreateResult> {
 }
 
 beforeEach(async () => {
-	root = realpathSync(mkdtempSync(join(tmpdir(), "raildesign-continuation-")));
+	root = realpathSync(mkdtempSync(join(tmpdir(), "designrail-continuation-")));
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");
 	resetConfigCache();
 	resetChatIdCache();

@@ -148,7 +148,7 @@ async function settle<T>(work: () => Promise<T>): Promise<Settled<T>> {
 async function readProjectEntry(workspaceId: string, name: string): Promise<McpServerEntryInput> {
 	const { content } = await getTransport().request("fs.readFile", {
 		workspaceId,
-		path: ".raildesign/mcp.json",
+		path: ".designrail/mcp.json",
 	});
 	return projectEntryFrom(content, name);
 }

@@ -14,7 +14,7 @@ import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
 const BASE_TS = 1_700_890_000_000;
-const DIR = ".raildesign/context/mockups/site";
+const DIR = ".designrail/context/mockups/site";
 
 const page = (
 	host: string,
@@ -73,7 +73,7 @@ test("Open in browser opens a page with its own sheet and scripts, sandboxed awa
 		const browserTab = await opened;
 		await browserTab.waitForLoadState();
 		expect(browserTab.url()).toMatch(
-			new RegExp(`^${host}/view/[^/]+/\\.raildesign/context/mockups/site/index\\.html$`),
+			new RegExp(`^${host}/view/[^/]+/\\.designrail/context/mockups/site/index\\.html$`),
 		);
 		await expect(browserTab.locator("#styled")).toHaveCSS("color", "rgb(255, 0, 0)");
 		await expect(browserTab.locator("body")).toHaveAttribute("data-ran", "yes");

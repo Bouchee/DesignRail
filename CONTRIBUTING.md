@@ -32,7 +32,7 @@ bun run dev
 locally unstamped builds expose no application updater: update a checkout with Git and rebuild it.
 Running `DesignRail update` from source installs a published binary; it does not pull, install
 dependencies, or rebuild the checkout. On-disk app state (projects, workspaces, worktrees) lives under
-`~/.raildesign` by default. Set `THINKRAIL_DATA_DIR` to use a separate state directory for a checkout.
+`~/.designrail` by default. Set `THINKRAIL_DATA_DIR` to use a separate state directory for a checkout.
 
 To run the launchers:
 
@@ -92,7 +92,7 @@ bun run e2e:agent                                   # only @agent; remains seria
 Use focused or last-failed runs while iterating, then run the complete `bun run e2e`
 once before handoff. On macOS, every public browser E2E command prevents idle system sleep for the
 runner's lifetime while allowing the display to sleep normally. Agent-driven specs are tagged `@agent` and use an isolated home and DesignRail data directory.
-Set `RAILDESIGN_E2E_CONFIG` to the protected live acceptance configuration before running them.
+Set `DESIGNRAIL_E2E_CONFIG` to the protected live acceptance configuration before running them.
 
 ## Module boundaries
 

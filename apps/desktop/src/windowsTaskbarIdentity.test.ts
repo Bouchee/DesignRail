@@ -13,14 +13,14 @@ import {
 const POWERSHELL_TEST_TIMEOUT_MS = 30_000;
 
 test("names one AppUserModelID per channel", () => {
-	expect(desktopAppUserModelId("stable")).toBe("io.github.bouchee.raildesign");
-	expect(desktopAppUserModelId("nightly")).toBe("io.github.bouchee.raildesign.nightly");
-	expect(desktopAppUserModelId("dev")).toBe("io.github.bouchee.raildesign.dev");
+	expect(desktopAppUserModelId("stable")).toBe("io.github.bouchee.designrail");
+	expect(desktopAppUserModelId("nightly")).toBe("io.github.bouchee.designrail.nightly");
+	expect(desktopAppUserModelId("dev")).toBe("io.github.bouchee.designrail.dev");
 	expect(() => desktopAppUserModelId("beta")).toThrow('unknown release channel "beta"');
 });
 
 function withTemp(run: (root: string) => void): void {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-taskbar-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-taskbar-"));
 	try {
 		run(root);
 	} finally {
@@ -39,7 +39,7 @@ function pinnedFolders(appData: string): { taskbar: string; implicit: string } {
 
 test("collects Electrobun's Start-menu shortcut and every taskbar pin, but not the Desktop shortcut", () => {
 	withTemp((root) => {
-		const channelRoot = join(root, "local", "io.github.bouchee.raildesign", "canary");
+		const channelRoot = join(root, "local", "io.github.bouchee.designrail", "canary");
 		mkdirSync(join(channelRoot, "app"), { recursive: true });
 		writeFileSync(
 			join(channelRoot, ".electrobun-uninstall.json"),
@@ -111,10 +111,10 @@ test("stamps only existing shortcuts to this launcher that carry another ID", ()
 		const other = file("other");
 		const broken = file("broken");
 		const launcher =
-			"C:\\Users\\me\\AppData\\Local\\io.github.bouchee.raildesign\\stable\\app\\bin\\launcher.exe";
+			"C:\\Users\\me\\AppData\\Local\\io.github.bouchee.designrail\\stable\\app\\bin\\launcher.exe";
 		const ids = new Map<string, string | null>([
 			[ours, null],
-			[current, "io.github.bouchee.raildesign"],
+			[current, "io.github.bouchee.designrail"],
 			[other, null],
 		]);
 		const closed: string[] = [];
@@ -135,13 +135,13 @@ test("stamps only existing shortcuts to this launcher that carry another ID", ()
 			const result = stampTaskbarShortcuts(
 				[ours, current, other, broken, join(root, "missing.lnk")],
 				launcher,
-				"io.github.bouchee.raildesign",
+				"io.github.bouchee.designrail",
 				open,
 			);
 
 			expect(result.stamped).toEqual([ours]);
 			expect(result.failures).toEqual([new Error("not a shortcut")]);
-			expect(ids.get(ours)).toBe("io.github.bouchee.raildesign");
+			expect(ids.get(ours)).toBe("io.github.bouchee.designrail");
 			expect(ids.get(other)).toBeNull();
 			expect(writableOpens).toEqual([ours]);
 			expect(closed).toEqual([ours, ours, current, other]);
@@ -173,8 +173,8 @@ function powershell(script: string): string {
 test.skipIf(process.platform !== "win32")("sets the process AppUserModelID", () => {
 	const shell = loadWindowsShellApi();
 	expect(loadWindowsShellApi()).toBe(shell);
-	shell.setProcessAppUserModelId("io.github.bouchee.raildesign.Test");
-	expect(shell.processAppUserModelId()).toBe("io.github.bouchee.raildesign.Test");
+	shell.setProcessAppUserModelId("io.github.bouchee.designrail.Test");
+	expect(shell.processAppUserModelId()).toBe("io.github.bouchee.designrail.Test");
 });
 
 test.skipIf(process.platform !== "win32")(
@@ -197,7 +197,7 @@ test.skipIf(process.platform !== "win32")(
 				);
 			}
 			const shell = loadWindowsShellApi();
-			const id = "io.github.bouchee.raildesign.Test";
+			const id = "io.github.bouchee.designrail.Test";
 			shell.withComApartment(() => {
 				const opened = shell.openShortcut(ours);
 				try {

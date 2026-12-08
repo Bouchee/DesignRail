@@ -110,7 +110,7 @@ function writeSetupArtifact(path: string, sentinel: string) {
 		writeFileSync(path, sentinel);
 		return;
 	}
-	const stage = mkdtempSync(join(tmpdir(), "raildesign-release-payload-"));
+	const stage = mkdtempSync(join(tmpdir(), "designrail-release-payload-"));
 	roots.push(stage);
 	// The Linux setup fixtures must be real tarballs: the collector repacks them.
 	writeFileSync(join(stage, "payload.txt"), sentinel);
@@ -149,7 +149,7 @@ function readTarEntries(path: string) {
 
 function readSetupArtifact(path: string): string {
 	if (!path.endsWith(".tar.gz")) return readFileSync(path, "utf8");
-	const stage = mkdtempSync(join(tmpdir(), "raildesign-release-extract-"));
+	const stage = mkdtempSync(join(tmpdir(), "designrail-release-extract-"));
 	roots.push(stage);
 	const extracted = Bun.spawnSync(["tar", "-xzf", path, "-C", stage]);
 	if (extracted.exitCode !== 0)
@@ -158,7 +158,7 @@ function readSetupArtifact(path: string): string {
 }
 
 function fixture(): string {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-release-collector-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-release-collector-"));
 	roots.push(root);
 	const artifacts = join(root, "apps/desktop/artifacts");
 	mkdirSync(artifacts, { recursive: true });
@@ -215,7 +215,7 @@ function stampIdentity(channel: string) {
 		(step) => step.name === "Stamp shared release identity",
 	)?.run;
 	if (!script) throw new Error("release identity stamp script is missing");
-	const root = mkdtempSync(join(tmpdir(), "raildesign-release-stamp-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-release-stamp-"));
 	roots.push(root);
 	const bin = join(root, "bin");
 	mkdirSync(bin, { recursive: true });

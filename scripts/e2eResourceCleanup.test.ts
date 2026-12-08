@@ -42,7 +42,7 @@ async function until(check: () => boolean): Promise<void> {
 	}
 }
 beforeEach(() => {
-	directory = mkdtempSync(join(tmpdir(), "raildesign-e2e-cleanup-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-e2e-cleanup-"));
 	worktree = join(directory, "worktree");
 	const home = join(directory, "home");
 	const bin = join(directory, "bin");

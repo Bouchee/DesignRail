@@ -13,7 +13,7 @@ can grow past the prose column within the pane. Saved width choices keep their v
 Images in chat history and tool results load on demand, with a Retry action when unavailable.
 Artifacts opens on Outputs, the finished files the agent explicitly publishes in chat. Smart, List, and
 Tree show workspace artifacts with their writing chat. Opening a deleted artifact restores its latest
-kept copy. The default delivery location is `.raildesign/context`. When you request a different path
+kept copy. The default delivery location is `.designrail/context`. When you request a different path
 within the worktree, the agent keeps the file there and links it in chat. Files, Specs, and Artifacts
 can reveal existing entries in the host's file manager. File and diff tabs offer the same action from
 their menus and the command palette. Files tree rows can open a file in a kept tab. The binary viewer
@@ -53,7 +53,7 @@ while its session needs input or has an unread result.
 
 Ordinary chats in a trusted worktree can interpret a design brief and hold a review before saving a
 requirements baseline. Install the complete `requirements-workflow-host` (3.0.3 or later) and
-`json-exporter` Skill directories in DesignRail's application `skills/` directory (`~/.raildesign/skills/` by default).
+`json-exporter` Skill directories in DesignRail's application `skills/` directory (`~/.designrail/skills/` by default).
 The DesignRail host needs Python 3.11 or later on PATH. Ask the chat to review a brief in the
 worktree, check the presented requirements and reply “I confirm the displayed requirements.” to
 commit and deliver the JSON baseline. Reopen the same chat to continue its review, or open another chat for a separate requirements task.
@@ -73,7 +73,7 @@ run the following in Bash or Zsh. The DesignRail data directory must already exi
 ```sh
 (
   set -e
-  review_dir="${THINKRAIL_DATA_DIR:-$HOME/.raildesign}/design-review-distribution"
+  review_dir="${THINKRAIL_DATA_DIR:-$HOME/.designrail}/design-review-distribution"
   mkdir "$review_dir"
   mkdir "$review_dir/design-review" "$review_dir/distribution"
   cp design-review/{agents-sdk.mjs,core.mjs,review.mjs,review-prompt.txt} "$review_dir/design-review/"
@@ -116,7 +116,7 @@ individually, side by side or in a grid. Choosing an option closes the preview a
 Plan review uses an independent SDK child with a validated verdict saved in its read-only transcript.
 Plan and Review show the recorded outcome and findings. Finish or stop pending reviews before updating;
 older pending review checkpoints stop explicitly.
-An optional `handoffs.json` (personal, or in a trusted project's `.raildesign/`) declares which agent
+An optional `handoffs.json` (personal, or in a trusted project's `.designrail/`) declares which agent
 definitions may take over a chat through SDK Handoffs. The chat shows each transfer, who handles the
 conversation and who wrote each reply; the accepted agent answers later messages after refresh and restart.
 A `without_tools` target sees the conversation without earlier tool records. Provider acceptance of a
@@ -126,7 +126,7 @@ contains one is withheld from the model (the run continues and the tool row says
 that contains a configured key is rejected before approval. Assistant replies are checked by the host
 before they are shown or saved: a reply with a configured key or token stops the run and is never shown,
 saved or sent back to the model (live text can trail by a few characters). An optional `guardrails.json`
-(personal, or in a trusted project's `.raildesign/`) adds rules for user input, tool input and tool output
+(personal, or in a trusted project's `.designrail/`) adds rules for user input, tool input and tool output
 (literal or regex) and assistant output (literal only); a malformed file stops the run with an explicit
 error.
 Web search and page reading use DeepSeek Search and Fetch with a separate
@@ -175,7 +175,7 @@ The CLI is `DesignRail`; `--no-open` starts the same host without opening a brow
 CLI and desktop entries share one execution path. The host, its Git commands and agent tools act on the
 same selected worktree; the displayed Diff comes from the actual files.
 
-On macOS, desktop file links use `raildesign://open?file=%2Fpath%2Fto%2Ffile.ts&line=12&column=3`.
+On macOS, desktop file links use `designrail://open?file=%2Fpath%2Fto%2Ffile.ts&line=12&column=3`.
 Encode the absolute file path in `file`; it must belong to an open project or workspace. Line and
 column numbers start at one.
 
@@ -186,12 +186,12 @@ and writes the same record to stderr. Each record is limited to 64 KiB. Credenti
 credential formats are masked. The report can contain project text. POSIX permissions restrict the
 file and its directory to the owner.
 
-DesignRail's application identifier is `io.github.bouchee.raildesign`. Its default state directory is
-`~/.raildesign`. Set `THINKRAIL_DATA_DIR` to use a different directory. An unset or whitespace-only
+DesignRail's application identifier is `io.github.bouchee.designrail`. Its default state directory is
+`~/.designrail`. Set `THINKRAIL_DATA_DIR` to use a different directory. An unset or whitespace-only
 value selects the default. Relative paths resolve against the launch directory, and `~/` expands to
 the home directory. `DesignRail uninstall` keeps app state by default. `--remove-data` uses the same
 setting and refuses filesystem roots, the home directory or its parents, and Pi's state directory.
-CLI installation metadata and cache use `raildesign` directories. DesignRail starts with fresh
+CLI installation metadata and cache use `designrail` directories. DesignRail starts with fresh
 records and does not import official ThinkRail or pi sessions, credentials or plugins.
 Sessions use format 2. Earlier-format files remain on disk and are not migrated.
 

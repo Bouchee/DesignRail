@@ -304,10 +304,10 @@ test("Export downloads every row, locked ones included, and Import summarizes a 
 	const download = page.waitForEvent("download");
 	await editor(page).getByTestId("keybinding-export").click();
 	const file = await download;
-	expect(file.suggestedFilename()).toBe("raildesign-keybindings.json");
+	expect(file.suggestedFilename()).toBe("designrail-keybindings.json");
 	const exported = JSON.parse(await readFile(await file.path(), "utf8"));
 	expect([exported.format, exported.version, exported.bindings.length]).toEqual([
-		"raildesign-keybindings",
+		"designrail-keybindings",
 		1,
 		total,
 	]);
@@ -362,7 +362,7 @@ test("Export downloads every row, locked ones included, and Import summarizes a 
 		mimeType: "application/json",
 		buffer: Buffer.from(
 			JSON.stringify({
-				format: "raildesign-keybindings",
+				format: "designrail-keybindings",
 				version: 1,
 				bindings: [
 					{ command: "group.splitRight", chords: ["Mod+Alt+KeyS"] },

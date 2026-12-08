@@ -26,7 +26,7 @@ let root: string;
 let cwd: string;
 let options: SkillLoadOptions;
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-skills-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-skills-"));
 	cwd = join(root, "project");
 	mkdirSync(cwd);
 	options = {
@@ -62,7 +62,7 @@ const entries = (
 	);
 
 test("application resource trust and external project alias acknowledgements remain distinct", async () => {
-	skill(join(cwd, ".raildesign/skills/native/SKILL.md"), "native");
+	skill(join(cwd, ".designrail/skills/native/SKILL.md"), "native");
 	skill(join(cwd, ".agents/skills/shared/SKILL.md"), "shared");
 	skill(join(cwd, ".claude/skills/alias/SKILL.md"), "alias");
 	const decisions = (
@@ -199,7 +199,7 @@ test("default content roots retain bundled workflow, TODO, spec and host Skills"
 		expect(admitted).toContain(name);
 	const mcp = inventory.entries.find(({ skill }) => skill.name === "managing-mcp-servers")?.skill;
 	if (!mcp) throw new Error("Missing bundled MCP instructions");
-	expect(readSkillBody(mcp)).toContain(".raildesign/mcp.json");
+	expect(readSkillBody(mcp)).toContain(".designrail/mcp.json");
 	expect(readSkillBody(mcp)).not.toContain(".pi/");
 });
 

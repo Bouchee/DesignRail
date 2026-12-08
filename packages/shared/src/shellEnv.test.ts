@@ -48,8 +48,8 @@ beforeEach(() => {
 	}
 });
 afterEach(() => {
-	delete (globalThis as Record<symbol, unknown>)[Symbol.for("raildesign.shellEnv.pending")];
-	delete (globalThis as Record<symbol, unknown>)[Symbol.for("raildesign.shellEnv.launchKeys")];
+	delete (globalThis as Record<symbol, unknown>)[Symbol.for("designrail.shellEnv.pending")];
+	delete (globalThis as Record<symbol, unknown>)[Symbol.for("designrail.shellEnv.launchKeys")];
 	rmSync(shellDir, { recursive: true, force: true });
 	if (originalPath === undefined) delete process.env.PATH;
 	else process.env.PATH = originalPath;

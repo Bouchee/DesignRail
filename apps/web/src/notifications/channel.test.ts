@@ -47,7 +47,7 @@ describe("desktop notification channel", () => {
 			{
 				title: "DesignRail",
 				body: "2 worktrees need your attention",
-				tag: "raildesign-attention",
+				tag: "designrail-attention",
 				target: { kind: "search" },
 			},
 			() => {},

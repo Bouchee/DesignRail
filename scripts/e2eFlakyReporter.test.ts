@@ -6,7 +6,7 @@ import type { FullConfig, Suite, TestCase } from "@playwright/test/reporter";
 import FlakyMarkerReporter from "../e2e/flakyReporter";
 
 test("the report lists retry-only passes and a clean rerun clears the marker", () => {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-flaky-report-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-flaky-report-"));
 	const file = join(root, "report", "FLAKY.txt");
 	const config = { configFile: join(root, "e2e", "playwright.config.ts") } as FullConfig;
 	const run = (outcomes: ReturnType<TestCase["outcome"]>[]) => {

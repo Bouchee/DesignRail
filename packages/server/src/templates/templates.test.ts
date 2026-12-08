@@ -42,7 +42,7 @@ let dirs: TemplateDirs;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "trpi-templates-test-"));
 	globalDir = join(root, "agent-home", "prompts");
-	projectDir = join(root, "worktree", ".raildesign", "prompts");
+	projectDir = join(root, "worktree", ".designrail", "prompts");
 	dirs = { globalDir, projectDir };
 });
 
@@ -51,10 +51,10 @@ afterEach(() => {
 });
 
 describe("templateDirs", () => {
-	test("computes globalDir under dataDir/prompts and projectDir under cwd/.raildesign/prompts", () => {
+	test("computes globalDir under dataDir/prompts and projectDir under cwd/.designrail/prompts", () => {
 		const result = templateDirs("/some/cwd", "/some/agent-dir");
 		expect(result.globalDir).toBe(join("/some/agent-dir", "prompts"));
-		expect(result.projectDir).toBe(join("/some/cwd", ".raildesign", "prompts"));
+		expect(result.projectDir).toBe(join("/some/cwd", ".designrail", "prompts"));
 	});
 
 	test("projectDir is absent when cwd is omitted", () => {
@@ -349,24 +349,24 @@ describe("symlink containment", () => {
 		expect(existsSync(outsideTarget)).toBe(true);
 	});
 
-	for (const level of ["prompts", ".raildesign"] as const) {
-		test(`a symlinked ${level === ".raildesign" ? ".raildesign" : ".raildesign/prompts"} directory: writes refuse, list/get treat the project dir as empty`, () => {
+	for (const level of ["prompts", ".designrail"] as const) {
+		test(`a symlinked ${level === ".designrail" ? ".designrail" : ".designrail/prompts"} directory: writes refuse, list/get treat the project dir as empty`, () => {
 			const evilRoot = mkdtempSync(join(tmpdir(), "trpi-templates-evil-"));
 			try {
 				const elsewhere = join(evilRoot, "elsewhere");
-				const elsewherePrompts = level === ".raildesign" ? join(elsewhere, "prompts") : elsewhere;
+				const elsewherePrompts = level === ".designrail" ? join(elsewhere, "prompts") : elsewhere;
 				mkdirSync(elsewherePrompts, { recursive: true });
 				writeFileSync(join(elsewherePrompts, "secret.md"), "outside content");
 				const worktree = join(evilRoot, "worktree");
 				let promptsDir: string;
-				if (level === ".raildesign") {
+				if (level === ".designrail") {
 					mkdirSync(worktree, { recursive: true });
-					symlinkSync(elsewhere, join(worktree, ".raildesign"));
-					promptsDir = join(worktree, ".raildesign", "prompts");
+					symlinkSync(elsewhere, join(worktree, ".designrail"));
+					promptsDir = join(worktree, ".designrail", "prompts");
 				} else {
-					mkdirSync(join(worktree, ".raildesign"), { recursive: true });
-					symlinkSync(elsewhere, join(worktree, ".raildesign", "prompts"));
-					promptsDir = join(worktree, ".raildesign", "prompts");
+					mkdirSync(join(worktree, ".designrail"), { recursive: true });
+					symlinkSync(elsewhere, join(worktree, ".designrail", "prompts"));
+					promptsDir = join(worktree, ".designrail", "prompts");
 				}
 				const evilDirs: TemplateDirs = { globalDir, projectDir: promptsDir };
 

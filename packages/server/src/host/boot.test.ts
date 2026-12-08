@@ -20,8 +20,8 @@ const booted: BootedHost[] = [];
 const tmpDirs: string[] = [];
 const originalDataDir = process.env.THINKRAIL_DATA_DIR;
 const SHELL_ENV_KEYS = [
-	Symbol.for("raildesign.shellEnv.launchKeys"),
-	Symbol.for("raildesign.shellEnv.pending"),
+	Symbol.for("designrail.shellEnv.launchKeys"),
+	Symbol.for("designrail.shellEnv.pending"),
 ];
 const processState = globalThis as Record<symbol, unknown>;
 let originalShellEnv: Map<symbol, unknown>;
@@ -363,10 +363,10 @@ test.if(process.platform === "linux")(
 		const dir = process.env.THINKRAIL_DATA_DIR;
 		if (!dir) throw new Error("missing fixture data directory");
 		const worktree = join(dir, "repo");
-		const scratch = join(worktree, ".raildesign", "context");
+		const scratch = join(worktree, ".designrail", "context");
 		mkdirSync(join(scratch, "topic"), { recursive: true });
 		expect(Bun.spawnSync(["git", "init", "-q", worktree]).success).toBe(true);
-		writeFileSync(join(worktree, ".gitignore"), ".raildesign/\n");
+		writeFileSync(join(worktree, ".gitignore"), ".designrail/\n");
 		writeFileSync(join(scratch, ".gitignore"), "*\n");
 		writeFileSync(join(scratch, "topic", "doc.md"), "v1\n");
 		writeFileSync(
@@ -398,8 +398,8 @@ test.if(process.platform === "linux")(
 		const published = (path: string) => (frame: SocketFrame) =>
 			frame.channel === WS_CHANNELS.workspaceFsChanged &&
 			(frame.data as WorkspaceFsChangedPayload).paths.includes(path);
-		await collector.waitForFrame(published(".raildesign/context/topic/doc.md"));
-		await collector.waitForFrame(published(".raildesign/context/fresh/new.md"));
+		await collector.waitForFrame(published(".designrail/context/topic/doc.md"));
+		await collector.waitForFrame(published(".designrail/context/fresh/new.md"));
 	},
 );
 

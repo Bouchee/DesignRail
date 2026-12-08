@@ -43,11 +43,11 @@ test("actual Plan review inspects a fixture and persists typed output and refres
 	expect(info.retry).toBe(0);
 	expect(info.project.retries).toBe(0);
 	assertLivePlaywrightRunner(process.env, process.argv);
-	const ledgerPath = process.env.RAILDESIGN_STRUCTURED_REVIEW_LEDGER;
+	const ledgerPath = process.env.DESIGNRAIL_STRUCTURED_REVIEW_LEDGER;
 	if (
 		!ledgerPath ||
-		!process.env.RAILDESIGN_STRUCTURED_REVIEW_FREEZE ||
-		!process.env.RAILDESIGN_STRUCTURED_REVIEW_INTEGRATION_FREEZE
+		!process.env.DESIGNRAIL_STRUCTURED_REVIEW_FREEZE ||
+		!process.env.DESIGNRAIL_STRUCTURED_REVIEW_INTEGRATION_FREEZE
 	)
 		throw new Error("Supply the approved ledger and both frozen manifests");
 	const initialLedger = JSON.parse(readFileSync(ledgerPath, "utf8"));
@@ -142,7 +142,7 @@ test("actual Plan review inspects a fixture and persists typed output and refres
 			sessionId: session.sessionId,
 			title: "Structured review fixture",
 		});
-		const todos = join(workspace.worktreePath, ".raildesign/context/todos");
+		const todos = join(workspace.worktreePath, ".designrail/context/todos");
 		mkdirSync(todos, { recursive: true });
 		writeFileSync(
 			join(todos, `${session.sessionId}.json`),

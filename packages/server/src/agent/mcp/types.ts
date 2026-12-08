@@ -1,7 +1,7 @@
 import type { McpExposure } from "@thinkrail/contracts";
 
 export type { McpExposure } from "@thinkrail/contracts";
-export const CONFIG_DIR_NAME = ".raildesign";
+export const CONFIG_DIR_NAME = ".designrail";
 
 export interface McpOAuthConfig {
 	clientId?: string;

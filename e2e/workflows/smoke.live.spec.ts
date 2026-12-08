@@ -28,7 +28,7 @@ test(
 			const seedCommit = gitText(session.cwd, "rev-parse", "HEAD").trim();
 			const taskPath = join(session.cwd, RESUME_TASK_PATH);
 			const initialTask = readFileSync(taskPath, "utf8");
-			const scratchIgnorePath = join(session.cwd, ".raildesign/context/.gitignore");
+			const scratchIgnorePath = join(session.cwd, ".designrail/context/.gitignore");
 			const initialScratchIgnore = readFileSync(scratchIgnorePath, "utf8");
 			const ignoredFiles = () =>
 				gitText(session.cwd, "ls-files", "--others", "--ignored", "--exclude-standard");
@@ -43,7 +43,7 @@ test(
 				beforeAnswers,
 			});
 			expect(initialIgnoredFiles.trim().split("\n")).toEqual([
-				".raildesign/context/.gitignore",
+				".designrail/context/.gitignore",
 				RESUME_TASK_PATH,
 			]);
 			expect(initialScratchIgnore).toBe("*\n");

@@ -81,7 +81,7 @@ descriptor, both specified there. `sharesHostFonts()` is true in the
 desktop shell and on a loopback origin, where an installed family that does not render Latin is a symbol
 font rather than a missing one.
 
-The first-paint hint (`raildesign-fonts`, version 1) holds the preference and only the custom files it
+The first-paint hint (`designrail-fonts`, version 1) holds the preference and only the custom files it
 names, in the stable preference adapter (localStorage in a browser); `initializeFonts` applies it before
 React, like the theme hint, and the shell rewrites it once the host's settings and custom-font snapshot
 are known. Below `FONTS_PROTOCOL_VERSION` the shell clears custom faces and applies the defaults.

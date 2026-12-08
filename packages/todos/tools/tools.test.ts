@@ -59,7 +59,7 @@ function text(result: ToolResult<unknown>): string {
 }
 
 test("todo_list pages a large plan without losing, repeating or changing items", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-pages-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-pages-"));
 	try {
 		const store = new TodoStore(cwd, "sess-test");
 		const plan = store.replaceAll({
@@ -92,7 +92,7 @@ test("todo_list pages a large plan without losing, repeating or changing items",
 });
 
 test("a completion preserves oversized summary output without repeating the mutation", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-output-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-output-"));
 	let path: string | undefined;
 	try {
 		const store = new TodoStore(cwd, "sess-test");
@@ -132,7 +132,7 @@ test("a completion preserves oversized summary output without repeating the muta
 });
 
 test("errors keep their model-facing failure status when the message is oversized", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-errors-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-errors-"));
 	try {
 		for (const size of [7, 60000]) {
 			const result = await run("todo_update", { id: "x".repeat(size) }, cwd);
@@ -153,7 +153,7 @@ test("errors keep their model-facing failure status when the message is oversize
 });
 
 test("todo pagination keeps the status filter and handles empty or invalid ranges", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-ranges-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-ranges-"));
 	try {
 		const store = new TodoStore(cwd, "sess-test");
 		store.replaceAll({
@@ -204,7 +204,7 @@ test("todo_list exposes no page-size parameter", () => {
 });
 
 test("a default read of a long plan includes the current task, loose queue and nudge", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-long-plan-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-long-plan-"));
 	try {
 		const store = new TodoStore(cwd, "sess-test");
 		store.replaceAll({
@@ -232,7 +232,7 @@ test("a default read of a long plan includes the current task, loose queue and n
 });
 
 test("TODO pages reserve notice lines within Pi's line limit", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-line-cap-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-line-cap-"));
 	try {
 		const store = new TodoStore(cwd, "sess-test");
 		store.replaceAll({
@@ -254,7 +254,7 @@ test("TODO pages reserve notice lines within Pi's line limit", async () => {
 });
 
 test("a single enormous plan line still exposes continuation and its file can expire", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-long-line-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-long-line-"));
 	let path: string | undefined;
 	try {
 		const store = new TodoStore(cwd, "sess-test");
@@ -280,7 +280,7 @@ test("a single enormous plan line still exposes continuation and its file can ex
 });
 
 test("failed output capture reports unavailable without retrying a successful mutation", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-capture-failure-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-capture-failure-"));
 	const keys = ["TMPDIR", "TMP", "TEMP"] as const;
 	const original = keys.map((key) => process.env[key]);
 	try {
@@ -328,7 +328,7 @@ test("registers the seven todo tools", () => {
 });
 
 test("todo_promote turns a loose user ask into a group of its own (same id, same title) in one atomic call", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const mine = new TodoStore(cwd, "sess-test").add({ title: "fix auth bug", origin: "user" });
 		const promoted = (await run("todo_promote", { id: mine.id }, cwd)) as ToolResult<{
@@ -359,7 +359,7 @@ test("todo_promote turns a loose user ask into a group of its own (same id, same
 });
 
 test("todo_promote accepts a title override and errors on an unknown or already-grouped id", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const mine = new TodoStore(cwd, "sess-test").add({ title: "raw ask", origin: "user" });
 		const renamed = (await run(
@@ -389,7 +389,7 @@ test("finite-vocabulary param schemas derive their enum from the core tuples", (
 });
 
 test("add → list → update → remove round-trips through the store", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const added = (await run("todo_add", { title: "Ship it", group: "Task" }, cwd)) as ToolResult<{
 			todo: { id: string; status: string };
@@ -420,7 +420,7 @@ test("add → list → update → remove round-trips through the store", async (
 });
 
 test("todo_update on an unknown id returns an error result", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		expect(isError(await run("todo_update", { id: "missing", status: "done" }, cwd))).toBe(true);
 		expect(isError(await run("todo_remove", { id: "missing" }, cwd))).toBe(true);
@@ -430,7 +430,7 @@ test("todo_update on an unknown id returns an error result", async () => {
 });
 
 test("todo_write lays out a groups-only plan (no loose lane for the agent)", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		await run("todo_add", { title: "old item", group: "Old" }, cwd);
 		const written = (await run(
@@ -453,7 +453,7 @@ test("todo_write lays out a groups-only plan (no loose lane for the agent)", asy
 });
 
 test("todo_write reconciles a re-listed plan without resetting progress or nudging", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		await run(
 			"todo_write",
@@ -492,7 +492,7 @@ test("todo_write reconciles a re-listed plan without resetting progress or nudgi
 });
 
 test("todo_add drops a loose item when both group and after are omitted (the shared raw-input queue)", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const loose = (await run("todo_add", { title: "raw note" }, cwd)) as ToolResult<{
 			todo: { id: string; origin: string };
@@ -509,7 +509,7 @@ test("todo_add drops a loose item when both group and after are omitted (the sha
 });
 
 test("todo_add with after inserts mid-group (after wins over group)", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const first = (await run("todo_add", { title: "one", group: "Task" }, cwd)) as ToolResult<{
 			todo: { id: string };
@@ -531,7 +531,7 @@ test("todo_add with after inserts mid-group (after wins over group)", async () =
 });
 
 test("todo_update reports paused items and suggests the next step after done", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const a = (await run("todo_add", { title: "step a", group: "Task" }, cwd)) as ToolResult<{
 			todo: { id: string };
@@ -557,7 +557,7 @@ test("todo_update reports paused items and suggests the next step after done", a
 });
 
 test("todo_list renders groups first, then the loose queue last (a mid-task add queues after the current work)", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		await run("todo_add", { title: "agent step", group: "Refactor" }, cwd);
 		new TodoStore(cwd, "sess-test").add({ title: "user ask", origin: "user" });
@@ -575,7 +575,7 @@ test("todo_list renders groups first, then the loose queue last (a mid-task add 
 });
 
 test("todo_list renders group-first with derived status + progress, and nudges when nothing is in progress", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const a = (await run("todo_add", { title: "step a", group: "Fix login" }, cwd)) as ToolResult<{
 			todo: { id: string };
@@ -600,7 +600,7 @@ test("todo_list renders group-first with derived status + progress, and nudges w
 });
 
 test("todo_add refuses an `after` anchor pointing at a loose item (promote, don’t grow siblings)", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const mine = new TodoStore(cwd, "sess-test").add({ title: "user ask", origin: "user" });
 		const rejected = await run("todo_add", { title: "related step", after: mine.id }, cwd);
@@ -621,7 +621,7 @@ test("todo_add refuses an `after` anchor pointing at a loose item (promote, don�
 });
 
 test("done-with-summary stores it and the last done nudges todo_plan_summary; the tool sets the plan note", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const added = (await run(
 			"todo_add",
@@ -649,7 +649,7 @@ test("done-with-summary stores it and the last done nudges todo_plan_summary; th
 });
 
 test("re-completing a plan that gained new work echoes the surviving summary and asks to extend it", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-todos-tools-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-todos-tools-"));
 	try {
 		const first = (await run(
 			"todo_add",

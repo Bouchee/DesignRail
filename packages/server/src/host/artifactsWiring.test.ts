@@ -26,7 +26,7 @@ import { seedSdkTestModel } from "./sdkTestFixture";
 import { createServer, type RunningServer } from "./server";
 import { until } from "./testFixtures";
 
-const CONTEXT = ".raildesign/context";
+const CONTEXT = ".designrail/context";
 const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 let directory: string;
 let server: RunningServer;
@@ -37,7 +37,7 @@ let nudges: string[];
 let request: <M extends WsMethodName>(method: M, params: WsParams<M>) => Promise<WsResult<M>>;
 
 beforeEach(async () => {
-	directory = realpathSync(mkdtempSync(join(tmpdir(), "raildesign-artifacts-wiring-")));
+	directory = realpathSync(mkdtempSync(join(tmpdir(), "designrail-artifacts-wiring-")));
 	process.env.THINKRAIL_DATA_DIR = join(directory, "data");
 	resetConfigCache();
 	resetChatsStoreForTests();
@@ -84,7 +84,7 @@ beforeEach(async () => {
 		["init", "-b", "main"],
 		[
 			"-c",
-			"user.email=fixture@raildesign.invalid",
+			"user.email=fixture@designrail.invalid",
 			"-c",
 			"user.name=Fixture",
 			"-c",

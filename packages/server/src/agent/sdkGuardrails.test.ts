@@ -62,7 +62,7 @@ function rules(...list: { name: string; stages: string[]; literal: string }[]) {
 }
 beforeEach(() => {
 	environment = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
-	directory = mkdtempSync(join(tmpdir(), "raildesign-sdk-guardrails-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-sdk-guardrails-"));
 	cwd = join(directory, "worktree");
 	data = join(directory, "data");
 	mkdirSync(cwd);

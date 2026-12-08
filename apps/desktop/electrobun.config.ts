@@ -10,7 +10,7 @@ const MICROPHONE_USAGE = "DesignRail uses the microphone only while you dictate 
 export default {
 	app: {
 		name: "DesignRail",
-		urlSchemes: ["raildesign"],
+		urlSchemes: ["designrail"],
 		identifier: desktopIdentifier,
 		version,
 	},

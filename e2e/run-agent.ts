@@ -18,10 +18,10 @@ async function main(): Promise<number> {
 		if (exitCode !== 0) return exitCode;
 	}
 	if (!playwrightArgs.includes("--list")) {
-		const configPath = process.env.RAILDESIGN_E2E_CONFIG;
+		const configPath = process.env.DESIGNRAIL_E2E_CONFIG;
 		if (!configPath)
-			throw new Error("Set RAILDESIGN_E2E_CONFIG to the protected live acceptance configuration");
-		plan.env.RAILDESIGN_E2E_API_KEY = readLiveAgentKey(configPath);
+			throw new Error("Set DESIGNRAIL_E2E_CONFIG to the protected live acceptance configuration");
+		plan.env.DESIGNRAIL_E2E_API_KEY = readLiveAgentKey(configPath);
 	}
 	if (!playwrightArgs.includes("--list")) rmSync(E2E_DATA_DIR, { recursive: true, force: true });
 	delete plan.env[PARENT_SIGNAL_OWNER_ENV];

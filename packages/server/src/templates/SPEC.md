@@ -25,7 +25,7 @@ configuration, credentials or prompt files. The host resolves the optional proje
 `deleteTemplate(dirs,scope,name)` operate on explicit directory ownership.
 
 `TemplateDirs` contains `globalDir` and optional `projectDir`. The default global directory is
-`<dataDir>/prompts`; the project directory is `<cwd>/.raildesign/prompts`. An explicit directory is
+`<dataDir>/prompts`; the project directory is `<cwd>/.designrail/prompts`. An explicit directory is
 available to isolated callers/tests. Allowed dependencies: `contracts`, `persistence`, `yaml`, Node fs/path.
 
 ## Contracts
@@ -68,6 +68,6 @@ pre-session project checkout and rejecting ambiguous workspace/project locations
 
 ## Wrong / correct
 
-Read `<dataDir>/prompts` and `<cwd>/.raildesign/prompts`. Reading an external agent directory or
+Read `<dataDir>/prompts` and `<cwd>/.designrail/prompts`. Reading an external agent directory or
 `<cwd>/.pi/prompts` would import obsolete product data. Preserve the YAML parser's rejection before a
 write rather than treating malformed input as metadata-free content.

@@ -61,6 +61,6 @@ class Pcm16Processor extends AudioWorkletProcessor {
 	}
 }
 
-registerProcessor("raildesign-pcm16", Pcm16Processor);
+registerProcessor("designrail-pcm16", Pcm16Processor);
 
 export {};

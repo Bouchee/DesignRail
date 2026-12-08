@@ -692,7 +692,7 @@ test("turnDivider splits specs from code changes via isSpec, each path on exactl
 });
 
 test("turnDivider counts a gitignored scratch spec as a spec, not as a (never-visible) change", () => {
-	const path = ".raildesign/context/TASK-todo-linear-groups.md";
+	const path = ".designrail/context/TASK-todo-linear-groups.md";
 	const turns: ChatTurn[] = [
 		user("u1", 0),
 		assistantWithPaths("a1", [
@@ -726,11 +726,11 @@ test("turnDivider lets the spec side win a tie — a path reached by both routes
 test("a round's artifacts are the ones a run of this chat created or changed within the round", () => {
 	const snapshot: WorkspaceArtifactsSnapshot = {
 		workspaceId: "w1",
-		dir: ".raildesign/context",
+		dir: ".designrail/context",
 		outputs: null,
 		artifacts: [
 			{
-				path: ".raildesign/context/mockups/a.html",
+				path: ".designrail/context/mockups/a.html",
 				state: "live",
 				size: 1,
 				changedAt: 1,
@@ -743,7 +743,7 @@ test("a round's artifacts are the ones a run of this chat created or changed wit
 				],
 			},
 			{
-				path: ".raildesign/context/mockups/_scratch/a.png",
+				path: ".designrail/context/mockups/_scratch/a.png",
 				state: "live",
 				size: 1,
 				changedAt: 1,
@@ -752,7 +752,7 @@ test("a round's artifacts are the ones a run of this chat created or changed wit
 				rounds: [{ sessionId: "s1", startedAt: 1_600 }],
 			},
 			{
-				path: ".raildesign/context/other-chat.md",
+				path: ".designrail/context/other-chat.md",
 				state: "live",
 				size: 1,
 				changedAt: 1,
@@ -761,7 +761,7 @@ test("a round's artifacts are the ones a run of this chat created or changed wit
 				rounds: [{ sessionId: "s2", startedAt: 1_600 }],
 			},
 			{
-				path: ".raildesign/context/gone.md",
+				path: ".designrail/context/gone.md",
 				state: "deleted",
 				size: 1,
 				changedAt: 1,
@@ -781,7 +781,7 @@ test("a round's artifacts are the ones a run of this chat created or changed wit
 	];
 	const results = sessionRoundArtifacts(snapshot, "s1", "results");
 	expect(turnDivider(turns, 1, undefined, [], undefined, results)?.artifacts).toEqual([
-		{ path: ".raildesign/context/mockups/a.html", label: "mockups/a.html" },
+		{ path: ".designrail/context/mockups/a.html", label: "mockups/a.html" },
 	]);
 	expect(turnDivider(turns, 3, undefined, [], undefined, results)?.artifacts).toEqual([]);
 	expect(turnDivider(turns, 5, undefined, [], undefined, results)?.artifacts).toHaveLength(1);

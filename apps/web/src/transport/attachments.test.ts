@@ -13,7 +13,7 @@ test("file transport posts the picked bytes to the specified workspace", async (
 	const fetchMock = spyOn(globalThis, "fetch").mockResolvedValueOnce(
 		Response.json({
 			ok: true,
-			path: ".raildesign/context/attachments/图纸 A.txt",
+			path: ".designrail/context/attachments/图纸 A.txt",
 			cleanupId: "5ec756ce-6e57-4314-a6b4-a78da7db91c3",
 		}),
 	);
