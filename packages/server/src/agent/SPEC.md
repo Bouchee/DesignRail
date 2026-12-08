@@ -423,7 +423,7 @@ An ordinary chat in a resource-trusted worktree can call the requirements tools 
 `requirements-workflow-host` (3.0.3 or later) is admitted from the user's DesignRail application Skill directory.
 The tool launches the installed Python workflow and uses the admitted companion `json-exporter`.
 Project instructions and manual Skill aliases do not authorize execution of Python code.
-Sandbox, specialist and child agents do not receive these host tools.
+Sandbox, specialist and child agents do not receive the requirements host tools.
 
 The chat's atomic session record binds the Python session to its existing workspace ID and cwd. The
 tools pass caller-local paths and no model-supplied session IDs to the workflow. Python owns drafts,
@@ -464,7 +464,7 @@ Opening the chat never starts a new review.
 The same trusted worktree and application Skill admission used by requirements understanding
 govern formal scheme generation. One native workflow tool runs per chat, including the upstream
 requirements tools. The current requirements binding supplies the exact committed document and
-receipt. Only actual user messages authorize start, revision, review or delivery. New baseline
+receipt. Only actual user messages authorize start, revision, review, candidate selection authorization or delivery. New baseline
 versions require explicit rebinding and same-identity validation by the scheme runner. The native
 tools preserve the full runner view and verify any paged reference before use.
 For first drafts, DesignRail asks the model to call `scheme_stage` immediately with only the
@@ -491,17 +491,47 @@ to that candidate. A rejected parameter fact returns targeted repair guidance fo
 while preserving the runner's error and the draft's operating context and checks. The host's
 frozen review supplies the user-facing presentation.
 
-DesignRail persists the scheme session, run and revision with the current state fingerprint,
-upstream identity and active draft, pending or committed boundary. A finished apply publishes
-the frozen presentation through the guarded assistant transcript. Review binds a real user
-decision to the preceding visible message, presentation digest and candidate version. Only
-review is available, and the returned formal pair must authorize no downstream candidates.
-Status queries never invoke scheme resume, which may apply an on-disk draft. Explicit redisplay
-uses only a previously published frozen review that is still current.
+DesignRail binds the scheme session and run to the upstream baseline and latest verified snapshot.
+`scheme_calculate` uses the installed generator and the app-owned session. A new calculation in
+an open draft advances pointer, draft binding and staged progress together. A reused calculation
+can return its result against the unchanged binding. Evidence must still be incorporated by the
+author and checked by the generator on apply.
 
-Formal JSON delivery is a separate user request. The host stages the runner's export, verifies
-that it came from an internal commit and agrees with the recorded pair, and publishes the exact
-read-back bytes atomically to the worktree. A mismatched or uncommitted export is never published.
+A finished apply freezes candidate versions, eligibility and reasons and publishes the same
+presentation through the guarded assistant transcript. Only the settled display and an explicit
+user message authorize review or an exact subset of at least two eligible candidates for selection.
+Purpose-only commits keep the frozen presentation. Each purpose has its own verified immutable
+pair and snapshot. A review attempt, history and requested review export bind the original review
+revision and fingerprint across a selection-purpose change. Content revision or a changed baseline
+invalidates current display authority and selection input. Historical review delivery remains tied
+to its original receipt. Status is read-only and does not invoke scheme resume.
+
+Formal JSON delivery requires an explicit user request and generation Host 3.3.0 or later in
+major version 3 for `--review-pair-sha256`. The host stages the runner's export, verifies the
+bound review revision, fingerprint and read-back bytes, and publishes them atomically.
+
+## Scheme selection in Sandbox
+
+Trusted root chats with an active Unix-local SDK session can use the dedicated selection tools.
+The app reads the currently authorized generation pair and its baseline from the same chat,
+verifies both receipts and binds them to a reserved selection SID and startup key. Startup retries
+preserve the original user message and source receipts. Only a verified pre-commit rejection
+clears the intent. An active run is recovered by hash-verified reads at the bound SID and pointer.
+Selection status and recovery never invoke the Host's auto-applying resume command.
+
+Selection uses a fixed, admitted application runner from selection Host 1.1.0 or later in major
+version 1 and checks the required sibling layout. The SDK command carries only an app-issued
+operation ID. Private owner-only files carry the request and raw business bytes. A one-shot
+authenticated loopback control connection authorizes startup, tracks the child process group and
+confirms cleanup. Stop revokes launch permission and awaits process-group cleanup before SDK
+disposal. Business output uses the application 4 MiB budget, independently of SDK shell output.
+The host verifies the completion receipt and reaps any SDK process ID before accepting results.
+Public Sandbox shell command admission remains as specified above.
+
+Policy and recommendation displays use the guarded assistant transcript and gain authority only
+after successful settlement. A decision checks the current run, phase, frozen digest, preceding
+visible message and actual user input. The recommendation and final human choice are distinct
+artifacts. The initial evaluation and selection verification run through the current SDK session.
 
 ## Preserved MCP management
 

@@ -35,6 +35,7 @@ import {
 import { type RequirementsBinding, requirementsBindingSchema } from "./requirementsTools";
 import { SANDBOX_ARCHIVE_BYTES } from "./sandboxMemory";
 import { type SchemeBinding, schemeBindingSchema } from "./schemeTools";
+import { type SelectionBinding, selectionBindingSchema } from "./selectionTools";
 import { type CompactOptions, type CompactResult, compactSession } from "./sessionSummary";
 
 const log = logger("agent");
@@ -117,6 +118,7 @@ export interface SessionRecord {
 	version: 2;
 	requirements?: RequirementsBinding | undefined;
 	scheme?: SchemeBinding | undefined;
+	selection?: SelectionBinding | undefined;
 	designReviews?: z.infer<typeof independentDesignReviewSchema>[] | undefined;
 	childRun?: ChildRunRecord | undefined;
 	handoffs?: SessionHandoffs | undefined;
@@ -402,6 +404,7 @@ const recordSchema = z
 		version: z.literal(2),
 		requirements: requirementsBindingSchema.optional(),
 		scheme: schemeBindingSchema.optional(),
+		selection: selectionBindingSchema.optional(),
 		designReviews: z.array(independentDesignReviewSchema).optional(),
 		childRun: z
 			.object({

@@ -157,14 +157,17 @@ import {
 	sandboxArchiveLimits,
 } from "./sandboxMemory";
 import {
-	createSchemeTools,
+	createSchemeWorkflow,
 	type SchemeBinding,
 	schemeIndependentReviewInstructions,
 	schemeInstructions,
+	schemeReview,
 	schemeSkill,
 } from "./schemeTools";
 import { type StructuredToolResult, structuredToolResult } from "./sdkToolResult";
 import { createPresentFilesTool, workspaceTools } from "./sdkTools";
+import { createSelectionExecution, type SelectionExecution } from "./selectionExecution";
+import { createSelectionTools, selectionInstructions, selectionSkill } from "./selectionTools";
 import {
 	type ApprovalRequest,
 	type ChildRunRecord,
@@ -186,7 +189,12 @@ import {
 	workspaceInstructions,
 } from "./skillTools";
 import { readWebAccessKey, webFetch, webSearch } from "./webAccess";
-import { applicationWorkflowSkill, createWorkflowHost, type WorkflowReview } from "./workflowHost";
+import {
+	applicationWorkflowSkill,
+	createWorkflowHost,
+	type WorkflowReview,
+	workflowPython,
+} from "./workflowHost";
 import { createWorkspaceActions } from "./workspaceActions";
 
 const log = logger("agent");
@@ -211,6 +219,7 @@ interface ActiveRun {
 	designReview?: PendingDesignReview;
 	state?: RunState<SessionContext, SessionAgent>;
 	sandbox?: UnixLocalSandboxSession;
+	selectionExecution?: SelectionExecution;
 	memory?: SandboxMemory;
 	suspended?: boolean;
 	inputId?: string;
@@ -2683,8 +2692,8 @@ function assertWorkspaceContext(context: unknown, entry: Entry): asserts context
 }
 
 function designReviewsForScheme(record: SessionRecord, binding: SchemeBinding): ReviewRecord[] {
-	const { state } = binding;
-	if (state.kind !== "committed") return [];
+	const state = schemeReview(binding);
+	if (!state) return [];
 	return (
 		record.designReviews?.filter(
 			(item) =>
@@ -2705,9 +2714,10 @@ function scheduleDesignReview(
 ): { accepted: boolean; message?: string } {
 	assertActive(entry, run);
 	const binding = entry.store.record.scheme;
-	if (binding?.state.kind !== "committed")
+	const review = schemeReview(binding);
+	if (!binding || !review)
 		return { accepted: false, message: "The current scheme has not been submitted for review." };
-	const { documentFingerprint: fingerprint, receipt } = binding.state;
+	const { documentFingerprint: fingerprint, receipt } = review;
 	const matching = designReviewsForScheme(entry.store.record, binding);
 	const previous = matching.at(-1);
 	if (run.designReview || (trigger === "retry" ? previous?.status !== "interrupted" : !!previous))
@@ -2799,11 +2809,11 @@ async function finishDesignReview(entry: Entry, run: ActiveRun, model: WireModel
 	const checkCurrent = () => {
 		assertActive(entry, run);
 		const current = entry.store.record.scheme;
+		const review = schemeReview(current);
 		if (
 			current?.sessionId !== attempt.schemeSessionId ||
-			current.state.kind !== "committed" ||
-			current.state.receipt.revision !== attempt.revision ||
-			current.state.documentFingerprint !== attempt.fingerprint ||
+			review?.receipt.revision !== attempt.revision ||
+			review.documentFingerprint !== attempt.fingerprint ||
 			entry.store.record.designReviews?.at(-1)?.id !== attempt.id ||
 			!entry.store.record.designReviews?.some(
 				(item) => item.id === attempt.id && item.status === "running",
@@ -2857,9 +2867,8 @@ ${result.report}`,
 			)
 		)
 			throw new Error("The independent review output was blocked.");
-		const committed = entry.store.record.scheme?.state;
-		if (committed?.kind !== "committed")
-			throw new Error("The submitted scheme was replaced before delivery.");
+		const committed = schemeReview(entry.store.record.scheme);
+		if (!committed) throw new Error("The submitted scheme was replaced before delivery.");
 		const details = {
 			schemeReceipt: committed.receipt,
 			presentationDigest: committed.presentationDigest,
@@ -2988,10 +2997,14 @@ async function buildSessionAgent(
 	};
 	const workspaceFiles = createWorkspaceFiles(toolGrant.workspaceId, toolGrant.cwd, active);
 	const host = createWorkflowHost({ ...toolGrant, assertActive: assertOwner }, skillOptions);
-	const allowedWorkflows = () =>
-		!definition && repository && !sandboxEnabled && skillOptions.admission().resourceTrusted;
-	const admitted = (skill: string, bound: boolean) => {
-		if (!allowedWorkflows()) return false;
+	const allowedWorkflows = (sandbox: boolean) =>
+		!definition &&
+		repository &&
+		sandboxEnabled === sandbox &&
+		skillOptions.admission().resourceTrusted &&
+		(!sandbox || !entry.store.record.childRun);
+	const admitted = (sandbox: boolean, skill: string, bound: boolean) => {
+		if (!allowedWorkflows(sandbox)) return false;
 		try {
 			applicationWorkflowSkill(skillOptions, skill);
 			return true;
@@ -3000,13 +3013,20 @@ async function buildSessionAgent(
 		}
 	};
 	const nativeRequirements = admitted(
+		false,
 		requirementsSkill,
 		entry.store.record.requirements !== undefined,
 	);
-	const nativeScheme = admitted(schemeSkill, entry.store.record.scheme !== undefined);
+	const nativeScheme = admitted(false, schemeSkill, entry.store.record.scheme !== undefined);
+	const selectionBound =
+		entry.store.record.selection !== undefined ||
+		(entry.store.record.scheme?.state.kind === "presented" &&
+			entry.store.record.scheme.state.selection !== undefined);
+	const nativeSelection = admitted(true, selectionSkill, selectionBound);
 	const excludedSkills = [
 		...(nativeRequirements ? [requirementsSkill] : []),
 		...(nativeScheme ? [schemeSkill] : []),
+		...(nativeSelection ? [selectionSkill] : []),
 	];
 	const catalogOptions = excludedSkills.length ? { ...skillOptions, excludedSkills } : skillOptions;
 	const skillCatalog = skillInstructions(catalogOptions, model);
@@ -3049,42 +3069,68 @@ async function buildSessionAgent(
 		: [];
 	const reviewDistribution = join(dataDir(), "design-review-distribution");
 	const independentReview = nativeScheme && existsSync(reviewDistribution);
-	const schemeTools = nativeScheme
-		? createSchemeTools({
-				...workflowTurn,
-				binding: () => entry.store.record.scheme,
-				saveBinding: (binding) =>
-					entry.store.update((record) => {
-						record.scheme = binding;
-					}),
-				independentReviewStatus: (binding) => {
-					const { record } = entry.store;
-					const review = designReviewsForScheme(record, binding).at(-1);
-					return {
-						status: review?.status ?? "not_started",
-						report_available:
-							review?.status === "pass" && verifyDesignReviewDelivery(record.cwd, review),
-					};
-				},
-				...(independentReview
-					? {
-							onIndependentReview: (
-								prepare: PendingDesignReview["prepare"],
-								trigger: "commit" | "retry",
-								callId?: string,
-							) => scheduleDesignReview(entry, run, reviewDistribution, prepare, trigger, callId),
-						}
-					: {}),
-				requirementsSession: () => entry.store.record.requirements?.sessionId,
-				displayText: (messageId) => {
-					const message = entry.store.record.messages.find((message) => message.id === messageId);
-					return message?.role === "assistant" ? textOf(message.content) : undefined;
-				},
-			})
-		: [];
+	const schemeWorkflow =
+		nativeScheme || nativeSelection
+			? createSchemeWorkflow({
+					...workflowTurn,
+					binding: () => entry.store.record.scheme,
+					saveBinding: (binding) =>
+						entry.store.update((record) => {
+							record.scheme = binding;
+							const authorization = binding.state.kind === "presented" && binding.state.selection;
+							if (
+								record.selection &&
+								(!authorization ||
+									record.selection.startIntent.schemeReceipt.content_digest !==
+										authorization.receipt.content_digest)
+							)
+								delete record.selection;
+						}),
+					independentReviewStatus: (binding) => {
+						const { record } = entry.store;
+						const review = designReviewsForScheme(record, binding).at(-1);
+						return {
+							status: review?.status ?? "not_started",
+							report_available:
+								review?.status === "pass" && verifyDesignReviewDelivery(record.cwd, review),
+						};
+					},
+					...(independentReview
+						? {
+								onIndependentReview: (
+									prepare: PendingDesignReview["prepare"],
+									trigger: "commit" | "retry",
+									callId?: string,
+								) => scheduleDesignReview(entry, run, reviewDistribution, prepare, trigger, callId),
+							}
+						: {}),
+					requirementsSession: () => entry.store.record.requirements?.sessionId,
+				})
+			: undefined;
+	const selectionTools =
+		nativeSelection && sandboxSession && schemeWorkflow
+			? createSelectionTools({
+					...workflowTurn,
+					sandbox: sandboxSession,
+					execution: () => {
+						if (!run.selectionExecution)
+							throw new Error("The selection Sandbox executor is unavailable.");
+						return run.selectionExecution;
+					},
+					chatId: entry.store.record.sessionId,
+					inputId: run.inputId,
+					binding: () => entry.store.record.selection,
+					saveBinding: (binding) =>
+						entry.store.update((record) => {
+							record.selection = binding;
+						}),
+					selectionInputs: schemeWorkflow.selectionInputs,
+				})
+			: [];
 	const applicationTools = [
 		...requirementsTools,
-		...schemeTools,
+		...(nativeScheme && schemeWorkflow ? schemeWorkflow.tools : []),
+		...selectionTools,
 		...(definition
 			? []
 			: createWorkspaceActions({
@@ -3136,7 +3182,7 @@ async function buildSessionAgent(
 			const commandInstructions = sandboxEnabled
 				? "Sandbox bash supports bare pwd directly and rm -- <relative-file> with approval. Other command forms are rejected. Use apply_patch for approved edits."
 				: "Use apply_patch for edits and bash to run project checks. Request approval for commands and edits.";
-			return `${definition?.systemPrompt ?? ""}\nYou are DesignRail, a coding assistant. Work only in the assigned worktree: ${entry.store.record.cwd}. Use read and search to inspect files. ${commandInstructions} A denied operation is not permission to try another route. Report actual checks and remaining limits.\n${projectContext}\n${preloadedSkills() ?? ""}\n${skillCatalog}\n${TODO_RULE}\n${repository ? SPEC_RULE : ""}\n${WORKFLOW_RULE}\n${ARTIFACTS_RULE}${nativeRequirements ? `\n${requirementsInstructions}` : ""}${nativeScheme ? `\n${schemeInstructions}` : ""}${independentReview ? `\n${schemeIndependentReviewInstructions}` : ""}`;
+			return `${definition?.systemPrompt ?? ""}\nYou are DesignRail, a coding assistant. Work only in the assigned worktree: ${entry.store.record.cwd}. Use read and search to inspect files. ${commandInstructions} A denied operation is not permission to try another route. Report actual checks and remaining limits.\n${projectContext}\n${preloadedSkills() ?? ""}\n${skillCatalog}\n${TODO_RULE}\n${repository ? SPEC_RULE : ""}\n${WORKFLOW_RULE}\n${ARTIFACTS_RULE}${nativeRequirements ? `\n${requirementsInstructions}` : ""}${nativeScheme ? `\n${schemeInstructions}` : ""}${independentReview ? `\n${schemeIndependentReviewInstructions}` : ""}${nativeSelection ? `\n${selectionInstructions}` : ""}`;
 		},
 		model: sdkModel,
 		tools: [
@@ -3204,7 +3250,11 @@ async function buildSessionAgent(
 			const callId = review?.applyCallId;
 			if (
 				review &&
-				(review.workflow === "requirements" ? nativeRequirements : nativeScheme) &&
+				(review.workflow === "requirements"
+					? nativeRequirements
+					: review.workflow === "scheme"
+						? nativeScheme
+						: nativeSelection) &&
 				callId &&
 				!run.guardrailOutcomes?.has(callId) &&
 				!run.toolCalls.get(callId)?.failed &&
@@ -3722,6 +3772,9 @@ async function executeRun(
 	let terminal: AgentSettlement = { stopReason: "stop" };
 	let streamFailed = false;
 	let sandboxWorktree: string | undefined;
+	let selectionDisplay:
+		| { kind: "policy" | "recommendation"; digest: string; messageId: string; runId: string }
+		| undefined;
 	try {
 		assertActive(entry, run);
 		if (
@@ -3859,6 +3912,18 @@ async function executeRun(
 				);
 			// The SDK resolves its virtual root before looking for a host path grant.
 			const defaultRoot = "/workspace";
+			const scheme = entry.store.record.scheme?.state;
+			const repository =
+				loadWorkspaces().find((item) => item.id === entry.store.record.workspaceId)?.kind !==
+				"chat";
+			if (
+				repository &&
+				!entry.store.record.childRun &&
+				projectResourcesTrusted(entry.store.record.workspaceId) &&
+				scheme?.kind === "presented" &&
+				scheme.selection
+			)
+				run.selectionExecution = createSelectionExecution(workflowPython(), cwd);
 			run.sandbox = await new UnixLocalSandboxClient({
 				archiveLimits: sandboxArchiveLimits,
 			}).create(
@@ -3868,6 +3933,7 @@ async function executeRun(
 							? "/raildesign-workspace"
 							: defaultRoot,
 					extraPathGrants: [{ path: cwd, readOnly: true }],
+					...(run.selectionExecution ? { environment: run.selectionExecution.environment } : {}),
 				}),
 			);
 			const archive = entry.store.record.sandboxArchive;
@@ -3995,16 +4061,24 @@ async function executeRun(
 					shown.messageId === run.finalAssistant?.messageId
 				) {
 					assertActive(entry, run);
-					entry.store.update((record) => {
-						if (review.workflow === "requirements" && record.requirements)
-							record.requirements.displayed = shown;
-						else if (
-							review.workflow === "scheme" &&
-							record.scheme?.state.kind === "pending" &&
-							record.scheme.state.pending.digest === shown.presentationId
-						)
-							record.scheme.state.pending.messageId = shown.messageId;
-					});
+					if (review.workflow === "selection") {
+						selectionDisplay = {
+							kind: review.kind,
+							digest: review.id,
+							messageId: shown.messageId,
+							runId: review.runId,
+						};
+					} else
+						entry.store.update((record) => {
+							if (review.workflow === "requirements" && record.requirements)
+								record.requirements.displayed = shown;
+							else if (
+								review.workflow === "scheme" &&
+								record.scheme?.state.kind === "presented" &&
+								record.scheme.state.presentation.digest === shown.presentationId
+							)
+								record.scheme.state.presentation.messageId = shown.messageId;
+						});
 				}
 				break;
 			}
@@ -4060,6 +4134,8 @@ async function executeRun(
 			run.state = next;
 		}
 		await finishDesignReview(entry, run, model);
+		await run.selectionExecution?.close();
+		delete run.selectionExecution;
 		if (run.sandbox) {
 			const { sessionId, workspaceId, cwd, revision } = entry.store.record;
 			const archive = run.memory?.completed ? await run.sandbox.persistWorkspace() : undefined;
@@ -4087,6 +4163,10 @@ async function executeRun(
 		}
 	} catch (error) {
 		run.markReady?.();
+		await run.selectionExecution?.close().catch((cleanupError: unknown) => {
+			log.warn("Could not clean the private selection execution directory", cleanupError);
+		});
+		delete run.selectionExecution;
 		if (run.sandbox) {
 			const close = run.sandbox.close();
 			delete run.sandbox;
@@ -4186,6 +4266,18 @@ async function executeRun(
 					lastAssistant.usage.cacheRead = run.usage.cacheRead;
 					lastAssistant.usage.cacheWrite = run.usage.cacheWrite;
 					emit(entry, { type: "message_end", message: lastAssistant });
+				}
+				const selection = entry.store.record.selection;
+				if (
+					selectionDisplay &&
+					run.granted &&
+					!run.controller.signal.aborted &&
+					(terminal.stopReason === "stop" || terminal.stopReason === "toolUse") &&
+					selection?.kind === "active" &&
+					selection.runId === selectionDisplay.runId
+				) {
+					const { runId: _runId, ...display } = selectionDisplay;
+					selection.displayed = display;
 				}
 				run.granted = false;
 				const interactionId =
