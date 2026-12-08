@@ -85,9 +85,8 @@ function WorktreeDirectoryRow() {
 			if (path) submit(path);
 		} catch {
 			toast.error(t("settings.workspaces.worktreeDirectory.pickFailed"));
-		} finally {
-			setPicking(false);
 		}
+		setPicking(false);
 	};
 	return (
 		<SettingsRow
