@@ -22,7 +22,17 @@ const escapedPipeHolder = `Bun.spawn(["sh", "-c", "sleep 5"], { stdout: "inherit
 
 const SENTINEL = "THINKRAIL_SPAWN_SENTINEL";
 
+const announce = (path: string, value: string) =>
+	`require("node:fs").writeFileSync(${JSON.stringify(`${path}.tmp`)}, ${value}); require("node:fs").renameSync(${JSON.stringify(`${path}.tmp`)}, ${JSON.stringify(path)});`;
+
+function fixturePid(pid: number): number {
+	if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid)
+		throw new Error(`invalid fixture pid ${pid}`);
+	return pid;
+}
+
 async function gone(pid: number): Promise<boolean> {
+	fixturePid(pid);
 	for (let attempt = 0; attempt < 40; attempt++) {
 		try {
 			process.kill(pid, 0);
@@ -143,7 +153,7 @@ test("abort retains output and returns only after the direct child exits", async
 		const controller = new AbortController();
 		const argv = bun(
 			`process.stdout.write(Uint8Array.from([0, 255, 65])); process.stderr.write("diagnosis");
-			require("node:fs").writeFileSync(${JSON.stringify(ready)}, String(process.pid));
+			${announce(ready, "String(process.pid)")}
 			setInterval(() => {}, 1000);`,
 		);
 		const options = { timeoutMs: 10_000, signal: controller.signal };
@@ -161,7 +171,8 @@ test("abort retains output and returns only after the direct child exits", async
 				err: "diagnosis",
 			});
 			expect(result.out).toEqual(stdout === "bytes" ? new Uint8Array([0, 255, 65]) : "\u0000�A");
-			expect(() => process.kill(Number(readFileSync(ready, "utf8")), 0)).toThrow();
+			const pid = fixturePid(Number(readFileSync(ready, "utf8")));
+			expect(() => process.kill(pid, 0)).toThrow();
 		} finally {
 			controller.abort();
 			await pending;
@@ -174,7 +185,7 @@ test("abort kills the process tree", async () => {
 	const controller = new AbortController();
 	const pending = runBounded(
 		bun(
-			`${outlivingChild(`require("node:fs").writeFileSync(${JSON.stringify(ready)}, String(process.pid)); setInterval(() => {}, 1000);`)} setInterval(() => {}, 1000);`,
+			`${outlivingChild(`${announce(ready, "String(process.pid)")} setInterval(() => {}, 1000);`)} setInterval(() => {}, 1000);`,
 		),
 		{ timeoutMs: 10_000, signal: controller.signal },
 	);
@@ -196,7 +207,7 @@ posix("abort after natural exit cannot cancel the drain or kill healthy descenda
 		bun(`
 		const child = Bun.spawn([process.execPath, "-e", "setInterval(() => {}, 1000)"], { stdout: "inherit", stderr: "inherit" });
 		child.unref();
-		require("node:fs").writeFileSync(${JSON.stringify(ready)}, JSON.stringify([process.pid, child.pid]));
+		${announce(ready, "JSON.stringify([process.pid, child.pid])")}
 		process.stdout.write("done");
 	`),
 		{ timeoutMs: 10_000, signal: controller.signal },
@@ -205,14 +216,14 @@ posix("abort after natural exit cannot cancel the drain or kill healthy descenda
 	try {
 		await waitForFile(ready);
 		const [parent, child] = JSON.parse(readFileSync(ready, "utf8")) as [number, number];
-		descendant = child;
+		descendant = fixturePid(child);
 		expect(await gone(parent)).toBe(true);
 		controller.abort();
 		const result = await pending;
 		expect(result.ok).toBe(true);
 		expect(result.out).toBe("done");
 		expect(result).not.toHaveProperty("aborted");
-		expect(() => process.kill(child, 0)).not.toThrow();
+		expect(() => process.kill(fixturePid(child), 0)).not.toThrow();
 	} finally {
 		controller.abort();
 		await pending;
@@ -319,7 +330,7 @@ test("a timeoutMs setTimeout cannot represent does not collapse into an instant 
 
 test("the timeout kills the whole process tree, not just the child", async () => {
 	const pidFile = join(dir, "grandchild.pid");
-	const grandchild = `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 30_000);`;
+	const grandchild = `${announce(pidFile, "String(process.pid)")} setTimeout(() => {}, 30_000);`;
 
 	const result = await runBounded(
 		bun(`${outlivingChild(grandchild)} await new Promise(() => {});`),

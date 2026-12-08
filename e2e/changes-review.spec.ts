@@ -653,6 +653,13 @@ test("the review guide walks the reviewer's reading order and findings with N", 
 	await expect(finding).toBeInViewport();
 	await landingControl.evaluate((control) => control.style.removeProperty("display"));
 	await expect(finding.locator(":focus")).toHaveCount(1);
+	// A virtualized section may briefly unmount, dropping the focused landing to the document body.
+	const scroller = page.getByTestId("changes-review").getByTestId("virtuoso-scroller").first();
+	await scroller.evaluate((list) => {
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+		list.dispatchEvent(new Event("scroll"));
+	});
+	await expect(finding.locator(":focus")).toHaveCount(1);
 	await expect(guide.getByTestId("changes-review-guide-fix")).toBeVisible();
 	await expect(guide.getByTestId("changes-review-guide-next")).toContainText("Restart");
 

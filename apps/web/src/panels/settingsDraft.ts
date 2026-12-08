@@ -83,6 +83,7 @@ export function useSettingsDraft({
 		});
 	};
 	const commitDraft = () => {
+		if (!editingRef.current) return;
 		editingRef.current = false;
 		if (invalid || draft === submittedRef.current) return;
 		if (draft === (pendingRef.current.at(-1)?.value ?? saved)) return;

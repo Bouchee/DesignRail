@@ -30,7 +30,13 @@ import {
 	setResolveCommentHandler,
 	steerSession,
 } from "../agent";
-import { loadConfig, saveConfig, saveProjects, saveWorkspaces } from "../persistence";
+import {
+	loadConfig,
+	loadWorkspaces,
+	saveConfig,
+	saveProjects,
+	saveWorkspaces,
+} from "../persistence";
 import { getReviewSnapshot } from "../reviews";
 import { resetConfigCache } from "../settings";
 import {
@@ -358,6 +364,7 @@ test("host boot wires SDK review tools, button routes, failure publication and f
 		).toEqual({ ok: true });
 		expect(JSON.stringify(fixed.calls[0]?.request.input)).toContain("Confirm the count");
 		fixed.assertComplete();
+		saveWorkspaces(loadWorkspaces().map((ws) => ({ ...ws, renamed: false })));
 		for (const [callId, title] of [
 			["sdk-title", "SDK proposed title"],
 			["protected-title", "Replacement"],
@@ -365,11 +372,27 @@ test("host boot wires SDK review tools, button routes, failure publication and f
 			if (callId === "protected-title")
 				await renameSession(sessionId, "workspace", cwd, "Manual title");
 			const titleModel = new ScriptedModel([
-				modelResponse([functionCall("set_title", { chat_title: title }, { callId })]),
+				modelResponse([
+					functionCall(
+						"set_title",
+						{ chat_title: title, workspace_name: title, branch: "main" },
+						{ callId },
+					),
+				]),
 				modelResponse([assistantMessage("named")]),
 			]);
 			configureAgentModelFactory(() => titleModel);
-			await promptSession(sessionId, "Name this chat");
+			await promptSession(sessionId, "What does the count in a.ts mean?");
+			const naming = titleModel.calls[0]?.request.tools.find((tool) => tool.name === "set_title");
+			if (naming?.type !== "function") throw new Error("Missing SDK naming tool");
+			if (callId === "sdk-title") {
+				expect(naming.description).toContain("chat_title, workspace_name, branch");
+				expect(naming.description).toContain("however small");
+				expect(naming.description).toContain("even when no workflow applies");
+			} else {
+				expect(naming.description).not.toContain("Naming is pending");
+			}
+			expect(loadWorkspaces().find((ws) => ws.id === "workspace")?.name).toBe("SDK proposed title");
 			expect(readSessionRecord(sessionId)?.title).toBe(
 				callId === "sdk-title" ? title : "Manual title",
 			);

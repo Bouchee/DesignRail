@@ -798,6 +798,7 @@ a project picker, the prompt hero, and the reused
   a long layout name can't be swiped sideways in its field).
   Free-text settings and the font weight slider share one **auto-save input pattern**
   (`settingsDraft.useSettingsDraft`). Enter, blur or a slider release saves a valid, changed value once.
+  After a host update or Reset, Enter and blur do not resend a draft the user has not edited.
   A valid Enter in Settings also returns focus to the row. An invalid draft stays visible with
   `aria-invalid` and a range message linked by
   `aria-describedby`, and is never sent; Escape reverts to the authoritative value; the input carries
@@ -2259,7 +2260,9 @@ menu has closed, because a closing menu returns focus to its row; disabled
   toggle (stacked layout) or its header itself (single-file layout, `tabIndex=-1` and the section's
   `data-focus-row-primary`, so a diff cursor's Esc and focus recovery land there too; never the header's
   first control, which there is Revert file, so a following Enter or Space cannot revert), or the finding card
-  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself); the
+  once `useReviewReveal` scrolls it into view (a draft's text, a sent card itself). A newer step cancels
+  pending header focus. If virtualization drops focus to the list or body, the settling reveal refocuses
+  the remounted card. A deliberate move to another control keeps focus there. The
   `Prev / Next`, guide and bottom-bar buttons keep focus, so they can be pressed again (the reveal reaches
   the renderer as a review focus with `moveFocus: false`: it scrolls to a finding without focusing it), and
   one that disables at the end hands focus to its nearest enabled sibling through the shell's recovery

@@ -548,7 +548,9 @@ The retained title service uses `renameSession(...,{onlyIfUnnamed:true}):Promise
 atomic conditional title write. The check and write share the attached session entry; an automatic
 proposal cannot replace a manual title or a previously accepted automatic title. The normal manual
 rename operation remains unconditional. SDK title tools use the host-injected service and recheck
-the run grant before applying a title or workspace proposal. The service strips terminal escapes
+the run grant before applying a title or workspace proposal. For any work request, including a
+small edit or question outside a workflow, the SDK tool description asks for the fields still missing
+before other tools. Greetings are exempt. The service strips terminal escapes
 before validating and saving the title. State pushes and session lists project titles as plain text
 without rewriting stored records.
 

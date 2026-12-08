@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	enterDefaultWorkspace,
+	isAppleKeyboard,
 	openFixtureProject,
 	pressPlatformShortcut,
 	revealWorkbenchTool,
@@ -13,10 +14,16 @@ import { E2eWire } from "./fixtures/wire";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-const apple = process.platform === "darwin";
-const primaryKey = apple ? "⌘" : "Ctrl";
-const splitChord = apple ? ["⌥", "⌘", "S"] : ["Ctrl", "Alt", "S"];
-const modLabel = (key: string) => (apple ? `⌘${key}` : `Ctrl+${key}`);
+async function keyboardLabels(page: Page) {
+	const apple = await isAppleKeyboard(page);
+	const splitChord = apple ? ["⌥", "⌘", "S"] : ["Ctrl", "Alt", "S"];
+	return {
+		primaryKey: apple ? "⌘" : "Ctrl",
+		splitChord,
+		splitLabel: splitChord.join(apple ? "" : "+"),
+		modLabel: (key: string) => (apple ? `⌘${key}` : `Ctrl+${key}`),
+	};
+}
 
 const editor = (page: Page) => page.getByTestId("keybinding-editor");
 const rows = (page: Page) => editor(page).getByTestId("keybinding-row");
@@ -89,6 +96,7 @@ test("a recorded chord runs its command, shows in the cheatsheet and the palette
 	page,
 }) => {
 	await openFixtureProject(page);
+	const { primaryKey, splitChord } = await keyboardLabels(page);
 	await enterDefaultWorkspace(page);
 	await revealWorkbenchTool(page, "files");
 	for (const name of ["README.md", "notes.txt"]) {
@@ -149,6 +157,7 @@ test("Replace takes a chord from another command, which then shows unbound; Rese
 	page,
 }) => {
 	await openFixtureProject(page);
+	const { primaryKey, modLabel } = await keyboardLabels(page);
 	await enterDefaultWorkspace(page);
 	await page.getByTestId("start-chat").first().click();
 	await expect(page.getByTestId("chat-input")).toBeVisible();
@@ -187,6 +196,7 @@ test("a plain key asks for a modifier, a desktop or browser chord is refused or 
 	page,
 }) => {
 	await openFixtureProject(page);
+	const { primaryKey, modLabel } = await keyboardLabels(page);
 	await openKeyboardSettings(page);
 	const button = chord(page, "view.toggleLeft");
 
@@ -253,6 +263,7 @@ test("another page on the same host shows an override after the broadcast, and a
 	context,
 }) => {
 	await openFixtureProject(page);
+	const { primaryKey, splitChord } = await keyboardLabels(page);
 	const other = await context.newPage();
 	try {
 		await other.goto(page.url());
@@ -285,6 +296,7 @@ test("Export downloads every row, locked ones included, and Import summarizes a 
 	page,
 }) => {
 	await openFixtureProject(page);
+	const { splitChord, splitLabel, modLabel } = await keyboardLabels(page);
 	await openKeyboardSettings(page);
 	const total = await rows(page).count();
 	await expect(editor(page).getByTestId("keybinding-count")).toHaveText(`${total} shortcuts`);
@@ -368,7 +380,7 @@ test("Export downloads every row, locked ones included, and Import summarizes a 
 	await expect(summary.getByRole("heading", { name: "Import crafted.json" })).toBeVisible();
 	await expect(summary.getByTestId("keybinding-import-changes")).toContainText("Will change (2)");
 	await expect(summary.getByTestId("keybinding-import-changes").locator("li")).toHaveText([
-		`Split right: ${modLabel("\\")} → ${splitChord.join(apple ? "" : "+")}`,
+		`Split right: ${modLabel("\\")} → ${splitLabel}`,
 		"Search the visible rows: S → G",
 	]);
 	await expect(summary.getByTestId("keybinding-import-conflicts")).toContainText("Conflicts (0)");
@@ -391,6 +403,7 @@ test("a switched-off extension's command records Mod+K without a warning, and se
 	page,
 }) => {
 	await openFixtureProject(page);
+	const { primaryKey } = await keyboardLabels(page);
 	await setHintMode(page, false);
 	await openKeyboardSettings(page);
 
@@ -409,6 +422,7 @@ test("a DesignRail chord over an extension's marks the extension's chord inactiv
 	page,
 }) => {
 	await openFixtureProject(page);
+	const { primaryKey, modLabel } = await keyboardLabels(page);
 	await setHintMode(page, false);
 	await openKeyboardSettings(page);
 	const hintSection = editor(page).locator(

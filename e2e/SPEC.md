@@ -84,7 +84,9 @@ lanes independent. The runner lists the selection once, in parallel with the web
 tests round-robin to the lanes through Playwright's `--test-list`; the parent runner merges their blob
 reports into one normal result. It also merges shard failure ids into Playwright's root last-run file,
 so `--last-failed` remains a valid serial repair loop. No-agent coverage is identical whether the count
-is one or many.
+is one or many. On CI, a test that passes on retry leaves its title in `FLAKY.txt` beside the HTML
+report. Source, binary and desktop jobs upload the report after a failure or a retry-only pass.
+Sharded source runs generate this marker when merging all lanes.
 
 The automatic count is half the available CPU parallelism, clamped to 1–8. Developers may explicitly
 select 1–16 lanes; `e2e:serial` is the stable debugging fallback. A focused invocation carrying Playwright
@@ -133,7 +135,13 @@ this platform-to-detachment selection; native window visibility is verified with
 probe. This guarantee does not extend to the separate binary or desktop artifact runners. Tests for primary-modifier
 chords read the page's browser-reported platform through one fixture helper and inject Meta on Apple or
 Control elsewhere; hard-coding the runner host's modifier would exercise the wrong product branch under
-browser/platform emulation.
+browser/platform emulation. Keyboard label assertions read the same page platform. A tree test waits
+for an expanded folder’s child to mount before navigating into it.
+
+Project opening and checkout may take up to 15 seconds before the first workspace row or chat tab appears.
+A rail control that the app can reveal on its own is checked again after a click. Terminal input waits up to
+three seconds for a shell prompt after attachment or interruption, then types even if a socket reconnect
+lost the prompt.
 
 Provider-backed browser tests (`e2e:agent`) use one serial SDK host and the accepted OpenCode Go /
 `deepseek-v4.1-flash` model. The public runner builds first, strips ambient model credentials, then
@@ -368,7 +376,10 @@ Electrobun process. A test-only environment seam keeps Electrobun's required nat
 neutral local page and publishes the dynamic host origin through a ready file. Playwright is therefore the
 only hydrated application client: the native webview cannot take over exclusive terminal attachment or
 write shared placement while the test page is asserting it. The desktop adapter writes the control file
-only after Playwright finishes, then requires normal graceful application exit.
+only after Playwright finishes, then requires normal graceful application exit. The ready deadline is
+30 seconds. If a live launcher times out, the runner records the Linux X display probe when applicable,
+reaps the process tree and relaunches once. A second timeout fails after cleanup. An early exit or a
+ready-file read error fails immediately.
 
 This is separate from `smoke:desktop`: native smoke loads the actual packaged ThinkRail UI in the system
 webview, requires DOM-ready plus host health, and quits through the real Electrobun lifecycle. Linux runs

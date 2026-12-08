@@ -21,7 +21,7 @@ const DEFAULT_POLL_INTERVAL_MS = 50;
 const DEFAULT_TERMINATION_TIMEOUT_MS = 5_000;
 
 function timeoutError(ms: number, what: string): Error {
-	return new Error(`timed out after ${ms}ms: ${what}`);
+	return new DOMException(`timed out after ${ms}ms: ${what}`, "TimeoutError");
 }
 
 export async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {

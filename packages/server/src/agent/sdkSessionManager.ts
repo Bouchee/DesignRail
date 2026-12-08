@@ -2305,11 +2305,16 @@ export function setAgentTitleHost(host: AgentTitleHost | undefined): void {
 }
 function titleTools(entry: Entry, run: ActiveRun): Tool[] {
 	if (!titleHost || entry.store.record.childRun) return [];
+	const record = entry.store.record;
+	const missing = record.title?.trim() ? [] : ["chat_title"];
+	if (titleHost.workspaceNeedsName(record.sessionId)) missing.push("workspace_name", "branch");
 	return [
 		tool({
 			errorFunction: null,
 			name: "set_title",
-			description: `Set a concise chat title. ${titleHost.workspaceNeedsName(entry.store.record.sessionId) ? "Also supply workspace_name and branch for the unnamed workspace." : "Existing user names are preserved."}`,
+			description: missing.length
+				? `Naming is pending. For any request asking for work, however small, call set_title with ${missing.join(", ")} before your other tools, after reading a linked ticket or PR if needed. This includes a quick code question or one-line edit even when no workflow applies. A greeting or message with no task is exempt. Use concise names.`
+				: "Set a concise name. Existing chat and workspace names are preserved.",
 			parameters: z.object({
 				chat_title: z.string().nullable().optional(),
 				workspace_name: z.string().nullable().optional(),
