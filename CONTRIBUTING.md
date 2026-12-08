@@ -1,6 +1,6 @@
-# Contributing to ThinkRail
+# Contributing to DesignRail
 
-Thanks for your interest in ThinkRail! Contributions of all kinds are welcome — bug
+Thanks for your interest in DesignRail! Contributions of all kinds are welcome — bug
 reports, fixes, features, docs, and feedback.
 
 By contributing, you agree that your contributions will be licensed under the
@@ -19,7 +19,9 @@ bug reports, include:
 ## Development setup
 
 Install [Bun](https://bun.sh) 1.4.5. The Astro 7.4 website build and typecheck require Node.js ≥ 22.23.4.
-For model calls, configure a Responses-compatible endpoint and model as described in the [development guide](README.md#develop-locally).
+For model calls, configure a Responses-compatible model in **Custom endpoints** or set
+`OPENAI_BASE_URL`, `OPENAI_MODEL` and `OPENAI_API_KEY` on the host. Use the base URL before
+`/responses` and keep the API key in the host environment.
 
 ```bash
 git clone https://github.com/Bouchee/DesignRail.git
@@ -34,9 +36,15 @@ Running `DesignRail update` from source installs a published binary; it does not
 dependencies, or rebuild the checkout. On-disk app state (projects, workspaces, worktrees) lives under
 `~/.designrail` by default. Set `THINKRAIL_DATA_DIR` to use a separate state directory for a checkout.
 
-To run the compiled browser host, use `bun run build:binary` and verify it with
-`bun run smoke:binary`. The [browser startup instructions](README.md#run-the-browser-workbench)
-also cover running the host directly from a checkout.
+To serve the built web client directly from a checkout:
+
+```bash
+bun run build:web
+bun run apps/cli/src/index.ts --no-open --host 127.0.0.1 --port 24242
+```
+
+Open the printed URL. Pass a Git project directory as the final argument to open it at startup.
+To compile a standalone host, run `bun run build:binary` and verify it with `bun run smoke:binary`.
 
 ## Repository layout
 
