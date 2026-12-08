@@ -1,13 +1,21 @@
-import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, delimiter, isAbsolute, join } from "node:path";
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
 import { dataDir } from "../persistence";
 import { runBounded } from "../subprocess";
 import { modelKeyEnvironmentNames } from "./modelConfiguration";
 import { type ToolGrant, toolEnvironment } from "./sdkTools";
 import { readAdmittedSkill, type SkillToolOptions } from "./skillTools";
 
-export type WorkflowReview = {
-	workflow: "requirements" | "scheme";
+export type WorkflowReview = (
+	| { workflow: "requirements" | "scheme" }
+	| {
+			workflow: "selection";
+			kind: "policy" | "recommendation";
+			runId: string;
+	  }
+) & {
 	id: string;
 	markdown: string;
 	applyCallId?: string | undefined;
@@ -54,8 +62,29 @@ export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
 		}
 	}
 
-	function installed(name: string) {
-		return applicationWorkflowSkill(skills, name);
+	function installed(name: string, minimum?: [number, number, number]) {
+		const skill = applicationWorkflowSkill(skills, name);
+		if (minimum) {
+			const header = readFileSync(join(skill.root, "SKILL.md"), "utf8").match(
+				/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/,
+			)?.[1];
+			const metadata = z
+				.object({ metadata: z.object({ version: z.string() }) })
+				.safeParse(header && parseYaml(header));
+			const version = metadata.success ? metadata.data.metadata.version : "unknown";
+			const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+			const [major, minor, patch] = minimum;
+			if (
+				!match ||
+				Number(match[1]) !== major ||
+				Number(match[2]) < minor ||
+				(Number(match[2]) === minor && Number(match[3]) < patch)
+			)
+				throw new Error(
+					`${name} installed version ${version}; requires ${minimum.join(".")} or later in major version ${major}.`,
+				);
+		}
+		return skill;
 	}
 
 	function script(skill: string, name: string): string {
@@ -67,11 +96,7 @@ export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
 
 	async function run(skill: string, name: string, args: string[], signal?: AbortSignal) {
 		assertActive(signal);
-		const path = (env.PATH ?? env.Path ?? "").split(delimiter).filter(isAbsolute).join(delimiter);
-		const python =
-			path && Bun.which(process.platform === "win32" ? "python" : "python3", { PATH: path });
-		if (!python)
-			throw new Error("Install Python 3.11 or later and add it to the DesignRail host PATH");
+		const python = workflowPython(env);
 		const output = await runBounded(
 			[python, "-E", "-s", "-B", "-X", "utf8", script(skill, name), ...args],
 			{
@@ -93,7 +118,7 @@ export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
 
 	async function withScratch<Result>(action: (relativePath: string) => Promise<Result>) {
 		assertActive();
-		const directory = mkdtempSync(join(grant.cwd, workflowScratchPrefix));
+		const directory = mkdtempSync(join(realpathSync(grant.cwd), workflowScratchPrefix));
 		try {
 			return await action(basename(directory));
 		} finally {
@@ -102,6 +127,15 @@ export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
 	}
 
 	return { grant, assertActive, perform, installed, script, run, withScratch };
+}
+
+export function workflowPython(env: Record<string, string | undefined> = process.env) {
+	const path = (env.PATH ?? env.Path ?? "").split(delimiter).filter(isAbsolute).join(delimiter);
+	const python =
+		path && Bun.which(process.platform === "win32" ? "python" : "python3", { PATH: path });
+	if (!python)
+		throw new Error("Install Python 3.11 or later and add it to the DesignRail host PATH");
+	return realpathSync(python);
 }
 
 export type WorkflowHost = ReturnType<typeof createWorkflowHost>;

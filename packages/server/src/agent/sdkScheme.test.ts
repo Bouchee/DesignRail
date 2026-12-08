@@ -5,7 +5,10 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
+	realpathSync,
+	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -32,9 +35,12 @@ import {
 	getSessionMessages,
 	promptSession,
 	setSessionProjectResolver,
+	setSessionPublisher,
+	setSessionSandbox,
 	settleSessionsForShutdown,
 } from "./sdkSessionManager";
 import { readSessionRecord, writeSessionRecord } from "./sessionStore";
+import { workflowPython } from "./workflowHost";
 
 const environment = {
 	THINKRAIL_DATA_DIR: "",
@@ -92,6 +98,7 @@ afterEach(async () => {
 	disposeAllSessions();
 	configureAgentModelFactory();
 	setSessionProjectResolver(() => null);
+	setSessionPublisher(() => {});
 	for (const [key, value] of Object.entries(previous)) {
 		if (value === undefined) delete process.env[key];
 		else process.env[key] = value;
@@ -164,6 +171,63 @@ test("scheme authority accepts explicit approved user phrases and separates deci
 	expect(requestedCandidateCount("请生成２个正式概念方案。")).toBe(2);
 });
 
+function proposeRequirements(
+	owner: string,
+	designGoal: string,
+	constraint: string,
+	bound: number,
+	unit: string,
+	criterion: string,
+) {
+	return turn(
+		owner,
+		`${designGoal}；${constraint}`,
+		call("requirements_prepare", prepared),
+		modelResponder(({ request }) => {
+			const view = output(request.input, "requirements_prepare");
+			const segment = view.segments[0].segment_id;
+			const ops = [designGoal, constraint].map((quote, index) => {
+				const op = structuredClone(view.operation_example);
+				Object.assign(op.definition, {
+					statement: quote,
+					subject: designGoal,
+					content_role: index ? "hard_constraint" : "design_goal",
+					raw_requirement_refs: [segment],
+				});
+				op.definition.parameter.label = index ? constraint : "设计目标";
+				op.definition.parameter.operator = index ? "maximum" : "equals";
+				op.definition.value = index
+					? {
+							raw_text: `${bound} ${unit}`,
+							type: "number",
+							normalized: bound,
+							unit,
+							normalization_status: "exact",
+						}
+					: {
+							raw_text: designGoal,
+							type: "qualitative",
+							normalized: designGoal,
+							unit: null,
+							normalization_status: "preserved",
+						};
+				if (index)
+					Object.assign(op.definition.verification, {
+						method: "解析计算与测试核验",
+						criterion,
+					});
+				op.sources = [{ segment_id: segment, quote }];
+				return op;
+			});
+			const draft = JSON.stringify({ ...view.draft_template, operations: ops }).replace(
+				`"normalized":${bound},`,
+				`"normalized":${bound}.0,`,
+			);
+			return call("requirements_apply", { draft_json: draft });
+		}),
+	);
+}
+
 function checkInstalledScheme(independent: false | "pass" | "revise") {
 	return async () => {
 		if (!dist)
@@ -181,54 +245,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
 		await turn(owner, start, call("scheme_start"), reply("Needs confirmation"));
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
-		const requirements = await turn(
-			owner,
-			`${goal}；${limit}`,
-			call("requirements_prepare", prepared),
-			modelResponder(({ request }) => {
-				const view = output(request.input, "requirements_prepare");
-				const segment = view.segments[0].segment_id;
-				const ops = [goal, limit].map((quote, index) => {
-					const op = structuredClone(view.operation_example);
-					Object.assign(op.definition, {
-						statement: quote,
-						subject: "静载导向机构",
-						content_role: index ? "hard_constraint" : "design_goal",
-						raw_requirement_refs: [segment],
-					});
-					op.definition.parameter.label = index ? "导向端位移" : "设计目标";
-					op.definition.parameter.operator = index ? "maximum" : "equals";
-					op.definition.value = index
-						? {
-								raw_text: "2 mm",
-								type: "number",
-								normalized: 2,
-								unit: "mm",
-								normalization_status: "exact",
-							}
-						: {
-								raw_text: goal,
-								type: "qualitative",
-								normalized: goal,
-								unit: null,
-								normalization_status: "preserved",
-							};
-					if (index)
-						Object.assign(op.definition.verification, {
-							method: "解析计算与测试核验",
-							criterion: "位移不大于 2 mm",
-						});
-					op.sources = [{ segment_id: segment, quote }];
-					return op;
-				});
-				const draft = JSON.stringify({ ...view.draft_template, operations: ops }).replace(
-					'"normalized":2,',
-					'"normalized":2.0,',
-				);
-				expect(draft).toContain('"normalized":2.0');
-				return call("requirements_apply", { draft_json: draft });
-			}),
-		);
+		const requirements = await proposeRequirements(owner, goal, limit, 2, "mm", "位移不大于 2 mm");
 		const requirementsDisplay = requirements.requirements?.displayed?.presentationId;
 		expect(requirementsDisplay).toBeTruthy();
 		await turn(owner, start, call("scheme_start"), reply("Still pending"));
@@ -436,8 +453,8 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		const visible = first.messages.at(-1);
 		expect(visible?.role).toBe("assistant");
 		expect(first.scheme?.state).toMatchObject({
-			kind: "pending",
-			pending: { messageId: visible?.id },
+			kind: "presented",
+			presentation: { messageId: visible?.id },
 		});
 		for (const text of [shown.presentation_digest, goalId, limitId, "Unverified-0", "进行实际测量"])
 			expect(JSON.stringify(visible)).toContain(text);
@@ -457,7 +474,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			reply("Waiting for review"),
 		);
 		expect(output(progress.history, "scheme_status")).toMatchObject({
-			state: "pending",
+			state: "presented",
 			upstream_current: true,
 		});
 		expect(readFileSync(pointer)).toEqual(frozen);
@@ -564,7 +581,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 				}),
 				modelResponder(({ request }) => {
 					expect(output(request.input, "scheme_status")).toMatchObject({
-						state: "committed",
+						state: "presented",
 						revision: pair.receipt.revision,
 						independent_review: { status: "interrupted", report_available: false },
 						tool_instruction: expect.stringContaining("Call scheme_retry_review now"),
@@ -592,7 +609,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			await Promise.all([pending, stop]);
 			const stopped = readSessionRecord(owner);
 			expect(stopped?.state.completion?.outcome).toBe("cancelled");
-			expect(stopped?.scheme?.state.kind).toBe("committed");
+			expect(stopped?.scheme?.state.kind).toBe("presented");
 			expect(stopped?.designReviews?.at(-1)?.status).toBe("interrupted");
 			expect(stopped?.designReviews?.at(-1)?.reportPath).toBeUndefined();
 			const interrupted = stopped?.designReviews?.at(-1);
@@ -854,4 +871,1028 @@ test.skipIf(!dist)(
 	"restored interrupted review can be retried and a revision verdict blocks delivery",
 	checkInstalledScheme("revise"),
 	30_000,
+);
+
+test.skipIf(!dist || process.platform === "win32")(
+	"fresh chat calculates, authorizes, recovers and selects through the real SDK session",
+	async () => {
+		if (!dist) throw new Error("Missing staged design-agent distribution");
+		const skills = join(root, "data", "skills");
+		for (const name of [
+			"requirements-workflow-host",
+			"scheme-generation-workflow-host",
+			"fbs-transformer",
+			"scheme-constraint-checker",
+			"json-exporter",
+			"scheme-selection-workflow-host",
+			"freeze-evaluation-policy",
+			"evaluate-design-alternatives",
+			"decompose-solution-structure",
+		])
+			cpSync(join(dist, "skills", name), join(skills, name), { recursive: true });
+
+		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
+		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
+		const power = "稳态输出机械功率不超过 15 W";
+		let record = await proposeRequirements(owner, "设计一种旋转驱动机构", power, 15, "W", power);
+		record = await turn(
+			owner,
+			"我确认当前展示的需求。",
+			call("requirements_decide", {
+				presentation_id: record.requirements?.displayed?.presentationId,
+				decision: "confirm",
+			}),
+			reply("Confirmed baseline."),
+		);
+		const baseline = output(record.history, "requirements_decide").pair;
+		const ids = Object.fromEntries(
+			baseline.document.requirements.map(
+				(row: { definition: { content_role: string }; requirement_id: string }) => [
+					row.definition.content_role,
+					row.requirement_id,
+				],
+			),
+		);
+		const testScripts = join(skills, "scheme-selection-workflow-host/scripts");
+		const fixture = Bun.spawnSync([
+			workflowPython(),
+			"-B",
+			"-c",
+			"import json,sys; sys.path.insert(0,sys.argv[1]); from test_handoff import _design; print(json.dumps(_design(json.loads(sys.argv[2]))))",
+			testScripts,
+			JSON.stringify(ids),
+		]);
+		if (fixture.exitCode !== 0) throw new Error(fixture.stderr.toString());
+		const { candidates, ...shared } = JSON.parse(fixture.stdout.toString());
+		shared.exit_reason = "completed";
+		shared.exit_detail = "两候选已计算稳态功率";
+		let draftBinding = "";
+		let staged = "";
+		let staleBinding = "";
+		let staleStaged = "";
+		const stage = (candidateKey: string | null, fields: Record<string, unknown>) =>
+			call("scheme_stage", {
+				draft_binding: draftBinding,
+				candidate_key: candidateKey,
+				fields_json: JSON.stringify(fields),
+			});
+		const readStage = (items: string | AgentInputItem[]) => {
+			const value = output(items, "scheme_stage");
+			expect(value.ok).toBe(true);
+			staged = value.staged.digest;
+		};
+		const calculate = (key: string, condition: unknown, wrongUnit = false) =>
+			call("scheme_calculate", {
+				draft_binding: draftBinding,
+				request_json: JSON.stringify({
+					candidate_key: key,
+					staged_digest: staged,
+					expression: "torque * omega",
+					variables: {
+						torque: {
+							source_ref: "candidate",
+							source_pointer: "/key_parameters/0",
+							unit: wrongUnit ? "W" : "N·m",
+						},
+						omega: { source_ref: "candidate", source_pointer: "/key_parameters/1", unit: "rad/s" },
+					},
+					conditions: condition,
+					output_unit: "W",
+					applicability: "稳态匀速转动功率恒等式",
+					purpose: "核对功率硬约束",
+				}),
+			});
+		const [first, second] = candidates;
+		shared.comparisons = [
+			{
+				comparison_id: "power-comparison",
+				candidate_key: first.local_key,
+				reference_candidate_key: second.local_key,
+				target_ref: "B-power",
+				conditions: first.analyses[0].conditions,
+				judgment: "better",
+				candidate_analysis_refs: ["A-power"],
+				reference_analysis_refs: ["A-power"],
+				rationale: "同工况下直接驱动的计算功率更低",
+				actions: [
+					{
+						action: "retain",
+						target_refs: [first.local_key],
+						reason: "比较支持保留",
+						next_action: "进入用户审阅",
+					},
+				],
+			},
+		];
+		const includeResult = (
+			items: string | AgentInputItem[],
+			candidate: typeof first,
+			watts: number,
+			reused = false,
+		) => {
+			const value = output(items, "scheme_calculate");
+			expect(value).toMatchObject({
+				ok: true,
+				result: { conclusions: [{ value: watts, unit: "W" }] },
+			});
+			expect(value.reused ?? false).toBe(reused);
+			if (!reused) {
+				expect(value.draft_binding).not.toBe(draftBinding);
+				expect(value.staged.digest).not.toBe(staged);
+			}
+			draftBinding = value.draft_binding;
+			staged = value.staged.digest;
+			const analysis = candidate.analyses[0];
+			Object.assign(analysis, { result_kind: "quantitative", result: `${watts} W`, value: watts });
+			Object.assign(analysis.evidence[0], {
+				evidence_type: "analytical_calculation",
+				supports: "behavior_result",
+				method: "P = T·ω",
+				verification_ref: value.result_ref,
+				source_refs: [`${value.result_ref}#/conclusions/0`],
+			});
+			return stage(candidate.local_key, {
+				analyses: candidate.analyses,
+				requirement_checks: candidate.requirement_checks.map((check: Record<string, unknown>) => ({
+					...check,
+					status: "satisfied",
+					rationale: "实际计算低于限值",
+				})),
+			});
+		};
+		record = await turn(
+			owner,
+			"按已确认的需求生成2个概念方案",
+			call("scheme_start"),
+			modelResponder(({ request }) => {
+				draftBinding = output(request.input, "scheme_start").draft_binding;
+				return stage(null, shared);
+			}),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return stage(first.local_key, first);
+			}),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return stage(second.local_key, second);
+			}),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return calculate(first.local_key, first.analyses[0].conditions, true);
+			}),
+			modelResponder(({ request }) => {
+				expect(output(request.input, "scheme_calculate")).toMatchObject({
+					ok: false,
+					error: { code: "calculation_unit_mismatch" },
+				});
+				return calculate(first.local_key, first.analyses[0].conditions);
+			}),
+			modelResponder(({ request }) => {
+				const latest = output(request.input, "scheme_calculate");
+				expect(latest.result.conclusions[0].value).toBe(10);
+				expect(latest.draft_binding).not.toBe(draftBinding);
+				expect(latest.staged.digest).not.toBe(staged);
+				staleBinding = draftBinding;
+				staleStaged = staged;
+				draftBinding = latest.draft_binding;
+				staged = latest.staged.digest;
+				return [
+					functionCall(
+						"scheme_calculate",
+						JSON.stringify({
+							draft_binding: staleBinding,
+							request_json: JSON.stringify({
+								candidate_key: first.local_key,
+								staged_digest: staged,
+								expression: "torque * omega",
+								variables: {
+									torque: {
+										source_ref: "candidate",
+										source_pointer: "/key_parameters/0",
+										unit: "N·m",
+									},
+									omega: {
+										source_ref: "candidate",
+										source_pointer: "/key_parameters/1",
+										unit: "rad/s",
+									},
+								},
+								conditions: first.analyses[0].conditions,
+								output_unit: "W",
+								applicability: "稳态匀速转动功率恒等式",
+								purpose: "核对功率硬约束",
+							}),
+						}),
+						{ callId: "stale-calc-binding" },
+					),
+				];
+			}),
+			modelResponder(({ request }) => {
+				const items = request.input;
+				if (typeof items === "string") throw new Error("Missing structured history.");
+				expect(
+					JSON.stringify(
+						items.find(
+							(entry) =>
+								entry.type === "function_call_result" && entry.callId === "stale-calc-binding",
+						),
+					),
+				).toContain("latest draft binding");
+				return [
+					functionCall(
+						"scheme_calculate",
+						JSON.stringify({
+							draft_binding: draftBinding,
+							request_json: JSON.stringify({
+								candidate_key: first.local_key,
+								staged_digest: staleStaged,
+								expression: "torque * omega",
+								variables: {
+									torque: {
+										source_ref: "candidate",
+										source_pointer: "/key_parameters/0",
+										unit: "N·m",
+									},
+									omega: {
+										source_ref: "candidate",
+										source_pointer: "/key_parameters/1",
+										unit: "rad/s",
+									},
+								},
+								conditions: first.analyses[0].conditions,
+								output_unit: "W",
+								applicability: "稳态匀速转动功率恒等式",
+								purpose: "核对功率硬约束",
+							}),
+						}),
+						{ callId: "stale-calc-digest" },
+					),
+				];
+			}),
+			modelResponder(({ request }) => {
+				const items = request.input;
+				if (typeof items === "string") throw new Error("Missing structured history.");
+				expect(
+					JSON.stringify(
+						items.find(
+							(entry) =>
+								entry.type === "function_call_result" && entry.callId === "stale-calc-digest",
+						),
+					),
+				).toContain("current staged candidate and digest");
+				return [
+					functionCall(
+						"scheme_stage",
+						JSON.stringify({
+							draft_binding: staleBinding,
+							candidate_key: null,
+							fields_json: JSON.stringify({ exit_detail: "stale" }),
+						}),
+						{ callId: "stale-stage-binding" },
+					),
+				];
+			}),
+			modelResponder(({ request }) => {
+				const items = request.input;
+				if (typeof items === "string") throw new Error("Missing structured history.");
+				expect(
+					JSON.stringify(
+						items.find(
+							(entry) =>
+								entry.type === "function_call_result" && entry.callId === "stale-stage-binding",
+						),
+					),
+				).toContain("older context");
+				return calculate(first.local_key, first.analyses[0].conditions);
+			}),
+			modelResponder(({ request }) => includeResult(request.input, first, 10, true)),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return calculate(second.local_key, second.analyses[0].conditions);
+			}),
+			modelResponder(({ request }) => includeResult(request.input, second, 12)),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return call("scheme_apply", {
+					draft_json: JSON.stringify({ draft_binding: draftBinding, staged_digest: staged }),
+				});
+			}),
+		);
+		const shown = output(record.history, "scheme_apply").presentation;
+		expect(
+			shown.design.candidate_eligibility.map((row: { eligible: boolean }) => row.eligible),
+		).toEqual([true, true]);
+		const chosenIds: string[] = shown.candidate_refs.map(
+			(row: { concept_scheme_id: string }) => row.concept_scheme_id,
+		);
+		expect(JSON.stringify(record.messages.at(-1))).toContain("优选资格：合格");
+		const reviewRoot = join(root, "data", "design-review-distribution");
+		for (const file of [
+			"design-review/agents-sdk.mjs",
+			"design-review/core.mjs",
+			"design-review/review.mjs",
+			"design-review/review-prompt.txt",
+			"distribution/active-skills.json",
+		])
+			cpSync(join(dist, file), join(reviewRoot, file));
+		record = await turn(
+			owner,
+			accept,
+			call("scheme_review", { presentation_digest: shown.presentation_digest }),
+		);
+		const review = output(record.history, "scheme_review").pair;
+		expect(record.designReviews?.map((attempt) => attempt.status)).toEqual(["interrupted"]);
+		const authorization = `我授权候选 ${chosenIds.join("、")} 进入优选`;
+		record = await turn(
+			owner,
+			authorization,
+			call("scheme_authorize_selection", {
+				presentation_digest: shown.presentation_digest,
+				candidate_ids: chosenIds,
+			}),
+			reply("Stale display."),
+		);
+		expect(toolError(record, "scheme_authorize_selection")).toContain(
+			"Confirm the current displayed scheme set",
+		);
+		setSessionSandbox(owner, true);
+		record = await turn(
+			owner,
+			"开始方案优选",
+			call("selection_start"),
+			reply("Authorization required."),
+		);
+		expect(toolError(record, "selection_start")).toContain("Authorize at least two");
+		expect(existsSync(join(cwd, ".selection"))).toBe(false);
+		setSessionSandbox(owner, false);
+		await turn(owner, "请重新展示当前方案", call("scheme_status"));
+		record = await turn(
+			owner,
+			`我授权候选 ${chosenIds[0]} 进入优选`,
+			call("scheme_authorize_selection", {
+				presentation_digest: shown.presentation_digest,
+				candidate_ids: chosenIds,
+			}),
+			reply("Mismatch."),
+		);
+		expect(toolError(record, "scheme_authorize_selection")).toContain(
+			"Name the exact eligible candidates",
+		);
+		await turn(owner, "请重新展示当前方案", call("scheme_status"));
+		record = await turn(
+			owner,
+			`我授权候选 ${chosenIds[0]}、${chosenIds[0]} 进入优选`,
+			call("scheme_authorize_selection", {
+				presentation_digest: shown.presentation_digest,
+				candidate_ids: [chosenIds[0], chosenIds[0]],
+			}),
+			reply("Duplicate."),
+		);
+		expect(toolError(record, "scheme_authorize_selection")).toContain(
+			"Name the exact eligible candidates",
+		);
+		await turn(owner, "请重新展示当前方案", call("scheme_status"));
+		record = await turn(
+			owner,
+			authorization,
+			call("scheme_authorize_selection", {
+				presentation_digest: shown.presentation_digest,
+				candidate_ids: chosenIds,
+			}),
+			reply("Authorized."),
+		);
+		const selected = output(record.history, "scheme_authorize_selection").pair;
+		expect(selected.receipt.revision).toBe(review.receipt.revision + 1);
+		record = await turn(
+			owner,
+			"请只说明当前方案进度。",
+			call("scheme_status"),
+			reply("Still interrupted."),
+		);
+		expect(output(record.history, "scheme_status")).toMatchObject({
+			revision: selected.receipt.revision,
+			independent_review: { status: "interrupted", report_available: false },
+		});
+		const { segments } = await import(
+			pathToFileURL(join(reviewRoot, "design-review/core.mjs")).href
+		);
+		const reviewParts: string[] = segments(
+			formatDesignReviewReport(review.document, shown.check_report, review.document),
+		);
+		const retryReview = new ScriptedModel([
+			call("scheme_retry_review"),
+			...reviewParts.map(() =>
+				call("submit_review", {
+					status: "pass",
+					summary: "Review verified across selection purpose switch.",
+					findings: [],
+				}),
+			),
+		]);
+		configureAgentModelFactory(() => retryReview);
+		await promptSession(owner, "请重试当前方案的独立评审");
+		retryReview.assertComplete();
+		const afterRetry = readSessionRecord(owner);
+		const reviewOutcome = afterRetry?.designReviews?.at(-1);
+		expect(reviewOutcome?.status).toBe("pass");
+		if (!reviewOutcome?.receiptPath) throw new Error("Missing independent review receipt");
+		const reviewDeliveryReceipt = JSON.parse(
+			readFileSync(join(cwd, reviewOutcome.receiptPath), "utf8"),
+		);
+		expect(reviewDeliveryReceipt.schemeReceipt).toEqual(review.receipt);
+		record = await turn(
+			owner,
+			"请只说明当前方案进度。",
+			call("scheme_status"),
+			reply("Review passed."),
+		);
+		expect(output(record.history, "scheme_status").independent_review).toEqual({
+			status: "pass",
+			report_available: true,
+		});
+		const generatorSkill = join(skills, "scheme-generation-workflow-host/SKILL.md");
+		const generatorMetadata = readFileSync(generatorSkill, "utf8");
+		writeFileSync(
+			generatorSkill,
+			generatorMetadata.replace('version: "3.3.0"', 'version: "3.2.0"'),
+		);
+		record = await turn(owner, exportRequest, call("scheme_export"), reply("Upgrade required."));
+		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 3.3.0");
+		writeFileSync(generatorSkill, generatorMetadata);
+		record = await turn(owner, exportRequest, call("scheme_export"), reply("Exported review."));
+		const file = output(record.history, "scheme_export").deliveries[0];
+		expect(JSON.parse(readFileSync(join(cwd, file.path), "utf8"))).toEqual(review.document);
+
+		setSessionSandbox(owner, true);
+		const selectionTmp = realpathSync(tmpdir());
+		const selectionDirs = () =>
+			readdirSync(selectionTmp).filter((name) => name.startsWith("raildesign-selection-"));
+		saveProjects([
+			{
+				id: "project",
+				name: "Scheme",
+				slug: "scheme",
+				path: cwd,
+				lastOpened: 1,
+				resourceTrust: "untrusted",
+			},
+		]);
+		const beforeUntrustedDirs = new Set(selectionDirs());
+		await turn(
+			owner,
+			"检查未信任工作树的 Sandbox 工具",
+			modelResponder(({ request }) => {
+				expect(request.tools.some(({ name }) => name.startsWith("selection_"))).toBe(false);
+				expect(request.systemInstructions).not.toContain("selection_start");
+				expect(selectionDirs().filter((name) => !beforeUntrustedDirs.has(name))).toEqual([]);
+				return reply("Untrusted.");
+			}),
+		);
+		saveProjects([
+			{
+				id: "project",
+				name: "Scheme",
+				slug: "scheme",
+				path: cwd,
+				lastOpened: 1,
+				resourceTrust: "granted",
+			},
+		]);
+		const runner = join(testScripts, "selection_runner.py");
+		const original = readFileSync(runner, "utf8");
+		const selectionSkill = join(skills, "scheme-selection-workflow-host/SKILL.md");
+		const selectionMetadata = readFileSync(selectionSkill, "utf8");
+		writeFileSync(
+			selectionSkill,
+			selectionMetadata.replace('version: "1.1.0"', 'version: "1.0.2"'),
+		);
+		record = await turn(owner, "开始方案优选", call("selection_start"), reply("Upgrade required."));
+		expect(toolError(record, "selection_start")).toContain(
+			"installed version 1.0.2; requires 1.1.0",
+		);
+		expect(record.selection).toBeUndefined();
+		writeFileSync(selectionSkill, selectionMetadata);
+		const siblingFile = join(
+			skills,
+			"freeze-evaluation-policy/scripts/freeze_evaluation_policy.py",
+		);
+		const siblingBackup = `${siblingFile}.bak`;
+		renameSync(siblingFile, siblingBackup);
+		try {
+			record = await turn(
+				owner,
+				"开始方案优选",
+				call("selection_start"),
+				reply("Missing sibling."),
+			);
+			expect(toolError(record, "selection_start")).toContain(
+				"missing trusted freeze-evaluation-policy/scripts/freeze_evaluation_policy.py",
+			);
+			expect(record.selection).toBeUndefined();
+		} finally {
+			renameSync(siblingBackup, siblingFile);
+		}
+		writeFileSync(
+			runner,
+			original.replace(
+				"result = selection.run(argv)",
+				'result = {"ok": True, "reason": "return_to_scheme_generation", "detail": {"code": "insufficient_candidates"}}',
+			),
+		);
+		record = await turn(
+			owner,
+			"开始方案优选",
+			call("selection_start"),
+			reply("Candidate intake refused."),
+		);
+		expect(output(record.history, "selection_start").detail.code).toBe("insufficient_candidates");
+		expect(record.selection).toBeUndefined();
+		expect(existsSync(join(cwd, ".selection"))).toBe(false);
+		writeFileSync(
+			runner,
+			original.replace(
+				"result = selection.run(argv)",
+				'result = selection.run(argv)\n        if argv[0] == "start":\n            __import__("os")._exit(0)',
+			),
+		);
+		record = await turn(
+			owner,
+			"开始方案优选",
+			call("selection_start"),
+			reply("Start result was lost."),
+		);
+		expect(record.selection?.kind).toBe("starting");
+		const intent = record.selection?.startIntent;
+		if (!intent) throw new Error("Missing persisted start intent");
+		const stateDir = join(cwd, ".selection", intent.sid);
+		const pointer = join(stateDir, "current.json");
+		const before = readFileSync(pointer);
+		writeFileSync(runner, original);
+		record = await turn(owner, "继续", call("selection_start"), reply("Policy draft available."));
+		expect(record.selection).toMatchObject({ kind: "active", startIntent: intent });
+		expect(readFileSync(pointer)).toEqual(before);
+		const state = JSON.parse(readFileSync(join(cwd, JSON.parse(before.toString()).path), "utf8"));
+		expect(state.messages[0]).toBe("开始方案优选");
+		const modelWork = output(record.history, "selection_start");
+		const criterion = (key: string, unit: string, direction: string) => ({
+			criterion_id: key,
+			name: key,
+			direction,
+			measurement_kind: "quantitative",
+			unit_or_scale: unit,
+			measurement_rule: {
+				rule_id: `rule-${key}`,
+				method: "direct",
+				source_semantic_key: key,
+				allowed_source_classes: ["candidate_parameter"],
+				output_unit_or_scale: unit,
+			},
+			basis_locators: ["/task/design_goal"],
+		});
+		const policyDraft = {
+			draft_binding: modelWork.draft_binding,
+			policy: {
+				criterion_order: ["torque", "mass"],
+				criteria: [criterion("torque", "N·m", "benefit"), criterion("mass", "kg", "cost")],
+				policy: {
+					missing_value_policy: "reject",
+					recommendation_count: 1,
+					max_consistency_ratio: 0.1,
+					reciprocal_tolerance: 0.000001,
+				},
+				proposed_comparisons: [
+					{
+						left_criterion_id: "torque",
+						right_criterion_id: "mass",
+						value: 1 / 3,
+						rationale: "合成偏好",
+					},
+				],
+			},
+		};
+		const internalDrafts = join(stateDir, "drafts");
+		mkdirSync(internalDrafts, { recursive: true });
+		writeFileSync(
+			join(internalDrafts, `${modelWork.draft_binding.slice(7, 39)}.json`),
+			JSON.stringify(policyDraft),
+		);
+		await turn(
+			owner,
+			"查询优选状态",
+			call("selection_status", { redisplay: false }),
+			reply("Draft phase."),
+		);
+		expect(readFileSync(pointer)).toEqual(before);
+
+		let stopped: Promise<void> | undefined;
+		setSessionPublisher((envelope) => {
+			const event = envelope.event;
+			if (
+				!stopped &&
+				envelope.sessionId === owner &&
+				event.type === "message_end" &&
+				event.message.role === "assistant" &&
+				JSON.stringify(event.message.content).includes("### 方案优选政策")
+			)
+				stopped = abortSession(owner);
+		});
+		const policyModel = new ScriptedModel([
+			call("selection_apply", { draft_json: JSON.stringify(policyDraft) }),
+		]);
+		configureAgentModelFactory(() => policyModel);
+		try {
+			await promptSession(owner, "提交评价政策");
+			await stopped;
+		} finally {
+			setSessionPublisher(() => {});
+		}
+		const interrupted = readSessionRecord(owner);
+		expect(stopped).toBeDefined();
+		expect(interrupted?.state.completion?.outcome).toBe("cancelled");
+		expect(
+			interrupted?.selection?.kind === "active" && interrupted.selection.displayed,
+		).toBeUndefined();
+		record = await turn(
+			owner,
+			"请重新展示当前评价政策",
+			call("selection_status", { redisplay: true }),
+		);
+		const policy = output(record.history, "selection_status").presentation;
+		expect(record.selection).toMatchObject({
+			displayed: {
+				kind: "policy",
+				digest: policy.presentation_digest,
+				messageId: record.messages.at(-1)?.id,
+			},
+		});
+		setSessionSandbox(foreign, true);
+		const policyDecision = () =>
+			call("selection_decide", {
+				purpose: "policy",
+				presentation_digest: policy.presentation_digest,
+				candidate_id: null,
+			});
+		record = await turn(foreign, "我确认当前评价政策", policyDecision(), reply("No access."));
+		expect(toolError(record, "selection_decide")).toContain("No selection run");
+		record = await turn(owner, "请说明这个政策", policyDecision(), reply("Awaiting confirmation."));
+		expect(toolError(record, "selection_decide")).toContain("Explicitly confirm");
+		record = await turn(
+			owner,
+			"我确认当前评价政策",
+			policyDecision(),
+			reply("The display is stale."),
+		);
+		expect(toolError(record, "selection_decide")).toContain("current published");
+		record = await turn(
+			owner,
+			"请修订当前评价政策：提高转矩权重。",
+			call("selection_revise"),
+			reply("Revising policy."),
+		);
+		const revisedDraft = output(record.history, "selection_revise");
+		expect(revisedDraft.phase).toBe("policy_drafting");
+		expect(revisedDraft.draft_binding).not.toBe(modelWork.draft_binding);
+		expect(record.selection?.kind === "active" && record.selection.displayed).toBeUndefined();
+		record = await turn(
+			owner,
+			"我确认当前评价政策",
+			policyDecision(),
+			reply("Old policy invalidated."),
+		);
+		expect(toolError(record, "selection_decide")).toContain("current published");
+		const revisedPolicyDraft = {
+			...policyDraft,
+			draft_binding: revisedDraft.draft_binding,
+		};
+		record = await turn(
+			owner,
+			"提交修订后的评价政策",
+			call("selection_apply", { draft_json: JSON.stringify(revisedPolicyDraft) }),
+		);
+		const revisedPolicy = output(record.history, "selection_apply").presentation;
+		record = await turn(
+			owner,
+			"我确认当前评价政策",
+			call("selection_decide", {
+				purpose: "policy",
+				presentation_digest: revisedPolicy.presentation_digest,
+				candidate_id: null,
+			}),
+		);
+		const recommendation = output(record.history, "selection_decide").presentation;
+		expect(recommendation.ranking).toHaveLength(2);
+		expect(record.selection).toMatchObject({
+			displayed: { kind: "recommendation", digest: recommendation.presentation_digest },
+		});
+		const evaluated = JSON.parse(
+			readFileSync(join(cwd, JSON.parse(readFileSync(pointer, "utf8")).path), "utf8"),
+		);
+		expect(evaluated.selection).toBeNull();
+		const evaluationRequest = readFileSync(join(cwd, evaluated.evaluation_request.path));
+		const cli = Bun.spawnSync(
+			[
+				workflowPython(),
+				"-B",
+				join(skills, "evaluate-design-alternatives/scripts/evaluation_domain_guard.py"),
+				join(cwd, evaluated.evaluation_request.path),
+			],
+			{ cwd },
+		);
+		expect(cli.exitCode).toBe(0);
+		expect(JSON.parse(cli.stdout.toString()).artifact.ranking).toEqual(recommendation.ranking);
+		expect(readFileSync(join(cwd, evaluated.evaluation_request.path))).toEqual(evaluationRequest);
+		const chosen = recommendation.ranking[1].alternative_id;
+		record = await turn(
+			owner,
+			`我选择候选 ${chosen}`,
+			call("selection_decide", {
+				purpose: "selection",
+				presentation_digest: recommendation.presentation_digest,
+				candidate_id: chosen,
+			}),
+			reply("Final choice committed."),
+		);
+		expect(output(record.history, "selection_decide").selection).toMatchObject({
+			document: {
+				candidate_ref: { concept_scheme_id: chosen },
+				message_text: `我选择候选 ${chosen}`,
+			},
+			receipt: { artifact_type: "design_selection", committed: true },
+		});
+		setSessionSandbox(owner, false);
+		record = await turn(
+			owner,
+			"请修订当前方案：调整名称。",
+			call("scheme_revise"),
+			reply("Revision opened."),
+		);
+		expect(record.scheme?.state.kind).toBe("draft");
+		expect(record.selection).toBeUndefined();
+	},
+	60_000,
+);
+
+test.skipIf(process.platform === "win32")(
+	"ordinary Sandbox chats without selection skills and untrusted worktrees do not admit selection tools",
+	async () => {
+		const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+		setSessionSandbox(sessionId, true);
+		await turn(
+			sessionId,
+			"检查普通 Sandbox 聊天工具集合",
+			modelResponder(({ request }) => {
+				expect(request.tools.some(({ name }) => name.startsWith("selection_"))).toBe(false);
+				expect(request.systemInstructions).not.toContain("selection_start");
+				return reply("No selection tools.");
+			}),
+		);
+		const skillDir = join(root, "data", "skills", "scheme-selection-workflow-host");
+		mkdirSync(skillDir, { recursive: true });
+		writeFileSync(
+			join(skillDir, "SKILL.md"),
+			[
+				"---",
+				"name: scheme-selection-workflow-host",
+				"description: Scheme selection host",
+				"metadata:",
+				'  version: "1.1.0"',
+				"---",
+				"",
+				"# Selection host",
+			].join("\n"),
+		);
+		saveProjects([
+			{
+				id: "project",
+				name: "Scheme",
+				slug: "scheme",
+				path: cwd,
+				lastOpened: 1,
+				resourceTrust: "untrusted",
+			},
+		]);
+		await turn(
+			sessionId,
+			"检查未信任工作树工具集合",
+			modelResponder(({ request }) => {
+				expect(request.tools.some(({ name }) => name.startsWith("selection_"))).toBe(false);
+				expect(request.systemInstructions).not.toContain("selection_start");
+				return reply("Untrusted worktree blocked.");
+			}),
+		);
+		saveProjects([
+			{
+				id: "project",
+				name: "Scheme",
+				slug: "scheme",
+				path: cwd,
+				lastOpened: 1,
+				resourceTrust: "granted",
+			},
+		]);
+		await turn(
+			sessionId,
+			"检查已信任工作树且已安装优选技能的工具集合",
+			modelResponder(({ request }) => {
+				expect(request.tools.some(({ name }) => name === "selection_start")).toBe(true);
+				expect(request.systemInstructions).toContain("selection_start");
+				return reply("Selection tools admitted.");
+			}),
+		);
+	},
+	30_000,
+);
+
+test.skipIf(!dist || process.platform === "win32")(
+	"ineligible over-limit candidate renders ineligible reasons and is rejected by scheme_authorize_selection",
+	async () => {
+		if (!dist) throw new Error("Missing staged design-agent distribution");
+		const skills = join(root, "data", "skills");
+		for (const name of [
+			"requirements-workflow-host",
+			"scheme-generation-workflow-host",
+			"fbs-transformer",
+			"scheme-constraint-checker",
+			"json-exporter",
+			"scheme-selection-workflow-host",
+		])
+			cpSync(join(dist, "skills", name), join(skills, name), { recursive: true });
+
+		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
+		const power = "稳态输出机械功率不超过 15 W";
+		let record = await proposeRequirements(owner, "设计一种旋转驱动机构", power, 15, "W", power);
+		record = await turn(
+			owner,
+			"我确认当前展示的需求。",
+			call("requirements_decide", {
+				presentation_id: record.requirements?.displayed?.presentationId,
+				decision: "confirm",
+			}),
+			reply("Confirmed baseline."),
+		);
+		const baseline = output(record.history, "requirements_decide").pair;
+		const ids = Object.fromEntries(
+			baseline.document.requirements.map(
+				(row: { definition: { content_role: string }; requirement_id: string }) => [
+					row.definition.content_role,
+					row.requirement_id,
+				],
+			),
+		);
+		const testScripts = join(skills, "scheme-selection-workflow-host/scripts");
+		const fixture = Bun.spawnSync([
+			workflowPython(),
+			"-B",
+			"-c",
+			"import json,sys; sys.path.insert(0,sys.argv[1]); from test_handoff import _design; print(json.dumps(_design(json.loads(sys.argv[2]))))",
+			testScripts,
+			JSON.stringify(ids),
+		]);
+		if (fixture.exitCode !== 0) throw new Error(fixture.stderr.toString());
+		const { candidates, ...shared } = JSON.parse(fixture.stdout.toString());
+		shared.exit_reason = "completed";
+		shared.exit_detail = "候选一合规，候选二功率超限";
+		const [first, second] = candidates;
+		// Raise candidate 2 torque to 5 N·m (5 * 12 = 60 W > 15 W limit).
+		second.key_parameters[0].value = 5;
+		shared.comparisons = [
+			{
+				comparison_id: "power-comparison",
+				candidate_key: first.local_key,
+				reference_candidate_key: second.local_key,
+				target_ref: "B-power",
+				conditions: first.analyses[0].conditions,
+				judgment: "better",
+				candidate_analysis_refs: ["A-power"],
+				reference_analysis_refs: ["A-power"],
+				rationale: "同工况下直接驱动的计算功率合规而减速驱动超限",
+				actions: [
+					{
+						action: "retain",
+						target_refs: [first.local_key],
+						reason: "比较支持保留",
+						next_action: "进入用户审阅",
+					},
+				],
+			},
+		];
+		let draftBinding = "";
+		let staged = "";
+		const stage = (candidateKey: string | null, fields: Record<string, unknown>) =>
+			call("scheme_stage", {
+				draft_binding: draftBinding,
+				candidate_key: candidateKey,
+				fields_json: JSON.stringify(fields),
+			});
+		const readStage = (items: string | AgentInputItem[]) => {
+			const value = output(items, "scheme_stage");
+			expect(value.ok).toBe(true);
+			staged = value.staged.digest;
+		};
+		const calculate = (key: string, condition: unknown) =>
+			call("scheme_calculate", {
+				draft_binding: draftBinding,
+				request_json: JSON.stringify({
+					candidate_key: key,
+					staged_digest: staged,
+					expression: "torque * omega",
+					variables: {
+						torque: { source_ref: "candidate", source_pointer: "/key_parameters/0", unit: "N·m" },
+						omega: { source_ref: "candidate", source_pointer: "/key_parameters/1", unit: "rad/s" },
+					},
+					conditions: condition,
+					output_unit: "W",
+					applicability: "稳态匀速转动功率恒等式",
+					purpose: "核对功率硬约束",
+				}),
+			});
+		const applyCalc = (
+			items: string | AgentInputItem[],
+			candidate: typeof first,
+			watts: number,
+			status: "satisfied" | "not_satisfied",
+		) => {
+			const value = output(items, "scheme_calculate");
+			expect(value).toMatchObject({
+				ok: true,
+				result: { conclusions: [{ value: watts, unit: "W" }] },
+			});
+			draftBinding = value.draft_binding;
+			staged = value.staged.digest;
+			const analysis = candidate.analyses[0];
+			Object.assign(analysis, { result_kind: "quantitative", result: `${watts} W`, value: watts });
+			Object.assign(analysis.evidence[0], {
+				evidence_type: "analytical_calculation",
+				supports: "behavior_result",
+				method: "P = T·ω",
+				verification_ref: value.result_ref,
+				source_refs: [`${value.result_ref}#/conclusions/0`],
+			});
+			return stage(candidate.local_key, {
+				analyses: candidate.analyses,
+				requirement_checks: candidate.requirement_checks.map((check: Record<string, unknown>) => ({
+					...check,
+					status,
+					rationale: status === "satisfied" ? "10 W 低于 15 W 限值" : "60 W 超过 15 W 限值",
+				})),
+			});
+		};
+		record = await turn(
+			owner,
+			"按已确认的需求生成2个概念方案",
+			call("scheme_start"),
+			modelResponder(({ request }) => {
+				draftBinding = output(request.input, "scheme_start").draft_binding;
+				return stage(null, shared);
+			}),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return stage(first.local_key, first);
+			}),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return stage(second.local_key, second);
+			}),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return calculate(first.local_key, first.analyses[0].conditions);
+			}),
+			modelResponder(({ request }) => applyCalc(request.input, first, 10, "satisfied")),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return calculate(second.local_key, second.analyses[0].conditions);
+			}),
+			modelResponder(({ request }) => applyCalc(request.input, second, 60, "not_satisfied")),
+			modelResponder(({ request }) => {
+				readStage(request.input);
+				return call("scheme_apply", {
+					draft_json: JSON.stringify({ draft_binding: draftBinding, staged_digest: staged }),
+				});
+			}),
+		);
+		const shown = output(record.history, "scheme_apply").presentation;
+		expect(
+			shown.design.candidate_eligibility.map((row: { eligible: boolean }) => row.eligible),
+		).toEqual([true, false]);
+		expect(shown.design.candidate_eligibility[1].reasons.length).toBeGreaterThan(0);
+		const displayed = JSON.stringify(record.messages.at(-1));
+		expect(displayed).toContain("优选资格：合格");
+		expect(displayed).toContain("优选资格：不合格");
+		const candidateIds: string[] = shown.candidate_refs.map(
+			(row: { concept_scheme_id: string }) => row.concept_scheme_id,
+		);
+		record = await turn(
+			owner,
+			`我授权候选 ${candidateIds.join("、")} 进入优选`,
+			call("scheme_authorize_selection", {
+				presentation_digest: shown.presentation_digest,
+				candidate_ids: candidateIds,
+			}),
+			reply("Ineligible candidate rejected."),
+		);
+		expect(toolError(record, "scheme_authorize_selection")).toContain(
+			"Only eligible candidates in the frozen display may be authorized.",
+		);
+	},
+	45_000,
 );
