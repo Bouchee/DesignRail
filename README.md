@@ -176,6 +176,11 @@ column numbers start at one.
 
 ## Identity and local data
 
+After a fatal host error, DesignRail saves a report to `logs/crash.log` in its data directory
+and writes the same record to stderr. Each record is limited to 64 KiB. Credential fields and common
+credential formats are masked. The report can contain project text. POSIX permissions restrict the
+file and its directory to the owner.
+
 DesignRail's application identifier is `io.github.bouchee.raildesign`. Its default state directory is
 `~/.raildesign`. Set `THINKRAIL_DATA_DIR` to use a different directory. An unset or whitespace-only
 value selects the default. Relative paths resolve against the launch directory, and `~/` expands to

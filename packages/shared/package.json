@@ -4,6 +4,7 @@
 	"private": true,
 	"type": "module",
 	"exports": {
+		"./ambientCredentials": "./src/ambientCredentials.ts",
 		"./shellEnv": "./src/shellEnv.ts",
 		"./freePort": "./src/freePort.ts",
 		"./startupMark": "./src/startupMark.ts",

@@ -140,7 +140,9 @@ process-free default terminal and clears a workspace creation marker only after 
 - Commands return direct results; application events and interaction cards use typed push channels.
 - Session storage is fresh DesignRail JSON. No pi import, old-record reader, migration or alternate
   execution fallback is supplied.
-- Tests use disposable directories and isolated home variables. They never use ambient developer
+- The server unit-test preload and E2E runners use the same case-insensitive model credential filter
+  from `@thinkrail/shared/ambientCredentials`. Tests use disposable directories and isolated home
+  variables. They never use ambient developer
   credentials or run a provider unless the focused live gate was explicitly selected.
 
 Stage 2 owns full session recovery, queues and summaries. Stage 3 owns advanced tools. Stage 4 owns

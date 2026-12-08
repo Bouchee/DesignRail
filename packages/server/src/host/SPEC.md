@@ -32,7 +32,12 @@ Low-level `stop()` closes resources immediately while starting that same drain.
 `bootHost` initializes local logging/crash recording and applies the stored environment. Login-shell
 import requires explicit `resolveShellEnv:true`; an ordinary embedder/test keeps its given environment.
 Exact port mode rejects a taken port; free mode searches upward. SIGINT/SIGTERM await shutdown. Fatal
-uncaught faults are written locally, echoed to stderr and terminate the process; no telemetry is sent.
+uncaught faults append a local record to `<dataDir>/logs/crash.log` and echo it to stderr. The formatter
+masks nested credential fields, common credential assignments, authorization and cookie headers, URL
+userinfo and private keys. Each record fits 64 KiB of UTF-8, including its header and truncation marker.
+POSIX directories and files use owner-only permissions (0700 and 0600), including on reuse. A linked
+log directory, linked file or non-regular file prevents the append. Later faults join pending stderr writes.
+The host waits up to one second for stderr before exiting with code 1. No telemetry is sent.
 
 ## Web access key methods
 

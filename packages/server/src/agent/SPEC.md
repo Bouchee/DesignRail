@@ -21,6 +21,10 @@ native length failure, never an automatic outer continuation or successful compl
 
 The public `index.ts` exposes session create/read/prompt/abort/delete, session publishers, model configuration, one-shot SDK calls and the retained MCP/Skills configuration services. Sibling modules use this barrel only. SDK objects, credentials and checkpoints never enter browser contracts. Sessions use fresh application JSON records under `<dataDir>/sessions`; old pi records, settings, providers and extensions are not read or imported.
 
+Workspace session lists scan application records once per request. The same records supply parent
+summaries and child approvals. Attached sessions contribute their current state. Later requests
+observe created, changed or removed records on disk.
+
 Each `session.event` envelope carries session ID, run ID and monotonically increasing sequence. Transcript messages have stable IDs. Final output corrects the corresponding streamed message. Snapshot reads return their event watermark. Execution indicators begin only when an executor starts, after approval. Settlement waits for model/tool cleanup; a cancelled or pending-approval stream is never successful.
 
 Tool failure status comes from invalid call JSON, SDK error callbacks, command exit results and explicit approval rejection, never from text returned by repository files or tools. The run's per-call metadata carries this status into both live and saved tool results.
@@ -583,6 +587,15 @@ Resource and transcript readers require the workspace and owning parent session.
 `background_command` uses `action: start | list | output | stop` and an owned command ID.
 Full structured tool details go to transcript/UI storage; bounded content text goes to the model.
 MCP decisions retain their configuration fingerprint and original call identity across recovery.
+
+The next user prompt or owned tool answer reports interrupted commands and detached children in its
+parent chat. A manual workspace continuation or review fix also qualifies. Opening a chat, an
+automatic completion, a TODO nudge and an automatic review fix leave interruptions pending.
+The model receives the hidden notice after its prompt or answer. Each notice contains at most twenty
+resource identities and 12,000 characters. SDK input receipts and the saved transcript preserve that
+identity after restart and compaction. If the provider fails before the SDK admits the input, the
+next user request carries the same notice. Foreground children report through their tool results.
+
 
 ### Validation & Error Matrix
 

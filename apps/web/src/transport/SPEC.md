@@ -33,7 +33,7 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   the socket on it, taking every open request along, and replay would resend it on every reconnect — #671;
   a frame at most a third of the cap in UTF-16 code units is never encoded to measure it), the two frames that are this side's half of that bargain — **`{ ack: [id] }` receipts**
   (every response read is acknowledged, batched on a microtask; until one arrives the host must assume the reply
-  died with the socket and keep it replayable; a request whose own deadline fires while connected is acknowledged
+  died with the socket and keep it replayable; a sent request whose own deadline fires while connected is acknowledged
   too, which tells the host to abandon it rather than hold its slot for a reply nobody awaits — offline, the next
   `resume` already omits it, so nothing is queued during an outage) and the **`{ resume: [ids] }` reconciliation** sent on every
   (re)connect *before* the replays (the complete still-unresolved set, so the host releases everything else).
@@ -112,7 +112,7 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   string / a timeout / a thrown non-Error) into a short, display-ready line for an error turn/notice);
   `requestError.ts` (**`RequestError`** + **`wsErrorCode(err)`** — a rejection that carries the host's named
   `WsResponse.errorCode`. A coded response rejects with a `RequestError`, a request that outlives its
-  `timeoutMs` with a **`RequestTimeoutError`** (the host may still finish it — a long install dialog says
+  `timeoutMs` with a **`RequestTimeoutError`** (a sent request may still finish on the host — a long install dialog says
   "check the list" rather than "nothing happened"), a frame over the cap with a `RequestError` coded
   `FRAME_TOO_LARGE` that this side names itself, and an unnamed host error with a plain `Error`, so *having*
   a code is exactly how a caller tells "this specific failure" from "the read failed"); `skillLoad.ts` (the one app-integration coordinator for session
@@ -242,6 +242,22 @@ source-map registry or vendor client. The host validates untrusted reports for l
 
 ## Get right
 
+- **Request windows and ordering.** A transport allows 256 ordinary requests and 32 control requests
+  in flight, within the host's 512 live replay entries. Session, subagent and background stops,
+  terminal input/resize/close, provider login replies/cancellation, clone and speech-install
+  cancellation, `session.respondToTool` and `session.extUiReply` use the control window.
+  Controls can pass queued reads listed in `OVERTAKABLE_READS`, including git and worktree reads.
+  Every other queued method blocks later work until it is sent or expires. This preserves clone
+  before cancellation, follow-up or steering before Stop, and Stop before a later follow-up.
+- **Deadlines and reconnect.** The caller's monotonic deadline includes queue time. A queued request
+  that expires is removed without execution or a receipt, even when its timer callback runs late.
+  For a sent request, a reply or deadline releases the slot. On a live socket the transport sends
+  its receipt before starting replacement work. Reconnect first removes all expired requests,
+  including previously sent requests whose timers were suspended. Omitting them from the initial
+  reconciliation releases them on the host. The transport then replays live sent frames with their
+  original IDs and admits queued work into the available slots.
+  Receipts and reconciliation bypass both windows. The host retains its own deduplication and
+  retention limits, including its 2048 tracked-entry ceiling for live and abandoned work.
 - **`DEFAULT_TIMEOUT_MS` is the ceiling a host-side budget has to fit under, and nothing enforces it.**
   The server bounds network `git` at 55s precisely so its own error — naming the ref, carrying git's
   stderr — wins the race against the causeless `request "…" timed out` this side raises at 60s (issue #209;

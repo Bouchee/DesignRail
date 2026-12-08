@@ -4,16 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { AMBIENT_MODEL_CREDENTIAL_ENV_NAMES } from "@thinkrail/shared/ambientCredentials";
 import {
 	assertLivePlaywrightRunner,
 	createAgentRunPlan,
 	LIVE_PLAYWRIGHT_RUNNER_AUTH_ENV,
 	WEB_BUILD_READY_ENV,
 } from "./agentRunPlan";
-import {
-	AMBIENT_MODEL_CREDENTIAL_ENV_NAMES,
-	stripAmbientModelCredentials,
-} from "./ambientCredentials";
 import { resolveBunExecutable } from "./fixtures/executables";
 import {
 	DEFAULT_E2E_MODEL,
@@ -86,16 +83,6 @@ test("exact model matching never accepts the first model from another provider",
 	expect(isExactE2eModel({ provider: "local", id: "same-id" }, target)).toBe(false);
 	expect(isExactE2eModel({ provider: "anthropic", id: "near-id" }, target)).toBe(false);
 	expect(isExactE2eModel(null, target)).toBe(false);
-});
-
-test("ambient credential removal is case-insensitive", () => {
-	const env: NodeJS.ProcessEnv = {
-		aNtHrOpIc_ApI_kEy: "secret",
-		AwS_pRoFiLe: "developer",
-		UNRELATED_E2E_ENV: "preserved",
-	};
-	expect(stripAmbientModelCredentials(env)).toBe(env);
-	expect(env).toEqual({ UNRELATED_E2E_ENV: "preserved" });
 });
 
 test("Live SDK Playwright execution requires the public runner authorization and skip-build", () => {

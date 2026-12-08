@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
-import { stripAmbientModelCredentials } from "./ambientCredentials";
+import { stripAmbientModelCredentials } from "@thinkrail/shared/ambientCredentials";
 import { LIVE_AGENT_E2E_ENV } from "./fixtures/sdkAgent";
 import { holdE2eIdleSleep } from "./idleSleep";
 import {

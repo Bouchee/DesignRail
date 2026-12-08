@@ -1,4 +1,4 @@
-import { stripAmbientModelCredentials } from "./ambientCredentials";
+import { stripAmbientModelCredentials } from "@thinkrail/shared/ambientCredentials";
 import { isLiveAgentE2e, LIVE_AGENT_E2E_ENV } from "./fixtures/sdkAgent";
 import { PLAYWRIGHT_CONFIG } from "./processRunner";
 

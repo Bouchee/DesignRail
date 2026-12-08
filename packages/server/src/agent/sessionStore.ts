@@ -54,6 +54,7 @@ export interface StoredInput {
 	kind: "steering" | "followUp";
 	state: "pending" | "staged";
 	internal?: boolean | undefined;
+	userTriggered?: boolean | undefined;
 	error?: string | undefined;
 }
 
@@ -483,6 +484,7 @@ const recordSchema = z
 				kind: z.enum(["steering", "followUp"]),
 				state: z.enum(["pending", "staged"]),
 				internal: z.boolean().optional(),
+				userTriggered: z.boolean().optional(),
 				error: z.string().optional(),
 			}),
 		),
