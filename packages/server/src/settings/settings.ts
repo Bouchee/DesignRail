@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import {
 	type AppConfig,
 	type AppConfigUpdate,
@@ -20,6 +21,7 @@ import {
 	isSystemThemePair,
 	isTerminalWindowsShell,
 	isThemeMode,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	LINE_WIDTH_COLUMNS,
 	QUESTION_PANEL_HEIGHT_PERCENT,
@@ -70,6 +72,7 @@ const ACCEPTED_UPDATE_KEYS = {
 	subagentMaxConcurrent: true,
 
 	settleIdleDays: true,
+	worktreeDirectory: true,
 	disabledExtensions: true,
 	extensionSettings: true,
 	otherAgentSkills: true,
@@ -250,6 +253,7 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	}
 
 	const {
+		worktreeDirectory,
 		defaultModel,
 		defaultEffort,
 		reviewModel,
@@ -345,6 +349,15 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	if (systemThemePair !== undefined && !isSystemThemePair(systemThemePair)) {
 		throw new Error("systemThemePair must contain light and dark theme ids");
 	}
+	if (
+		worktreeDirectory != null &&
+		(!isWorktreeDirectory(worktreeDirectory) || !isAbsolute(worktreeDirectory.trim()))
+	) {
+		throw new CodedError(
+			"WORKTREE_DIRECTORY_INVALID",
+			"worktreeDirectory must be an absolute host folder or null",
+		);
+	}
 	const current = getConfig();
 
 	const nextThemeMode = themeMode ?? (theme !== undefined ? "fixed" : current.themeMode);
@@ -381,6 +394,8 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 				}),
 		...(nextKeybindings === undefined ? {} : { keybindings: nextKeybindings }),
 	};
+	if (worktreeDirectory === null) delete next.worktreeDirectory;
+	else if (worktreeDirectory !== undefined) next.worktreeDirectory = worktreeDirectory.trim();
 	if (defaultModel !== undefined) {
 		if (defaultModel === null) delete next.defaultModel;
 		else next.defaultModel = defaultModel;

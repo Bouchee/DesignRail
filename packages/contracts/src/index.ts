@@ -49,6 +49,7 @@ export {
 	isUserFontFile,
 	isValidTemplateName,
 	isWindowsDeviceName,
+	isWorktreeDirectory,
 	LINE_WIDTH_COLUMNS,
 	MAX_HISTORY_LIMIT,
 	MAX_HISTORY_QUERY_LENGTH,

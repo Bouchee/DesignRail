@@ -113,7 +113,7 @@ pushes nothing rather than opening a PR for another branch with this one's title
    for a key passphrase on `/dev/tty` and hang the whole call until the client times out — batch
    mode turns that hang into the immediate `Permission denied` the classification is built for.
 3. GitLab.com origin → `action: "compare"` with GitLab's prefilled new-MR page (`gitlabNewMrUrl`: source,
-   target, title, description trimmed like the GitHub compare body) — no `glab` mutation this iteration. Any
+   target, title, and the description under the same URL budget as the GitHub compare body) — no `glab` mutation this iteration. Any
    other origin (incl. local/bare test remotes) → `action: "pushed"` — the honest floor.
 4. GitHub origin: every `gh` call carries `--repo <slug>`, the push URL's repository — gh would otherwise
    resolve the repository from the remote's fetch URL, so a split origin would look up, edit, or create the
@@ -137,18 +137,19 @@ pushes nothing rather than opening a PR for another branch with this one's title
    list` again): if the PR exists server-side despite the error, it is returned as `created` —
    never the compare fallback, which would invite a duplicate.
 5. `gh` missing/unauthenticated/failed, or `THINKRAIL_GH_OFFLINE=1` (the e2e seam shared with the
-   `github` module) → `action: "compare"` + a prefilled `quick_pull` compare URL (title + body,
-   with the body cut to its longest whole-code-point prefix that keeps the encoded URL within
-   4,000 characters: a CJK character encodes to 9, and github.com fails a request whose URL and
-   cookies together pass about 7,000 bytes) — the zero-auth fallback the client opens in a browser.
+   `github` module) → `action: "compare"` with a GitHub compare link. GitHub and GitLab include
+   the full description when the encoded link fits within 4,000 characters. Otherwise the link
+   includes the title and branch fields, and `omittedBody` carries the complete original description
+   for the client to display and copy.
    When `github`'s `ghSetupProblem()` can name why (`missing` / `unauthenticated`), the result
    carries it as **`ghProblem`** so the client shows setup guidance instead of a bare compare
    hand-off. The probe runs **only after the gh flow actually failed** (never on the happy path —
    `gh auth status` is a network round-trip, and a gh that *works* but reports oddly, e.g. a stale
    second-host token, must never get its one-click path skipped) and it is **async with an 8s
    kill** — the in-process host shares one event loop, a synchronous probe would freeze every
-   session. A probe that finds gh installed + authed (a transient flow failure) and the offline
-   seam stay unnamed — the silent compare fallback remains.
+   session. A probe that finds gh installed + authed (a transient flow failure) or can't confirm it
+   (`unverified`, e.g. no network; see `github/SPEC.md`) and the offline seam stay unnamed — the
+   silent compare fallback remains.
 6. Every result carries `dirtyFiles` (uncommitted-change count) so the client can warn that those
    won't be in the PR. Dirty state never blocks. The server-side `openPr` result also carries the exact
    refreshed `branch` used for push/gh/compare; the host CASes the review snapshot against that branch and

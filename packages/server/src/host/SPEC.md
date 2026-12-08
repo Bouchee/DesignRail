@@ -208,9 +208,13 @@ mutations reactivate a workspace before network work and bind returned review id
 actually used. Branch status measures the push repository for split origins, reporting unknown when
 that target cannot be read. Listing/five-minute maintenance refreshes mutable PR states with bounded
 concurrency; idle-settled rows are paced at 30 minutes, user-parked rows are left alone. Detached
-maintenance failures are logged and cannot become unhandled promises.
+maintenance failures are logged and cannot become unhandled promises. The periodic pass checks a Default
+workspace on a feature branch, including previously merged and closed reviews. An SDK `agent_settled` event
+requests a fresh lookup for that workspace. Overlapping settlements coalesce into one trailing lookup.
+The host checks the current checkout before assigning a reliable result. Unavailable provider data leaves the
+last review in place. The host injects the managed-worktree root from the current settings for each new creation.
 
-Host composes review sends with agent sessions and serializes review/change operations per workspace.
+Host composes review sends with agent sessions and serializes review/change operations per workspace. A chat card or the reviewer’s explicit destination supplies the existing session ID to send the selected drafts together. An unavailable explicit destination fails before drafts change status. A send without a destination follows the existing file discussion routing.
 Files tree `fs.copy` (on the destination workspace) and `fs.delete` use the same change lock as
 `change.revert`/`change.undo`. The agent stays live; filesystem per-step identity checks and Changes CAS
 guard concurrent writes. Successful copy/delete explicitly invalidates every written path or a deleted

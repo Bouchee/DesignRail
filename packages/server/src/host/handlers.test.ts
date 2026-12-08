@@ -1187,7 +1187,8 @@ test("ordinary dismiss releases staging and Edit & retry carries its IDs forward
 		state: "failed" as const,
 		phase: "preparing" as const,
 		startedAt: Date.now(),
-		worktreePath: join(dataDir, "worktrees", "failed"),
+		worktreePath: join(dataDir, "worktrees", "repo", "fixture"),
+		managedRoot: join(dataDir, "worktrees"),
 		kickoff: { text: "Retry", attachmentIds: [attachmentId] },
 	};
 	saveWorkspaceCreations([record]);
@@ -1415,6 +1416,19 @@ test("a review send that names its chat lands every file's drafts there as one p
 				body: `about ${path}`,
 			});
 		const ids = [(await draft("README.md")).id, (await draft("NOTES.md")).id];
+
+		await expect(
+			handleRequest(
+				"review.sendBatch",
+				{ workspaceId: workspace.id, sessionId: "missing-review-chat" },
+				CTX,
+			),
+		).rejects.toThrow("selected chat is unavailable");
+		expect(
+			(await getReviewSnapshot(workspace.id)).comments
+				.filter((comment) => ids.includes(comment.id))
+				.map((comment) => comment.status),
+		).toEqual(["draft", "draft"]);
 
 		const sent = (await handleRequest(
 			"review.sendBatch",

@@ -10,7 +10,7 @@ tags: [public-surface-checked]
 
 ## Responsibility
 
-A workspace is a `git worktree` on its own branch under the data dir — the anchor for files/git/terminals/
+A workspace is a `git worktree` on its own branch under the managed-worktree root — the anchor for files/git/terminals/
 chats. Its **display `name` is decoupled from its git `branch`**: `name` is a human-readable label
 (Title Case, spaces) and `branch` is a kebab slug derived from it — they were once held equal, and still
 coincide for the auto `workspace-N` placeholder, but a named workspace carries both distinctly.
@@ -44,6 +44,12 @@ unsettle, `setWorkspaceDiffBase`, `forgetWorkspace` / `removeWorkspace` (delete 
 `openProjectById` never hands the container to `createWorkspace` / `openExistingWorktree`, and a worktree
 registered under the chats root is neither offered by `listExistingWorktrees` nor admitted by
 `openExistingWorktree` (the projects barrel's reserved-root check, before any Git read).
+
+## Managed worktree location
+
+The host injects `getConfig().worktreeDirectory` via `setWorktreeDirectoryResolver`. With no override the root is `<dataDir>/worktrees`. The default keeps the host data folder’s public path spelling for workspace and session identity. Each creation pins the resolved physical root before reserving `<root>/<project slug>/<creation branch>`. Existing workspaces keep their recorded paths. Overlapping managed workspaces, pending creations and the Chats root are refused. A custom root must also keep the new checkout outside every registered project and attached checkout. The default data folder may itself be inside a user's home-folder project.
+
+Preparation, checkout, registration and cleanup verify the target against the pinned path and the current registry. A creation record predating this setting uses the original default root. Changing the setting during a failed or interrupted creation affects subsequent new creations. Retry and dismissal use the original target.
 
 ## Boundary
 
@@ -101,7 +107,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   lists heads once (`for-each-ref`, compared case-insensitively — a
   case-only twin is the same ref file on macOS/Windows) and stays synchronous so a name is reserved atomically
   (issue #1229: one `show-ref` per candidate blocked the event loop ~1 s at 100 `workspace-N` branches); path
-  `dataDir/worktrees/<project-slug>/<branch>`; **seeds the per-workspace artifacts folder**
+  `<managed-root>/<project-slug>/<branch>`; **seeds the per-workspace artifacts folder**
   (`WORKSPACE_CONTEXT_DIR`, with a self-ignoring `*` `.gitignore` — zero git footprint) in the
   new worktree, the home for temp docs and agent outputs ([[submodule-server-artifacts]]) that stay out of git yet remain
   scannable by the spec tools (the path convention lives in `@thinkrail/shared/paths`; see
@@ -148,9 +154,10 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   ownership marker is the persisted `baseOid`, written only after the folder was confirmed absent, right
   before `worktree add`: a folder that appears at the reserved path earlier (e.g. during the fallback fetch)
   fails the create untouched, and a failed `worktree add` compare-and-deletes only the branch it may have
-  made and drops the marker. With the marker, cleanup runs `worktree remove --force --force` (it also clears a
-  missing or locked registration), removes a leftover directory (async, only once git no longer lists it and
-  only under `dataDir/worktrees`), then `update-ref -d refs/heads/<branch> <baseOid>`, which refuses a branch
+  made and drops the marker. After Git adds the worktree, the host records the directory's filesystem identity.
+  Cleanup verifies Git's registration path, branch, and base OID and rechecks the resolved folder and directory
+  identity before removal. An unregistered leftover can be reclaimed only with a matching directory identity
+  and branch OID. Branch deletion uses `update-ref -d refs/heads/<branch> <baseOid>`, which refuses a branch
   that moved. It reports whether nothing of ours remains (`clean`) and whether it removed anything; the record
   keeps `failed` with `cleanedUp: true` only when both hold, and keeps its marker — so Retry and Dismiss clean
   up again — whenever anything is left.
@@ -187,22 +194,14 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   sets `renamed: true`, so automatic naming never touches it again. **`opts.branch`** is the agent's English
   slug from `set_title`: when present, the branch becomes the slug's ASCII kebab form, clamped to 60 (the display name
   may be any script, so the branch is never derived from it), uniqued against refs + worktree dirs, and moved with
-  `git branch -m`, while the **worktree dir never moves** (pi keys sessions and terminals/tabs by that exact
-  cwd); a blank or sanitizes-to-nothing slug keeps the current branch. The move runs only when
-  `branchMoveOwed(workspace, opts.by)` (not `renamed`, or `branchNamePending` equals the caller's
-  `opts.by`) and only on the workspace's **own branch**: the branch the worktree was created on,
-  derived as `basename(worktreePath)`. That is exact because the worktree dir is
-  `<dataDir>/worktrees/<slug>/<creation branch>` and never moves, ThinkRail branch names never contain `/`,
-  and the only branch move gives a branch other than the basename. Otherwise the name is still set,
-  `renamed: true` is still set, `branchNamePending = opts.by` (the naming chat's session id) records that
-  the move is owed to that chat only, and
-  the call returns `branchKept`: `"detached"` when `HEAD` is detached or unreadable (mid-rebase `-m` would
-  corrupt the rebase's head-name), `"not-own"` when the worktree has a branch checked out outside ThinkRail.
-  `renamed` locks only the display name: once `HEAD` is back on the own branch, a later call from the same
-  chat with `opts.branch` moves it. Every call that does not keep a branch clears `branchNamePending`, so a
-  manual rename cancels the owed move; a later chat never inherits it (its task would give a different slug,
-  and the branch may already back a PR). `branchNamePending` is the one persisted naming field besides
-  `renamed`. Returns `{ workspace, branchKept? }`. The branch-moving path
+  `git branch -m`. Sessions and terminals retain the worktree path. A valid move requires the session to own
+  the naming request (`branchMoveOwed(workspace, opts.by)`), the current branch to match the creation
+  directory's basename, and a successful local publication check. A configured upstream, including one whose
+  tracking ref has been pruned, or a same-name remote-tracking commit in the local history yields
+  `branchKept: "published"`. The workspace display name is saved and the pending branch rename cleared.
+  An unreadable publication check yields `"unverified"`, a detached HEAD yields `"detached"`, and a different
+  checked-out branch yields `"not-own"`. These outcomes preserve the pending move for the original naming
+  session through `branchNamePending`. Manual naming clears the pending move. A successful branch move
   re-points sibling records whose `baseBranch` or `diffBase` named the old branch, re-loads the registry
   after the Git subprocess so a concurrent removal is not resurrected, saves once, and emits `updated` for
   every changed record. Without `opts.branch` — the manual wire method — only the display label changes: `branch`,
@@ -216,12 +215,12 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   completes before the first await — managed rows adopt their live branch there too, one registry load and
   no Git spawn per row (`headBranchAt` reads the gitfile and `HEAD` from disk; only a reftable repo spawns
   Git), saved once; then the diff-stat badges resolve through `gitAsync`
-  off the event loop (diff ranges never depend on `branch`), and **membership is re-read after the awaits** (the same stale-snapshot discipline
+  off the event loop, and **membership is re-read after the awaits** (the same stale-snapshot discipline
   as the writers): a workspace created while the badges resolved must appear in this response, because its
   `created` push may reach a client before this reply seeds that client's list, where a push into an
   unlisted project is deliberately not folded — a mid-flight row ships without stats until the next list.
-  Cached stats attach to a fresh row **only when its diff-defining fields (`worktreePath`, `baseBranch`,
-  `diffBase`) still match the snapshot they were computed from** — a `setDiffBase` landing while the
+  Cached stats attach to a fresh row **only when its checkout and comparison fields (`worktreePath`, `branch`, `baseBranch`,
+  `diffBase`) still match the snapshot they were computed from** — a branch switch or `setDiffBase` landing while the
   badges resolved drops that row's badge the same way, never pairing the new ref with the old ref's
   totals. `workspaceDiffKey` is this identity's single public definition, shared with `reviews` so a
   review created across the same race retries against the new target instead of pinning the old one.
@@ -419,7 +418,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
   `completeInitialTerminalReservation`, `ensureWorkspaceScratchDir`, `setWorkspacePublisher`,
   `WorkspaceLifecycleEvent`, `setWorkspaceDiffBase`, `setWorkspaceSkillOverride`,
-  `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`, `backfillWorkspaceActivity`,
+  `setWorktreeDirectoryResolver`, `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`, `backfillWorkspaceActivity`,
   `recordWorkspaceHead`, `seedWorkspaceHead`, `settleWorkspace`, `unsettleWorkspace`, `setWorkspaceReview`,
   `chatsRoot`, `isUnderChatsRoot`, `isChatsContainer`, `isChatWorkspace`,
   `isChatsContainerId`, `isChatWorkspaceId`, `resetChatIdCache`, `ensureChatsContainer`,

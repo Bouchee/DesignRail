@@ -71,6 +71,7 @@ import {
 	isSubagentMaxConcurrent,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
+	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
@@ -186,6 +187,8 @@ export interface FileClipboard {
 }
 
 export type ArtifactsView = "outputs" | "list" | "tree" | "smart";
+
+export type PanelSectionId = "chats" | "projects";
 
 export interface ArtifactsPreferences {
 	seen: Record<string, number>;
@@ -1151,6 +1154,7 @@ interface AppState {
 	/** The operations this client started: the one that follows the new chat when the host reports `started`. */
 	initiatedContinuations: Record<string, true>;
 	expandedProjectIds: Record<string, true>;
+	collapsedPanelSections: Record<string, true>;
 	workspaceSettlingSupported: boolean;
 	settledShelfExpanded: Record<string, true>;
 	settledShelfShown: Record<string, number>;
@@ -1255,6 +1259,7 @@ interface AppState {
 	disabledSubagents: string[];
 	sdkTracingEnabled: boolean;
 	subagentMaxConcurrent: number;
+	worktreeDirectory: string | null;
 	settleIdleDays: number | null;
 	terminalReplayKb: number;
 	terminalWindowsShell: TerminalWindowsShell;
@@ -1316,7 +1321,12 @@ interface AppState {
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
 	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
 	applyProjectUpdated: (project: Project) => void;
-	setWorkspaces: (projectId: string, workspaces: Workspace[]) => void;
+	setWorkspaces: (
+		projectId: string,
+		workspaces: Workspace[],
+		options?: { withoutStats?: boolean },
+	) => void;
+	mergeWorkspaceDiffStats: (projectId: string, workspaces: readonly Workspace[]) => void;
 	addWorkspace: (workspace: Workspace) => void;
 	updateWorkspace: (workspace: Workspace) => void;
 	removeWorkspace: (projectId: string, workspaceId: string) => void;
@@ -1330,6 +1340,9 @@ interface AppState {
 	showMoreSettled: (projectId: string, count: number) => void;
 	expandProject: (projectId: string) => void;
 	hydrateExpandedProjects: (projectIds: readonly string[]) => void;
+	togglePanelSection: (section: PanelSectionId) => void;
+	expandPanelSection: (section: PanelSectionId) => void;
+	hydrateCollapsedPanelSections: (sections: readonly PanelSectionId[]) => void;
 	selectMain: () => void;
 	activateWorkspace: (workspace: Pick<Workspace, "id" | "projectId">) => void;
 	activateWorkspaceFromRoute: (
@@ -1677,6 +1690,15 @@ function sortRecentProjects(projects: Project[]): Project[] {
 	return [...projects].sort((a, b) => b.lastOpened - a.lastOpened);
 }
 
+export function sameWorkspaceComparison(a: Workspace, b: Workspace): boolean {
+	return (
+		a.branch === b.branch &&
+		a.baseBranch === b.baseBranch &&
+		a.diffBase === b.diffBase &&
+		a.worktreePath === b.worktreePath
+	);
+}
+
 function normalizeWorkspaceTurns(turns: readonly TurnChangeSet[]): TurnChangeSet[] {
 	return [...new Map(turns.map((turn) => [turn.id, turn])).values()]
 		.sort((a, b) => a.startedAt - b.startedAt)
@@ -1698,6 +1720,9 @@ function configPatch(config: AppConfig) {
 		subagentMaxConcurrent: isSubagentMaxConcurrent(config.subagentMaxConcurrent)
 			? config.subagentMaxConcurrent
 			: DEFAULT_CONFIG.subagentMaxConcurrent,
+		worktreeDirectory: isWorktreeDirectory(config.worktreeDirectory)
+			? config.worktreeDirectory.trim()
+			: null,
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
@@ -2570,6 +2595,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	chatContinuations: {},
 	initiatedContinuations: {},
 	expandedProjectIds: nullProto<Record<string, true>>(),
+	collapsedPanelSections: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
 	settledShelfExpanded: nullProto<Record<string, true>>(),
 	settledShelfShown: nullProto<Record<string, number>>(),
@@ -2675,6 +2701,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
 	sdkTracingEnabled: DEFAULT_CONFIG.sdkTracingEnabled,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
+	worktreeDirectory: null,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
@@ -2946,13 +2973,44 @@ export const useAppStore = create<AppState>((set, get) => ({
 				...pruneExpandedProjects(state, projects),
 			};
 		}),
-	setWorkspaces: (projectId, workspaces) =>
-		set((s) => ({
-			workspaces: {
-				...s.workspaces,
-				[projectId]: workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]),
-			},
-		})),
+	setWorkspaces: (projectId, workspaces, options) =>
+		set((s) => {
+			const held = new Map(s.workspaces[projectId]?.map((workspace) => [workspace.id, workspace]));
+			const listed = workspaces.filter((workspace) => !s.removedWorkspaceIds[workspace.id]);
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: options?.withoutStats
+						? listed.map((workspace) => {
+								const previous = held.get(workspace.id);
+								return previous?.diffStats && sameWorkspaceComparison(previous, workspace)
+									? { ...workspace, diffStats: previous.diffStats }
+									: workspace;
+							})
+						: listed,
+				},
+			};
+		}),
+	mergeWorkspaceDiffStats: (projectId, workspaces) =>
+		set((s) => {
+			const list = s.workspaces[projectId];
+			if (!list) return {};
+			const replied = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
+			if (!list.some((workspace) => replied.has(workspace.id))) return {};
+			return {
+				workspaces: {
+					...s.workspaces,
+					[projectId]: list.map((workspace) => {
+						const reply = replied.get(workspace.id);
+						if (!reply || !sameWorkspaceComparison(reply, workspace)) return workspace;
+						const { diffStats } = reply;
+						if (diffStats) return { ...workspace, diffStats };
+						const { diffStats: _omitted, ...rest } = workspace;
+						return rest;
+					}),
+				},
+			};
+		}),
 	addWorkspace: (workspace) =>
 		set((s) => {
 			if (s.removedWorkspaceIds[workspace.id]) return {};
@@ -2980,7 +3038,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 					...s.workspaces,
 					[workspace.projectId]: list.map((w) =>
 						w.id === workspace.id
-							? { ...workspace, ...(w.diffStats ? { diffStats: w.diffStats } : {}) }
+							? {
+									...workspace,
+									...(w.diffStats && sameWorkspaceComparison(w, workspace)
+										? { diffStats: w.diffStats }
+										: {}),
+								}
 							: w,
 					),
 				},
@@ -3071,7 +3134,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 			activeWorkspaceId: null,
 			activeCreationId: null,
 			...(opts?.reveal
-				? { expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId) }
+				? {
+						expandedProjectIds: withExpandedProject(state.expandedProjectIds, selectedProjectId),
+						collapsedPanelSections: state.collapsedPanelSections.projects
+							? omitKey(state.collapsedPanelSections, "projects")
+							: state.collapsedPanelSections,
+					}
 				: {}),
 		})),
 	toggleProjectExpanded: (projectId) =>
@@ -3104,6 +3172,24 @@ export const useAppStore = create<AppState>((set, get) => ({
 	hydrateExpandedProjects: (projectIds) =>
 		set(() => ({
 			expandedProjectIds: Object.fromEntries(projectIds.map((id) => [id, true as const])),
+		})),
+	togglePanelSection: (section) =>
+		set((state) => ({
+			collapsedPanelSections: state.collapsedPanelSections[section]
+				? omitKey(state.collapsedPanelSections, section)
+				: { ...state.collapsedPanelSections, [section]: true as const },
+		})),
+	expandPanelSection: (section) =>
+		set((state) =>
+			state.collapsedPanelSections[section]
+				? { collapsedPanelSections: omitKey(state.collapsedPanelSections, section) }
+				: {},
+		),
+	hydrateCollapsedPanelSections: (sections) =>
+		set(() => ({
+			collapsedPanelSections: Object.fromEntries(
+				sections.map((section) => [section, true as const]),
+			),
 		})),
 	selectMain: () =>
 		set({

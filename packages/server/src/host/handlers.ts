@@ -457,6 +457,7 @@ async function sendToFileChat(
 			reused: true,
 		};
 	}
+	if (opts.sessionId) throw new Error("The selected chat is unavailable in this workspace.");
 	if (existing) {
 		log.warn(
 			`review ${workspaceId}: linked chat ${existing} is no longer on disk — starting a new review chat`,

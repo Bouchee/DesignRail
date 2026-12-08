@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
 	DEFAULT_WORKSPACE_NAME,
 	type DiffStats,
@@ -23,6 +23,7 @@ import {
 	gitAsync,
 	headBranchAt,
 	headShaAt,
+	remoteTrackingRef,
 	resolveDefaultBranch,
 	resolveDiffRange,
 	SLOW_GIT_TIMEOUT_MS,
@@ -34,6 +35,7 @@ import {
 	landsInChatsRoot,
 	loadProjects,
 	loadWorkspaces,
+	realThroughAncestors,
 	saveWorkspaces,
 } from "../persistence";
 import { assertOutsideChatsRoot, getProjects, listProjects } from "../projects";
@@ -82,6 +84,21 @@ function toBranch(name: string): string {
 
 const MAX_DISPLAY_NAME = 60;
 
+let worktreeDirectoryResolver: (() => string | undefined) | null = null;
+
+export function setWorktreeDirectoryResolver(fn: (() => string | undefined) | null): void {
+	worktreeDirectoryResolver = fn;
+}
+
+function defaultWorktreeRoot(): string {
+	return join(dataDir(), "worktrees");
+}
+
+function managedWorktreeRoot(): string {
+	const configured = worktreeDirectoryResolver?.()?.trim();
+	return configured && isAbsolute(configured) ? resolve(configured) : defaultWorktreeRoot();
+}
+
 function toDisplayName(raw: string): string | null {
 	const name = raw.trim().replace(/\s+/g, " ").slice(0, MAX_DISPLAY_NAME).trimEnd();
 	return name.length > 0 ? name : null;
@@ -104,11 +121,11 @@ function existingHeads(project: Project): Set<string> {
 	return heads;
 }
 
-function nameTakenFor(project: Project, pathOwned?: (path: string) => boolean) {
+function nameTakenFor(project: Project, root: string, pathOwned?: (path: string) => boolean) {
 	const heads = existingHeads(project);
 	return (candidate: string): boolean => {
 		if (heads.has(candidate.toLowerCase())) return true;
-		const path = managedWorktreePath(project, candidate);
+		const path = join(root, project.slug, candidate);
 		return (
 			existsSync(path) ||
 			pathOwned?.(path) === true ||
@@ -128,10 +145,6 @@ function nextAutoBranch(nameTaken: (candidate: string) => boolean): string {
 	let n = 1;
 	while (nameTaken(`workspace-${n}`)) n += 1;
 	return `workspace-${n}`;
-}
-
-function managedWorktreePath(project: Project, branch: string): string {
-	return join(dataDir(), "worktrees", project.slug, branch);
 }
 
 function creationPaths(): Set<string> {
@@ -264,6 +277,7 @@ export interface ManagedWorkspacePlan {
 	name: string;
 	branch: string;
 	worktreePath: string;
+	managedRoot: string;
 	baseBranch: string;
 	renamed?: true;
 }
@@ -275,7 +289,14 @@ export function planManagedWorkspace(
 ): ManagedWorkspacePlan {
 	const project = openProjectById(projectId);
 	const displayName = name ? toDisplayName(name) : null;
-	const nameTaken = nameTakenFor(project, snapshotManagedPathOwnership());
+	const selectedRoot = managedWorktreeRoot();
+	const root = realThroughAncestors(selectedRoot);
+	const worktreeRoot = selectedRoot === defaultWorktreeRoot() ? selectedRoot : root;
+	const registry = pathRegistry();
+	assertManagedFolderAllowed(join(root, project.slug), root, registry);
+	const nameTaken = nameTakenFor(project, root, (path) =>
+		claimedBy(registry, realThroughAncestors(path)),
+	);
 	const branch = displayName
 		? uniqueBranch(toBranch(displayName), nameTaken)
 		: nextAutoBranch(nameTaken);
@@ -293,41 +314,76 @@ export function planManagedWorkspace(
 		project,
 		name: displayName ?? branch,
 		branch,
-		worktreePath: managedWorktreePath(project, branch),
+		worktreePath: join(worktreeRoot, project.slug, branch),
+		managedRoot: root,
 		baseBranch,
 		...(displayName ? { renamed: true as const } : {}),
 	};
 }
 
-function projectInsideManagedPath(path: string, projectPath: string): boolean {
-	const rel = relative(path, projectPath);
-	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+function contains(ancestor: string, path: string): boolean {
+	const rel = relative(ancestor, path);
+	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-function snapshotManagedPathOwnership() {
-	const worktreePaths = new Set(
-		loadWorkspaces().map(({ worktreePath }) => canonicalPath(worktreePath)),
-	);
-	const projectPaths = loadProjects().map(({ path }) => canonicalPath(path));
-	return (path: string): boolean => {
-		const wanted = canonicalPath(path);
-		return (
-			worktreePaths.has(wanted) ||
-			projectPaths.some((projectPath) => projectInsideManagedPath(wanted, projectPath))
-		);
+interface PathRegistry {
+	claimed: string[];
+	reclaimable: string[];
+	userOwned: string[];
+}
+
+function pathRegistry(excludeCreationId?: string, excludeWorkspaceId?: string): PathRegistry {
+	const workspaces = loadWorkspaces().filter((row) => row.id !== excludeWorkspaceId);
+	const projects = loadProjects().map(({ path }) => realThroughAncestors(path));
+	const creations = creationRecords()
+		.filter(({ id }) => id !== excludeCreationId)
+		.map(({ worktreePath }) => realThroughAncestors(worktreePath));
+	const pathsOf = (kept: Workspace[]) =>
+		kept.map(({ worktreePath }) => realThroughAncestors(worktreePath));
+	return {
+		claimed: [...pathsOf(workspaces), ...projects, ...creations],
+		reclaimable: [...pathsOf(workspaces.filter(({ kind }) => kind === undefined)), ...creations],
+		userOwned: [...projects, ...pathsOf(workspaces.filter(({ kind }) => kind === "external"))],
 	};
 }
 
-export function managedPathOwned(path: string): boolean {
-	const wanted = canonicalPath(path);
+function claimedBy(registry: PathRegistry, wanted: string): boolean {
+	return registry.claimed.some((owned) => contains(wanted, owned));
+}
+
+function nestedInOwnedFolder(registry: PathRegistry, wanted: string, root?: string): boolean {
+	const configured =
+		root !== undefined &&
+		realThroughAncestors(root) !== realThroughAncestors(defaultWorktreeRoot());
 	return (
-		loadWorkspaces().some(({ worktreePath }) => canonicalPath(worktreePath) === wanted) ||
-		loadProjects().some((project) => projectInsideManagedPath(wanted, canonicalPath(project.path)))
+		registry.reclaimable.some((owner) => contains(owner, wanted)) ||
+		(configured && registry.userOwned.some((owner) => contains(owner, wanted)))
 	);
 }
 
-export function assertManagedPathFree(path: string): void {
-	if (managedPathOwned(path))
+function assertManagedFolderAllowed(folder: string, root: string, registry: PathRegistry): void {
+	assertOutsideChatsRoot(folder, "used for a managed workspace");
+	if (realThroughAncestors(folder) !== folder || nestedInOwnedFolder(registry, folder, root))
+		throw new CodedError(
+			"WORKSPACE_PATH_TAKEN",
+			`The worktree directory puts new workspaces inside a folder already open in DesignRail: ${folder}`,
+		);
+}
+
+export function managedPathOwned(
+	path: string,
+	opts: { excludeCreationId?: string; root?: string } = {},
+): boolean {
+	const wanted = realThroughAncestors(path);
+	const registry = pathRegistry(opts.excludeCreationId);
+	return claimedBy(registry, wanted) || nestedInOwnedFolder(registry, wanted, opts.root);
+}
+
+export function assertManagedPathFree(
+	path: string,
+	opts: { excludeCreationId?: string; root?: string } = {},
+): void {
+	if (managedPathOwned(path, opts))
 		throw new CodedError(
 			"WORKSPACE_PATH_TAKEN",
 			`The workspace folder is already open in DesignRail: ${path}`,
@@ -339,7 +395,7 @@ export function registerManagedWorkspace(
 		renamed?: true;
 	},
 ): Workspace {
-	assertManagedPathFree(entry.worktreePath);
+	assertManagedPathFree(entry.worktreePath, { excludeCreationId: entry.id });
 	const all = loadWorkspaces();
 	const workspace: Workspace = {
 		id: entry.id,
@@ -495,7 +551,68 @@ export function branchMoveOwed(
 function keptBranchReason(workspace: Workspace, live: string | null) {
 	if (live === null) return "detached" as const;
 	if (!onOwnBranch(workspace)) return "not-own" as const;
+	const localRef = `refs/heads/${workspace.branch}`;
+	const refs = git(
+		workspace.worktreePath,
+		[
+			"for-each-ref",
+			"--format=%(refname)%09%(upstream)%09%(symref)%09%(objectname)",
+			localRef,
+			"refs/remotes",
+		],
+		{ onTimeout: "return" },
+	);
+	if (!refs.ok) return "unverified" as const;
+	const rows = refs.out.split("\n").map((line) => line.split("\t"));
+	const local = rows.find(([ref]) => ref === localRef);
+	if (!local?.[3]) return "unverified" as const;
+	if (local[1]) return "published" as const;
+	const remote = git(
+		workspace.worktreePath,
+		["config", "--get", "--default", "", `branch.${workspace.branch}.remote`],
+		{ onTimeout: "return" },
+	);
+	if (!remote.ok) return "unverified" as const;
+	if (remote.out) {
+		const merge = git(
+			workspace.worktreePath,
+			["config", "--get", "--default", "", `branch.${workspace.branch}.merge`],
+			{ onTimeout: "return" },
+		);
+		if (!merge.ok) return "unverified" as const;
+		if (merge.out) return "published" as const;
+	}
+	const remotes = git(workspace.worktreePath, ["remote"], { onTimeout: "return" });
+	if (!remotes.ok) return "unverified" as const;
+	const remoteNames = remotes.out.split("\n").filter(Boolean);
+	const publishedRefs = new Set(
+		remoteNames.map((remote) => remoteTrackingRef(`${remote}/${workspace.branch}`, remoteNames)),
+	);
+	for (const [ref, _upstream, symref, oid] of rows) {
+		if (!ref || symref || !publishedRefs.has(ref)) continue;
+		if (!oid) return "unverified" as const;
+		if (oid === local[3]) return "published" as const;
+		const contained = historyContains(workspace.worktreePath, local[3], oid);
+		if (contained === null) return "unverified" as const;
+		if (contained) return "published" as const;
+	}
 	return undefined;
+}
+
+function historyContains(worktreePath: string, tip: string, commit: string): boolean | null {
+	const promisors = git(
+		worktreePath,
+		["config", "--get-regexp", "^(extensions\\.partialclone|remote\\..*\\.promisor)$"],
+		{ onTimeout: "return" },
+	);
+	if (!promisors.ok && (promisors.err || promisors.failure)) return null;
+	const noLazyFetch = promisors.ok && promisors.out ? ["--no-lazy-fetch"] : [];
+	const unseen = git(
+		worktreePath,
+		[...noLazyFetch, "rev-list", "--max-count=1", commit, "--not", tip, "--"],
+		{ onTimeout: "return" },
+	);
+	return unseen.ok ? !unseen.out : null;
 }
 
 export function renameWorkspace(
@@ -521,7 +638,9 @@ export function renameWorkspace(
 	const branchKept = movable ? keptBranchReason(ws, live) : undefined;
 	const wanted = movable && !branchKept ? branchSlug(requested) : "";
 	const branch =
-		!wanted || wanted === ws.branch ? ws.branch : uniqueBranch(wanted, nameTakenFor(project));
+		!wanted || wanted === ws.branch
+			? ws.branch
+			: uniqueBranch(wanted, nameTakenFor(project, managedWorktreeRoot()));
 	const branchChanged = branch !== ws.branch;
 	if (branchChanged) {
 		const moved = git(project.path, ["branch", "-m", ws.branch, branch], { timeoutMs: null });
@@ -548,7 +667,7 @@ export function renameWorkspace(
 	if (branchChanged) delete target.review;
 	target.branch = branch;
 	target.renamed = true;
-	if (branchKept && opts.by) target.branchNamePending = opts.by;
+	if (branchKept && branchKept !== "published" && opts.by) target.branchNamePending = opts.by;
 	else delete target.branchNamePending;
 	saveWorkspaces(all);
 	emit({ kind: "updated", workspace: target });
@@ -766,9 +885,9 @@ function projectRows(projectId: string): Workspace[] {
 }
 
 export function workspaceDiffKey(
-	ws: Pick<Workspace, "id" | "worktreePath" | "baseBranch" | "diffBase">,
+	ws: Pick<Workspace, "id" | "worktreePath" | "branch" | "baseBranch" | "diffBase">,
 ): string {
-	return `${ws.id}\u0000${ws.worktreePath}\u0000${ws.baseBranch}\u0000${ws.diffBase ?? ""}`;
+	return `${ws.id}\u0000${ws.worktreePath}\u0000${ws.branch}\u0000${ws.baseBranch}\u0000${ws.diffBase ?? ""}`;
 }
 
 export function listWorkspaceRecords(projectId: string): Workspace[] {
@@ -796,11 +915,43 @@ export async function reclaimWorktree(ws: Workspace): Promise<void> {
 	if (ws.kind === "default" || ws.kind === "external" || isChatWorkspace(ws)) return;
 	const project = loadProjects().find((p) => p.id === ws.projectId);
 	if (!project) return;
-	if (resolve(ws.worktreePath) === resolve(project.path)) return;
+	const stored = resolve(ws.worktreePath);
+	const root = dirname(dirname(stored));
+	const legacyRoot = resolve(defaultWorktreeRoot());
+	const expected = join(
+		root === legacyRoot ? realThroughAncestors(legacyRoot) : root,
+		project.slug,
+		basename(stored),
+	);
+	const mayReclaim = () => {
+		const current = realThroughAncestors(stored);
+		if (
+			current !== expected ||
+			landsInChatsRoot(stored) ||
+			current === realThroughAncestors(project.path)
+		)
+			return false;
+		const owners = pathRegistry(undefined, ws.id);
+		return !claimedBy(owners, current) && !nestedInOwnedFolder(owners, current, root);
+	};
+	if (!mayReclaim()) return;
 	const removed = await gitAsync(project.path, ["worktree", "remove", "--force", ws.worktreePath], {
 		timeoutMs: SLOW_GIT_TIMEOUT_MS,
 	});
-	if (!removed.ok) {
+	if (!removed.ok && mayReclaim()) {
+		if (existsSync(stored)) {
+			const common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+			const source = await gitAsync(project.path, common);
+			const checkout = await gitAsync(stored, common);
+			if (
+				!source.ok ||
+				!checkout.ok ||
+				canonicalPath(source.out) !== canonicalPath(checkout.out) ||
+				!statSync(join(stored, ".git"), { throwIfNoEntry: false })?.isFile() ||
+				!mayReclaim()
+			)
+				return;
+		}
 		await rm(ws.worktreePath, { recursive: true, force: true });
 		await gitAsync(project.path, ["worktree", "prune"]);
 	}

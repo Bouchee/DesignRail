@@ -63,7 +63,8 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   folds every connection transition through
   `setStatus`, whose connected generation gives active-workspace hydration a distinct trigger on every
   reconnect; the complete welcome (protocol + open/recent project views + optional config) via the atomic
-  `installWelcomeSnapshot`, whose separate `welcomeGeneration` is the cold-navigation readiness edge; after
+  `installWelcomeSnapshot`, whose separate `welcomeGeneration` is the cold-navigation readiness edge.
+  Sidebar reads and reconnects share per-project request ownership. A subsequent request or connection supersedes both phases. A delayed lightweight reply leaves newer row mutations intact. The statistics phase compares the requested, returned and live checkout path, branch and diff base before updating a badge. After
   every welcome it re-reads each project whose workspace list this surface already holds with
   `includeDiffStats: false`, generation-fencing the result, folding already-known rows through
   `updateWorkspace`, and retiring through `retireWorkspace` (the live `workspace.removed` path, including

@@ -11,6 +11,7 @@ import { initializeFonts } from "./fonts";
 import { useLocaleSync } from "./i18n";
 import { initNavigation } from "./navigation";
 import { initFilesTreePersistence } from "./panels/filesTreeState";
+import { initPanelSectionCollapsePersistence } from "./panels/panelSectionCollapse";
 import { initProjectExpansionPersistence } from "./panels/projectExpansion";
 import { initSearchPreferences } from "./search";
 import { AppResourceHost } from "./shell/AppResourceHost";
@@ -38,6 +39,7 @@ setErrorBoundaryReporter((error, reportId) =>
 initChatPreferencesPersistence();
 initModelVisibilityPersistence();
 initProjectExpansionPersistence();
+initPanelSectionCollapsePersistence();
 initFilesTreePersistence();
 initSearchPreferences();
 initMarkdownOutlinePersistence();

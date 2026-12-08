@@ -130,7 +130,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 133;
+export const PROTOCOL_VERSION = 134;
+export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 134;
 export const REVIEW_AUTO_FIX_ROUNDS_PROTOCOL_VERSION = 133;
 export const CHAT_ATTACHMENTS_PROTOCOL_VERSION = 132;
 export const REF_RESOURCE_PREVIEW_PROTOCOL_VERSION = 132;
@@ -1564,6 +1565,7 @@ export type WsErrorCode =
 	| "TEXT_SEARCH_TIMEOUT"
 	| "TEXT_SEARCH_FAILED"
 	| "FRAME_TOO_LARGE"
+	| "WORKTREE_DIRECTORY_INVALID"
 	| "KEYBINDINGS_INVALID"
 	| SpeechErrorCode;
 

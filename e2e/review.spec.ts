@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
+import type { Workspace } from "@thinkrail/contracts";
 import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
@@ -24,9 +25,9 @@ const worktree = () => join(E2E_DATA_DIR, "worktrees", "sample-project", "worksp
 
 const addIcon = (page: Page) => page.locator('[data-testid="review-add-icon"]:visible');
 
-async function openDiff(page: Page): Promise<void> {
+async function openDiff(page: Page): Promise<Workspace> {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const workspace = await createWorkspaceViaDialog(page);
 	writeFileSync(
 		join(worktree(), "script.ts"),
 		"export const one = 1;\nexport const two = 2;\nexport const three = 3;\n",
@@ -36,6 +37,7 @@ async function openDiff(page: Page): Promise<void> {
 	await expect(
 		page.getByTestId("diff-view").getByText("three = 3", { exact: false }).last(),
 	).toBeVisible();
+	return workspace;
 }
 
 async function openReviewClient(browser: Browser): Promise<Page> {
@@ -176,15 +178,17 @@ test("sending a file review does not redirect its discussion to another open cha
 		});
 		server.onMessage((message) => ws.send(message));
 	});
-	await openDiff(page);
-	pinnedSession = seedWorkspaceSession(worktree(), {
+	const workspace = await openDiff(page);
+	pinnedSession = seedWorkspaceSession(workspace.worktreePath, {
+		workspaceId: workspace.id,
 		name: "Review script.ts",
 		messages: [{ role: "user", text: "Review script.ts", timestamp: 1_700_000_000_000 }],
 	}).id;
-	seedWorkspaceSession(worktree(), {
+	const otherSession = seedWorkspaceSession(workspace.worktreePath, {
+		workspaceId: workspace.id,
 		name: "Unrelated chat",
 		messages: [{ role: "user", text: "Work on another file", timestamp: 1_700_000_010_000 }],
-	});
+	}).id;
 	await page.reload();
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 	await openPersistedChat(page, "Review script.ts");
@@ -198,12 +202,46 @@ test("sending a file review does not redirect its discussion to another open cha
 	markSentOnDisk(earlier.id, pinnedSession);
 	await composeComment(page, "two = 2", "Keep this in the file's review chat");
 	await page.getByTestId("review-composer-save").click();
+	const picker = page
+		.getByTestId("send-review-button")
+		.locator("..")
+		.getByRole("button", { name: "Send to chat…" });
+	await picker.click();
+	await expect(page.getByRole("menuitem", { name: "Unrelated chat" })).toBeVisible();
+	await page.keyboard.press("Escape");
+	expect(sends).toHaveLength(0);
 	await page.getByTestId("send-review-button").click();
 	await expect.poll(() => sends.length).toBe(1);
 	expect(sends[0]).not.toHaveProperty("sessionId");
 	await expect(
 		page.locator('[data-testid="editor-tab"][data-kind="chat"][data-active="true"]'),
 	).toContainText("Review script.ts");
+	await revealWorkbenchTool(page, "review");
+	const section = page.locator('[data-testid="review-file-section"][data-path="script.ts"]');
+	if ((await section.getAttribute("data-expanded")) !== "true") {
+		await section.getByTestId("review-file-row").click();
+	}
+	await page
+		.getByTestId("review-panel-send")
+		.locator("..")
+		.getByRole("button", { name: "Send to chat…" })
+		.click();
+	await page.getByRole("menuitem", { name: "Unrelated chat" }).click();
+	await expect.poll(() => sends.length).toBe(2);
+	expect(sends[1]).toMatchObject({ sessionId: otherSession, commentIds: sends[0]?.commentIds });
+	await expect(
+		page.locator('[data-testid="editor-tab"][data-kind="chat"][data-active="true"]'),
+	).toContainText("Unrelated chat");
+	await revealWorkbenchTool(page, "review");
+	await page
+		.getByTestId("review-send-all")
+		.locator("..")
+		.getByRole("button", { name: "Send to chat…" })
+		.click();
+	await page.getByRole("menuitem", { name: "Review script.ts" }).click();
+	await expect.poll(() => sends.length).toBe(3);
+	expect(sends[2]?.sessionId).toBe(pinnedSession);
+	expect(sends[2]).not.toHaveProperty("commentIds");
 });
 
 test("selection → icon → inline composer → draft; the tab wears the violet Review flag", async ({

@@ -26,7 +26,9 @@ model and every `session.setModel`) puts the model first, dedupes, caps at `RECE
 publishes, while a client-supplied `recentModels` in `settings.update` is dropped before validation so no
 client can rewrite the host's record of what was chosen.
 The module reads, normalizes, persists, caches, and broadcasts values that intentionally follow the owner
-across frontends.
+across frontends. `worktreeDirectory` sets the root for new managed checkouts. Settings accepts a trimmed
+absolute path on this host with at most 4096 characters and no NUL. A malformed update raises
+`WORKTREE_DIRECTORY_INVALID`. Passing `null` clears the override, restoring the host data folder's `worktrees` subdirectory.
 
 Current workbench frame, workspace resource placement, current/default preset selection, side/bottom group limits, selection, and focus are explicitly absent. Those are frontend-surface-local view state under [[submodule-web-shell-layout-state]]. Built-in layout presets remain web-owned.
 

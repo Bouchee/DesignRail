@@ -1,9 +1,18 @@
-import { WORKSPACE_SETTLE_PROTOCOL_VERSION } from "@thinkrail/contracts";
+import {
+	isWorktreeDirectory,
+	WORKSPACE_SETTLE_PROTOCOL_VERSION,
+	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
+} from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
+import { Button } from "@thinkrail/ui/button";
+import { useId, useState } from "react";
 import { toast, useAppStore } from "../store";
 import { getTransport } from "../transport";
 import { SettingsRadioCards, type SettingsRadioChoice } from "./SettingsRadioCards";
+import { SettingsRow } from "./SettingsRow";
+import { saveSettings } from "./saveSettings";
+import { SETTINGS_INPUT, useSettingsDraft } from "./settingsDraft";
 
 type IdleChoice = `${number}` | "never";
 
@@ -51,6 +60,76 @@ export function toChoice(days: number | null): IdleChoice {
 	return days === null ? "never" : (String(days) as IdleChoice);
 }
 
+function WorktreeDirectoryRow() {
+	const t = useT();
+	const saved = useAppStore((s) => s.worktreeDirectory) ?? "";
+	const errorId = useId();
+	const [picking, setPicking] = useState(false);
+	const { invalid, inputProps, submit } = useSettingsDraft({
+		saved,
+		isValid: (draft) => !draft.trim() || isWorktreeDirectory(draft),
+		commit: (draft) =>
+			saveSettings(
+				{ worktreeDirectory: draft.trim() || null },
+				t("settings.workspaces.worktreeDirectory.changeFailed"),
+			),
+	});
+	const browse = async () => {
+		setPicking(true);
+		try {
+			const { path } = await getTransport().request(
+				"dialog.selectDirectory",
+				{},
+				{ timeoutMs: 30 * 60_000 },
+			);
+			if (path) submit(path);
+		} catch {
+			toast.error(t("settings.workspaces.worktreeDirectory.pickFailed"));
+		} finally {
+			setPicking(false);
+		}
+	};
+	return (
+		<SettingsRow
+			settingId="worktree-directory"
+			label={t("settings.workspaces.worktreeDirectory.label")}
+			description={t("settings.workspaces.worktreeDirectory.description")}
+			reset={{ changed: Boolean(saved), onReset: () => submit("") }}
+			control={
+				<span className="flex flex-col items-end gap-2">
+					<span className="flex items-center gap-4">
+						<input
+							type="text"
+							spellCheck={false}
+							autoComplete="off"
+							{...inputProps}
+							aria-label={t("settings.workspaces.worktreeDirectory.label")}
+							aria-describedby={invalid ? errorId : undefined}
+							placeholder={t("settings.workspaces.worktreeDirectory.placeholder")}
+							data-testid="worktree-directory-input"
+							className={SETTINGS_INPUT}
+						/>
+						<Button
+							variant="outline"
+							size="m"
+							disabled={picking}
+							data-testid="worktree-directory-browse"
+							onClick={browse}
+						>
+							{t("settings.workspaces.worktreeDirectory.browse")}
+						</Button>
+					</span>
+					{invalid && (
+						<span id={errorId} className="text-feedback-error tr-text-metadata">
+							{t("settings.workspaces.worktreeDirectory.invalid")}
+						</span>
+					)}
+				</span>
+			}
+		/>
+	);
+}
+
 export function WorkspacesSettings() {
 	const t = useT();
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
@@ -67,36 +146,41 @@ export function WorkspacesSettings() {
 	};
 
 	return (
-		<section
-			data-setting-row="settle-idle"
-			data-setting-id="settle-idle"
-			data-testid="settings-workspaces"
-			tabIndex={-1}
-			aria-label={t("settings.workspaces.title")}
-			className="flex flex-col gap-16 focus-visible:focus-ring-inset"
-		>
-			<div className="flex flex-col gap-8">
-				<div className="flex flex-col gap-4">
-					<h3 className="tr-title-section text-text-default">{t("settings.workspaces.title")}</h3>
-					<p className="text-text-muted tr-text-metadata">{t("settings.workspaces.description")}</p>
+		<div className="flex flex-col gap-16">
+			{(protocolVersion ?? 0) >= WORKTREE_DIRECTORY_PROTOCOL_VERSION && <WorktreeDirectoryRow />}
+			<section
+				data-setting-row="settle-idle"
+				data-setting-id="settle-idle"
+				data-testid="settings-workspaces"
+				tabIndex={-1}
+				aria-label={t("settings.workspaces.title")}
+				className="flex flex-col gap-16 focus-visible:focus-ring-inset"
+			>
+				<div className="flex flex-col gap-8">
+					<div className="flex flex-col gap-4">
+						<h3 className="tr-title-section text-text-default">{t("settings.workspaces.title")}</h3>
+						<p className="text-text-muted tr-text-metadata">
+							{t("settings.workspaces.description")}
+						</p>
+					</div>
+					<SettingsRadioCards
+						name="settle-idle-days"
+						label={t("settings.workspaces.title")}
+						choices={IDLE_CHOICES.map(({ days, hint, description, ...choice }) => ({
+							...choice,
+							label:
+								days === null
+									? t("settings.workspaces.idle.neverLabel")
+									: t("settings.workspaces.idle.days", { count: days }),
+							...(hint ? { hint: t(hint) } : {}),
+							description: t(description),
+						}))}
+						value={toChoice(settleIdleDays)}
+						disabled={!supported}
+						onSelect={select}
+					/>
 				</div>
-				<SettingsRadioCards
-					name="settle-idle-days"
-					label={t("settings.workspaces.title")}
-					choices={IDLE_CHOICES.map(({ days, hint, description, ...choice }) => ({
-						...choice,
-						label:
-							days === null
-								? t("settings.workspaces.idle.neverLabel")
-								: t("settings.workspaces.idle.days", { count: days }),
-						...(hint ? { hint: t(hint) } : {}),
-						description: t(description),
-					}))}
-					value={toChoice(settleIdleDays)}
-					disabled={!supported}
-					onSelect={select}
-				/>
-			</div>
-		</section>
+			</section>
+		</div>
 	);
 }

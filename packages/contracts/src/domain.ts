@@ -154,7 +154,7 @@ export interface Workspace {
 	baseBranch: string;
 	diffBase?: string;
 	renamed?: boolean;
-	/** Session id of the chat whose `set_title` named the workspace but kept its branch; only that chat may still move it. */
+	/** Session id of the chat whose `set_title` temporarily kept its branch; published branches never owe a move. */
 	branchNamePending?: string;
 	initialTerminalPending?: true;
 	diffStats?: DiffStats;
@@ -299,6 +299,8 @@ export interface OpenPrResult {
 	review?: OpenBranchReview;
 	url?: string;
 	compareUrl?: string;
+	/** `compare` only: the description that did not fit the review page link. */
+	omittedBody?: string;
 	/** `updated` only: whether the `gh pr edit --body` refresh actually succeeded. */
 	bodyRefreshed?: boolean;
 	/** `compare` only: why the direct gh path was unavailable, when the host could tell. */
@@ -1030,6 +1032,8 @@ export interface GithubAuthStatus {
 	connected: boolean;
 	login?: string;
 	scopes?: string[];
+	/** gh couldn't confirm its github.com account (e.g. no network): not a sign-out. */
+	unverified?: true;
 }
 
 export interface HostEnvironmentVar {
@@ -1311,6 +1315,7 @@ export interface AppConfig extends ThemePreference {
 	terminalWindowsShell: TerminalWindowsShell;
 	/** Idle days after which a quiet workspace settles onto its project's shelf; `null` = never. */
 	settleIdleDays: number | null;
+	worktreeDirectory?: string;
 	disabledExtensions: string[];
 	/** Values of settings bundled extensions declare, by extension name then setting key. */
 	extensionSettings: ExtensionSettingValues;
@@ -1375,9 +1380,15 @@ export function isSkillGroupEnabled(
 export type AppConfigUpdate = Partial<
 	Omit<
 		AppConfig,
-		"defaultModel" | "defaultEffort" | "reviewModel" | "reviewEffort" | "recentModels"
+		| "defaultModel"
+		| "defaultEffort"
+		| "reviewModel"
+		| "reviewEffort"
+		| "recentModels"
+		| "worktreeDirectory"
 	>
 > & {
+	worktreeDirectory?: string | null;
 	defaultModel?: WireModel | null;
 	defaultEffort?: ThinkingLevel | null;
 	reviewModel?: WireModel | null;
@@ -1394,6 +1405,15 @@ export function isTerminalWindowsShell(value: unknown): value is TerminalWindows
 }
 
 export const SETTLE_IDLE_DAYS = { min: 1, max: 365, default: 7 } as const;
+
+export function isWorktreeDirectory(value: unknown): value is string {
+	return (
+		typeof value === "string" &&
+		value.length <= 4096 &&
+		!value.includes("\0") &&
+		/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value.trim())
+	);
+}
 
 export function isSettleIdleDays(value: unknown): value is number | null {
 	return (

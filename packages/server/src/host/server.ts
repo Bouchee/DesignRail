@@ -137,6 +137,7 @@ import {
 	setWorkspaceCreationHandoff,
 	setWorkspaceCreationPublisher,
 	setWorkspacePublisher,
+	setWorktreeDirectoryResolver,
 	stopWorkspaceCreations,
 	syncWorkspaceBranch,
 	type WorkspaceLifecycleEvent,
@@ -179,6 +180,7 @@ import { hostSearch, setSearchTextPublisher } from "./search";
 import {
 	REVIEW_REFRESH_INTERVAL_MS,
 	refreshOpenProjectReviews,
+	refreshReviewAfterAgentSettled,
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
@@ -814,6 +816,7 @@ async function createOwnedServer(options: CreateServerOptions): Promise<RunningS
 	});
 	setWorkspaceCreationHandoff(workspaceCreationHandoff);
 	void replayPendingHandoffs().catch((err) => log.warn("replaying workspace handoffs failed", err));
+	setWorktreeDirectoryResolver(() => getConfig().worktreeDirectory);
 	setWorkspaceCreationPublisher((event) => {
 		const channel =
 			event.kind === "changed"
@@ -950,6 +953,11 @@ async function createOwnedServer(options: CreateServerOptions): Promise<RunningS
 					artifactEvent,
 					ownerId,
 				).catch((error) => log.warn("artifacts observation failed", error));
+		}
+		if (payload.event.type === "agent_settled") {
+			void refreshReviewAfterAgentSettled(workspaceId).catch((error) =>
+				log.warn("settled review refresh failed", error),
+			);
 		}
 		observeContinuation(payload.sessionId, payload.event);
 		if (isTodoToolEnd(payload.event))
@@ -1101,6 +1109,7 @@ function restoreSeamDefaults(): void {
 	setProjectPublisher(null);
 	setTerminalTabsPublisher(() => {});
 	setWorkspacePublisher(null);
+	setWorktreeDirectoryResolver(null);
 	setWorkspaceCreationPublisher(null);
 	setWorkspaceCreationHandoff(null);
 	setProjectPathGuard(null);

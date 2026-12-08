@@ -16,6 +16,9 @@ isolated host, seed real git and persistence fixtures, drive Chromium and scoped
 through the wire, and clean up every machine-global resource it used. The default suite excludes provider-backed `@agent` tests; those remain
 explicit, authenticated, on-demand runs.
 
+The workspace settings case in `workspaces.spec.ts` uses the host folder picker, creates worktrees
+before and after changing the directory, and checks both locations through Git and the filesystem.
+
 ## Execution model
 
 `structured-review-compatibility.live.spec.ts` enters only through `e2e:agent`, with retries zero and
@@ -875,3 +878,5 @@ checked for duplicate copies. Files, Specs, and Artifacts browser tests capture 
 and its workspace identity without starting an OS file manager.
 
 HTML mockup browser cases verify interactive previews and diff frames, local paths, sandbox network denial, and static desktop fallback through native-bridge detection.
+
+`panel-sections.spec.ts` exercises Chats and Projects section disclosure, keyboard access, persistence, activity counts and navigation on Chromium and WebKit.

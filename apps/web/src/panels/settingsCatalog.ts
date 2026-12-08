@@ -11,6 +11,7 @@ import {
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	THEME_SYSTEM_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
+	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { SettingsSection, selectActiveWorkspace, type useAppStore } from "@/store";
@@ -422,6 +423,13 @@ const SETTINGS: readonly SettingEntry[] = [
 		section: SettingsSection.Layout,
 		label: "workbench.layoutSettings.groupLimits",
 		description: "workbench.layoutSettings.groupLimitsDescription",
+	},
+	{
+		id: "worktree-directory",
+		section: SettingsSection.Workspaces,
+		label: "settings.workspaces.worktreeDirectory.label",
+		description: "settings.workspaces.worktreeDirectory.description",
+		requiresProtocolVersion: WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	},
 	{
 		id: "settle-idle",

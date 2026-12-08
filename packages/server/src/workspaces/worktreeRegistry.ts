@@ -4,6 +4,7 @@ import { canonicalPath, gitAsync } from "../git";
 export interface GitWorktreeEntry {
 	path: string;
 	branch?: string;
+	head?: string;
 	prunable: boolean;
 }
 
@@ -15,14 +16,22 @@ export async function gitWorktreeEntries(repoPath: string): Promise<GitWorktreeE
 		if (!record) continue;
 		let path: string | undefined;
 		let branch: string | undefined;
+		let head: string | undefined;
 		let prunable = false;
 		for (const field of record.split("\0")) {
 			if (field.startsWith("worktree ")) path = field.slice("worktree ".length);
+			else if (field.startsWith("HEAD ")) head = field.slice("HEAD ".length);
 			else if (field.startsWith("branch refs/heads/")) {
 				branch = field.slice("branch refs/heads/".length);
 			} else if (field === "prunable" || field.startsWith("prunable ")) prunable = true;
 		}
-		if (path) entries.push({ path: resolve(path), prunable, ...(branch ? { branch } : {}) });
+		if (path)
+			entries.push({
+				path: resolve(path),
+				prunable,
+				...(head ? { head } : {}),
+				...(branch ? { branch } : {}),
+			});
 	}
 	return entries;
 }

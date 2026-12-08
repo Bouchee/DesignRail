@@ -4,6 +4,7 @@ import {
 	isReviewAutoFixRounds,
 	isSettleIdleDays,
 	isSubagentMaxConcurrent,
+	isWorktreeDirectory,
 	RECENT_MODELS_LIMIT,
 	REVIEW_AUTO_FIX_ROUNDS,
 	type ReviewFixDetails,
@@ -91,6 +92,7 @@ import {
 	WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
+	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	WS_CHANNELS,
 	WS_METHODS,
 } from "./wsProtocol";
@@ -747,4 +749,23 @@ test("the subagent catalog and availability intents have public RPC names", () =
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SUBAGENT_CATALOG_PROTOCOL_VERSION);
 	expect(WS_METHODS.subagentList).toBe("subagent.list");
 	expect(WS_METHODS.subagentSetEnabled).toBe("subagent.setEnabled");
+});
+
+test("the worktree directory setting is pinned to v134", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(134);
+	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(134);
+	expect(DEFAULT_CONFIG.worktreeDirectory).toBeUndefined();
+	for (const absolute of [
+		"/srv/worktrees",
+		" /srv/worktrees ",
+		"C:\\wt",
+		"D:/wt",
+		"\\\\host\\share",
+	]) {
+		expect(isWorktreeDirectory(absolute)).toBe(true);
+	}
+	for (const other of ["", "  ", "wt", "./wt", "../wt", "~/wt", "~", "C:wt", "/a\0b", 42]) {
+		expect(isWorktreeDirectory(other)).toBe(false);
+	}
+	expect(isWorktreeDirectory(`/${"x".repeat(4096)}`)).toBe(false);
 });

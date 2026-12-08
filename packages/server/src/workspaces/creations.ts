@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type {
 	Project,
 	ThinkingLevel,
@@ -16,6 +16,7 @@ import {
 	git,
 	gitAsync,
 	gitRunHook,
+	headBranchAt,
 	listRemotes,
 	nonInteractiveGitEnv,
 	remoteNameOf,
@@ -28,10 +29,12 @@ import { logger } from "../log";
 import {
 	type CreationOrigin,
 	dataDir,
+	landsInChatsRoot,
 	loadWorkspaces,
+	realThroughAncestors,
 	type WorkspaceCreationRecord,
 } from "../persistence";
-import { getProjects } from "../projects";
+import { assertOutsideChatsRoot, getProjects } from "../projects";
 import {
 	addCreation,
 	creationRecords,
@@ -98,9 +101,34 @@ function projectOf(record: WorkspaceCreationRecord): Project {
 	return project;
 }
 
-function isManagedPath(path: string): boolean {
-	const rel = relative(join(dataDir(), "worktrees"), resolve(path));
-	return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+function directoryIdentity(path: string): string | undefined {
+	const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+	return stat?.isDirectory() && stat.ino !== 0n
+		? `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`
+		: undefined;
+}
+
+function isPlannedPath(record: WorkspaceCreationRecord, project: Project): boolean {
+	const { branch, managedRoot, worktreePath } = record;
+	const { slug } = project;
+	if (
+		[branch, slug].some((part) => !part || part === "." || part === ".." || basename(part) !== part)
+	)
+		return false;
+	return (
+		!landsInChatsRoot(worktreePath) &&
+		realThroughAncestors(worktreePath) === join(managedRoot, slug, branch)
+	);
+}
+
+function assertCreationPath(record: WorkspaceCreationRecord, project: Project): void {
+	assertOutsideChatsRoot(record.worktreePath, "used for a managed workspace");
+	if (!isPlannedPath(record, project))
+		fail("WORKSPACE_PATH_TAKEN", `The planned worktree folder changed: ${record.worktreePath}`);
+	assertManagedPathFree(record.worktreePath, {
+		excludeCreationId: record.id,
+		root: record.managedRoot,
+	});
 }
 
 export function checkoutFailureText(stderr: string): string {
@@ -220,12 +248,20 @@ async function deleteOwnBranch(
 }
 
 async function cleanupCreation(
-	projectPath: string,
+	project: Project,
 	record: WorkspaceCreationRecord,
 ): Promise<CleanupResult> {
+	const projectPath = project.path;
 	const untouched = { clean: true, removed: false };
 	const taken = () => {
-		if (!managedPathOwned(record.worktreePath)) return false;
+		if (
+			isPlannedPath(record, project) &&
+			!managedPathOwned(record.worktreePath, {
+				excludeCreationId: record.id,
+				root: record.managedRoot,
+			})
+		)
+			return false;
 		log.warn(`left ${record.worktreePath} alone: DesignRail has it open now`);
 		return true;
 	};
@@ -233,7 +269,17 @@ async function cleanupCreation(
 	let removed = false;
 	let entries = await gitWorktreeEntries(projectPath);
 	if (taken()) return untouched;
-	if (entries.some((entry) => samePath(entry.path, record.worktreePath))) {
+	const entry = entries.find((row) => samePath(row.path, record.worktreePath));
+	if (entry) {
+		if (entry.branch !== record.branch || entry.head !== record.baseOid) return untouched;
+		if (existsSync(record.worktreePath)) {
+			if (
+				record.directoryIdentity
+					? directoryIdentity(record.worktreePath) !== record.directoryIdentity
+					: headBranchAt(record.worktreePath) !== record.branch
+			)
+				return untouched;
+		}
 		const removal = await gitAsync(
 			projectPath,
 			["worktree", "remove", "--force", "--force", record.worktreePath],
@@ -247,7 +293,15 @@ async function cleanupCreation(
 		entries = await gitWorktreeEntries(projectPath);
 	}
 	if (taken()) return { clean: true, removed };
-	if (existsSync(record.worktreePath) && isManagedPath(record.worktreePath)) {
+	if (existsSync(record.worktreePath)) {
+		if (
+			!record.directoryIdentity ||
+			directoryIdentity(record.worktreePath) !== record.directoryIdentity ||
+			entries.some((entry) => entry.branch === record.branch) ||
+			!record.baseOid ||
+			resolveCommitOid(projectPath, `refs/heads/${record.branch}`) !== record.baseOid
+		)
+			return untouched;
 		await rm(record.worktreePath, { recursive: true, force: true });
 		removed = true;
 	}
@@ -264,14 +318,15 @@ function branchStillExists(projectPath: string, ref: string): boolean {
 async function prepare(id: string, project: Project, signal: AbortSignal): Promise<void> {
 	let record = findCreation(id);
 	if (!record) throw new CreationAborted();
-	assertManagedPathFree(record.worktreePath);
-	if (record.baseOid && !(await cleanupCreation(project.path, record)).clean)
+	assertCreationPath(record, project);
+	if (record.baseOid && !(await cleanupCreation(project, record)).clean)
 		fail("WORKTREE_ADD_FAILED", `Could not clear the earlier attempt at ${record.worktreePath}`);
 	if (record.baseOid)
 		record = updateCreation(
 			id,
 			(r) => {
 				delete r.baseOid;
+				delete r.directoryIdentity;
 			},
 			{ emit: false },
 		);
@@ -279,12 +334,14 @@ async function prepare(id: string, project: Project, signal: AbortSignal): Promi
 	const baseOid =
 		resolveCommitOid(project.path, checkoutBase) ??
 		fail("WORKTREE_ADD_FAILED", `Could not resolve ${checkoutBase} to a commit`);
+	assertCreationPath(record, project);
 	if (existsSync(record.worktreePath))
 		fail("WORKTREE_ADD_FAILED", `The workspace folder already exists: ${record.worktreePath}`);
 	record = updateCreation(
 		id,
 		(r) => {
 			r.baseOid = baseOid;
+			delete r.directoryIdentity;
 		},
 		{ emit: false },
 	);
@@ -316,6 +373,7 @@ async function prepare(id: string, project: Project, signal: AbortSignal): Promi
 			id,
 			(r) => {
 				delete r.baseOid;
+				delete r.directoryIdentity;
 			},
 			{ emit: false },
 		);
@@ -325,6 +383,8 @@ async function prepare(id: string, project: Project, signal: AbortSignal): Promi
 		);
 	}
 	updateCreation(id, (r) => {
+		const identity = directoryIdentity(r.worktreePath);
+		if (identity) r.directoryIdentity = identity;
 		r.phase = "checking-out";
 		delete r.progress;
 	});
@@ -351,15 +411,15 @@ function checkoutConfig(projectPath: string): string[] {
 	return config;
 }
 
-async function checkOut(id: string, projectPath: string, signal: AbortSignal): Promise<void> {
+async function checkOut(id: string, project: Project, signal: AbortSignal): Promise<void> {
 	const record = findCreation(id);
 	if (!record?.baseOid) throw new CreationAborted();
-	assertManagedPathFree(record.worktreePath);
+	assertCreationPath(record, project);
 	const progress = progressFeed(id);
 	const checkout = await gitAsync(
 		record.worktreePath,
 		[
-			...checkoutConfig(projectPath),
+			...checkoutConfig(project.path),
 			"checkout",
 			"--progress",
 			"--no-recurse-submodules",
@@ -387,6 +447,7 @@ async function checkOut(id: string, projectPath: string, signal: AbortSignal): P
 			"WORKTREE_CHECKOUT_FAILED",
 			`git checkout failed: ${checkoutFailureText(checkout.err) || "git exited with an error"}`,
 		);
+	assertCreationPath(record, project);
 	const hook = await gitRunHook(
 		record.worktreePath,
 		"post-checkout",
@@ -413,9 +474,10 @@ async function execute(id: string, signal: AbortSignal): Promise<HandedOff> {
 	try {
 		project = projectOf(initial);
 		await prepare(id, project, signal);
-		await checkOut(id, project.path, signal);
+		await checkOut(id, project, signal);
 		const done = findCreation(id);
 		if (!done) throw new CreationAborted();
+		assertCreationPath(done, project);
 		return await handOff(registerManagedWorkspace(done), done);
 	} catch (err) {
 		if (err instanceof CreationAborted || signal.aborted) throw err;
@@ -425,7 +487,7 @@ async function execute(id: string, signal: AbortSignal): Promise<HandedOff> {
 		let cleanup: CleanupResult = { clean: false, removed: false };
 		if (record?.baseOid && project && errorCodeOf(err) !== "WORKSPACE_PATH_TAKEN") {
 			try {
-				cleanup = await cleanupCreation(project.path, record);
+				cleanup = await cleanupCreation(project, record);
 			} catch (cleanupErr) {
 				log.warn(`cleanup after the failed workspace creation ${id} failed`, cleanupErr);
 			}
@@ -456,7 +518,7 @@ async function discard(record: WorkspaceCreationRecord): Promise<void> {
 	discarding.add(record.id);
 	try {
 		const project = getProjects().find((candidate) => candidate.id === record.projectId);
-		if (project && holdsLeftovers(record) && !(await cleanupCreation(project.path, record)).clean)
+		if (project && holdsLeftovers(record) && !(await cleanupCreation(project, record)).clean)
 			throw new Error(`Could not remove the partial workspace at ${record.worktreePath}`);
 		deleteCreation(record.id);
 		emitCreation({ kind: "removed", removed: { id: record.id, projectId: record.projectId } });
@@ -516,6 +578,7 @@ export function startWorkspaceCreation(
 		name: plan.name,
 		branch: plan.branch,
 		worktreePath: plan.worktreePath,
+		managedRoot: plan.managedRoot,
 		baseBranch: plan.baseBranch,
 		state: "running",
 		phase: "preparing",

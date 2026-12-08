@@ -28,6 +28,9 @@ consumer that only understood open reviews reads a merged/closed row as a live P
 contracts spec pins `state` to `WORKSPACE_SETTLE_PROTOCOL_VERSION` and the host answers such a client's
 `workspace.openReview` with `null` for a merged or closed review.
 
+A settled SDK turn requests fresh branch metadata. A reliable empty lookup clears the stored review.
+The host retains the previous review when the provider fails, and checks the observed branch again before publication.
+
 ## Boundary
 
 - **Owns:** remote-host detection and bounded, asynchronous CLI lookup returning an `OpenBranchReview` or `null`, plus the short-lived memory of successful lookup answers.

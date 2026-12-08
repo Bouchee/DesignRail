@@ -24,7 +24,7 @@ re-anchoring, and package rendering.
   already-mutated) snapshot. Clear joins that creation flight before resolving its replacement, so a
   first `review.get` can never save an unannounced snapshot over the one Clear published.
   `freshSnapshot` re-reads the workspace **after** its git await: removal throws before anything
-  persists, while a changed diff identity (`worktreePath`, `baseBranch`, `diffBase`) retries base
+  persists, while a changed diff identity (`worktreePath`, `branch`, `baseBranch`, `diffBase`) retries base
   resolution rather than pinning the new review to the old target. Creation is the **only** await a
   snapshot pass may span: every load→mutate→persist over the open snapshot runs synchronously. Mutation
   helpers use an already-open snapshot immediately and await only when they must join lazy creation; they
