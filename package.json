@@ -1,7 +1,7 @@
 {
 	"name": "@thinkrail/monorepo",
 	"private": true,
-	"packageManager": "bun@1.4.4",
+	"packageManager": "bun@1.4.5",
 	"workspaces": {
 		"packages": [
 			"apps/*",
@@ -17,7 +17,7 @@
 			"@remixicon/react": "4.9.0",
 			"@pierre/highlights": "0.4.0",
 			"@tailwindcss/vite": "4.3.3",
-			"@types/bun": "1.4.4",
+			"@types/bun": "1.4.5",
 			"@types/react": "19.3.0",
 			"@types/react-dom": "19.3.0",
 			"astro": "7.4.4",

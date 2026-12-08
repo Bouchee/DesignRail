@@ -18,7 +18,7 @@ bug reports, include:
 
 ## Development setup
 
-Install [Bun](https://bun.sh) 1.4.4. The Astro 7.4 website build and typecheck require Node.js ≥ 22.23.4.
+Install [Bun](https://bun.sh) 1.4.5. The Astro 7.4 website build and typecheck require Node.js ≥ 22.23.4.
 For model calls, configure a Responses-compatible endpoint and model as described in the [development guide](README.md#develop-locally).
 
 ```bash
