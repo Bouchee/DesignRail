@@ -20,6 +20,7 @@ import { installDeepLinks } from "./shell/deepLink";
 import { initDiffWrapPersistence } from "./shell/diffWrapPreference";
 import { initMarkdownOutlinePersistence } from "./shell/markdownOutlinePreference";
 import { Shell } from "./shell/Shell";
+import { initTerminalCopyOnSelectPersistence } from "./shell/terminalCopyOnSelectPreference";
 import { DictationLayer } from "./speech";
 import { applyThemePreference, initializeThemes, readThemeHint } from "./themes";
 import {
@@ -45,6 +46,7 @@ initFilesTreePersistence();
 initSearchPreferences();
 initMarkdownOutlinePersistence();
 initDiffWrapPersistence();
+initTerminalCopyOnSelectPersistence();
 initArtifactsPersistence();
 initNavigation();
 installDeepLinks();

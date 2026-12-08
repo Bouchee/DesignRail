@@ -327,9 +327,10 @@ treatment.
   spare; a Windows bootstrap has no host deadline, so one that outlasts the wait reports a timeout while the
   host finishes and publishes the project. The native picker remains the local fast path and keeps its raised
   timeout because it waits on a human; if the host cannot present it, the rejection instead opens an
-  **Open project from host path** dialog carrying the reason and an autofocused path field. The dialog says
-  the path belongs to the computer running ThinkRail, accepts a host-absolute path or `~` / `~/…`, and
-  submits through this same open/inspect/init flow. **Enter host path…** is also always present beside Open
+  **Open project by path** dialog carrying the reason and an autofocused path field. The dialog says the
+  path belongs to the computer running DesignRail and `~/` refers to the home folder of the account
+  running DesignRail. It accepts a host-absolute path or `~` / `~/…` and submits through this same
+  open/inspect/init flow. **Enter folder path…** is also always present beside Open
   project in `AddProjectMenu`: a remote client cannot tell whether a successful native picker opened on an
   unseen host display, so recovery cannot be failure-only. Every open gesture starts one client-wide
   last-intent generation shared by both mounted `useOpenProject` instances. The flow rechecks that generation
@@ -518,7 +519,7 @@ project folder"; **project + no specs** → a spec-first **"Set up project"** (p
 "Start a new project", it's the only possible action; once a project is shown, opening another is the projects-rail **"+"** (the same
 dropdown), so Welcome stays the *work-in-this-project* surface. That card hangs the shared
 **`AddProjectMenu`** dropdown off it (same menu as the projects-rail "+": Start a new project… (when the
-caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter host
+caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter folder
 path… / Clone repository… (from `PROJECT_CLONE_PROTOCOL_VERSION`) / Recents). Recents is the store's `recentProjects`: one last-opened path list
 containing open + closed records with no status badge (the server omits closed records
 whose folders are gone); selecting either runs the shared open flow and lands at Project Home, with a
@@ -595,8 +596,9 @@ provides the absolute path preview and rejects existing destinations; only a pre
 fields enables submission, and clone validates again before writing. The dialog uses host Git credentials,
 not GitHub login. During cloning fields are locked, status is announced, and Cancel requests
 `project.cancelClone`; the original request settles only after process exit and cleanup. Cancel returns to
-the editable form, with values retained. Errors stay inline; cleanup failures explicitly require manual
-removal. Closing an idle dialog dismisses it, while Escape/backdrop cannot dismiss an active clone. Unmount
+the editable form, with values retained. Errors stay inline. Known project error codes and reasons are
+localized through `transport/errorText.ts`. Git diagnostics stay intact, and cleanup failures identify the
+folder that requires manual removal. Closing an idle dialog dismisses it, while Escape/backdrop cannot dismiss an active clone. Unmount
 requests cancellation. A reconnect replays the pending operation. Success adopts Project Home through the
 same last-intent fence as opening a local project, without starting a chat. A late result cannot steal a
 newer open-project selection.
@@ -984,6 +986,7 @@ a project picker, the prompt hero, and the reused
   info notice under the slider says so and points at variable fonts, and one that changes only one way says
   it moves in steps) and a **Code** sub-heading
   (Font picker listing monospaced fonts only; **Size**, 10–24 on the auto-save input pattern with − / +;
+  **Terminal size** (10–24, defaults to the code size when empty, applies to PTY and command output),
   **Ligatures**), and an **Advanced** disclosure with Interface and Code **fallback fonts** as chips added
   through the same picker. A row whose value differs from its default carries a reset button named for its
   setting. The props-driven picker (`FontPicker.tsx`) groups Built-in / Custom / Installed, draws each name
@@ -1074,7 +1077,8 @@ a project picker, the prompt hero, and the reused
   whichever text field has focus;
   **`TerminalSettings`** — a **Scrollback** segmented control (`store.terminalReplayKb`, five presets from
   Off to 1 MB; a valid non-preset host value selects none rather than a wrong preset;
-  `settings.update { terminalReplayKb }`, applies to terminals opened from now on) and, on
+  `settings.update { terminalReplayKb }`, applies to terminals opened from now on), a device-local
+  **Copy on select** switch (off by default, applies to open tabs), and, on
   Windows hosts at `protocolVersion >= WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION`, a **Windows shell** picker
   (Auto / PowerShell 7 (pwsh) / Windows PowerShell / Command Prompt,
   `settings.update { terminalWindowsShell }` — see `submodule-server-terminal`'s shell-selection decision
@@ -2529,6 +2533,12 @@ menu has closed, because a closing menu returns focus to its row; disabled
   `MarkdownPreview` retains the document typography, frontmatter stripping, alerts, Mermaid rendering,
   source-line stamps, review commenting, and bounded reading measure described above. These are renderer
   behavior, not dispatch policy.
+- **Terminal selection and navigation.** When enabled in Terminal settings, copy-on-select writes to the
+  clipboard once a primary-button selection finishes. Cached path lookups and visible links belong to
+  the current connection, PTY attachment and terminal output line. Cmd+click on Apple platforms or
+  Ctrl+click elsewhere opens a printed HTTP(S) link or a host-confirmed worktree path. Files use the common
+  file/line entry point and folders reveal via Files, including compacted folder rows. Ordinary clicks and
+  drag selection keep their terminal behavior.
 - **Terminal renderer + font measurement.** `TerminalInstance` runs xterm's **default DOM renderer** on
   purpose — `addon-webgl` is *not* loaded, and loading it would be a regression (see `architecture.md`
   Decision #11: the DOM renderer is a prerequisite for touch, and `WebglAddon.dispose()` leaks its WebGL2
@@ -2547,7 +2557,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   the pane; on expiry the stale relayout is neutralized first (disposing the addon skips its re-measuring
   `fontFamily` toggle), so a font that finishes loading late cannot re-lay-out an already-attached terminal.
   A **font settings change** is the one later re-measure: through `@thinkrail/ui/fonts`' `watchFont` the
-  terminal resolves the generated `.tr-code-block` style (family, code size, weight), waits for that face to
+  terminal resolves the generated `.tr-code-terminal` style (family, terminal size, weight), waits for that face to
   load, sets the three options and re-fits, which resyncs the PTY grid. Only the latest change applies; one
   that leaves family, size and weight alone is skipped unless the custom face set changed (a replaced file
   keeps its family name but not its metrics), and a ligatures-only change never re-measures. Each apply sets

@@ -114,7 +114,8 @@ The replay cache defaults to 512 live entries, 2048 tracked entries and a 16 MiB
 budget. Overflow refuses new work. An oversized result may be sent once but is remembered as executed
 without retaining its answer; its replay reports that the answer is unavailable, never re-executes.
 Method diagnostics log only known method names or fixed `unknown method`, never raw parameters or
-unregistered names. Handler errors return a typed failure and a coded error where supplied.
+unregistered names. Handler errors return the original failure text with the supplied code and optional
+structured details. Replayed failures preserve the same response.
 
 ## Outbound backpressure
 
@@ -224,6 +225,10 @@ transcripts; historical message text grants no access. History
 scope labels/readers are injected by host, as are search readers and filesystem preflight checks.
 Settings changes persist in their owner and broadcast a full merged config. Layout/focus/placement
 stay frontend-local. Native actions remain in their own services rather than agent/Git/PTY execution.
+
+Terminal path lookup checks the caller's PTY attachment before and after resolving a bounded batch. The
+foreground and shell working directories and the worktree root provide lookup bases. Only existing files
+and folders owned by that worktree become links. Path lookups leave activity unchanged.
 
 Terminal output uses addressed sends, bounded batching and a backpressure latch. Drain is the fast
 resume path; a one-second reconciler also resumes latched clients whose buffered byte count is zero,

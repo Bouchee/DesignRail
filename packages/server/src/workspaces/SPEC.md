@@ -371,6 +371,8 @@ Preparation, checkout, registration and cleanup verify the target against the pi
   `O_EXCL` refuses to follow a symlink, but Windows' exclusive create (`CREATE_NEW`) follows the reparse
   point and would write outside the checkout. Seeding fills the gap, never overwrites (pinned by
   regression tests, the symlink one wherever the host may create symlinks).
+- **`matchWorkspacePaths(paths)`** checks the deepest current owner of each path in input order,
+  sharing physical-root and filesystem-case lookups for the batch. It leaves workspace records unchanged.
 - **`resolveWorkspacePath(path)`** (**async**; the wire's `workspace.resolvePath`, v122) — the one answer to
   "which open workspace holds this absolute path" for any client holding a path from outside the app's own
   trees: desktop `raildesign://` deep links now, terminal path links next, and they reuse it rather than
@@ -413,7 +415,7 @@ Preparation, checkout, registration and cleanup verify the target against the pi
   `setWorkspaceCreationHandoff`, `CreationHandoff`,
   `setWorkspaceCreationPublisher`, `WorkspaceCreationEvent`, `creationOwnsPath`, `listExistingWorktrees`,
   `openExistingWorktree`, `withRefResourcePreview`,
-  `listWorkspaces`, `listWorkspaceRecords`, `listAllWorkspaceRecords`, `resolveWorkspacePath`, `forgetWorkspace`,
+  `listWorkspaces`, `listWorkspaceRecords`, `listAllWorkspaceRecords`, `matchWorkspacePaths`, `resolveWorkspacePath`, `forgetWorkspace`,
   `reclaimWorktree`, `removeWorkspace`,
   `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
   `completeInitialTerminalReservation`, `ensureWorkspaceScratchDir`, `setWorkspacePublisher`,

@@ -59,11 +59,17 @@ function remainder(realRoot: string, target: string, foldCase: boolean): string 
 	return target[realRoot.length] === sep ? target.slice(realRoot.length + 1) : null;
 }
 
-async function within(realRoot: string, target: string): Promise<string | null> {
+type FoldsCase = (realRoot: string) => Promise<boolean>;
+
+async function within(
+	realRoot: string,
+	target: string,
+	foldsCase: FoldsCase,
+): Promise<string | null> {
 	const exact = remainder(realRoot, target, false);
 	if (exact !== null) return exact;
 	const folded = remainder(realRoot, target, true);
-	return folded !== null && (await caseInsensitiveAt(realRoot)) ? folded : null;
+	return folded !== null && (await foldsCase(realRoot)) ? folded : null;
 }
 
 function candidates(): Candidate[] {
@@ -90,21 +96,44 @@ async function ensuredDefault(project: Project): Promise<Workspace | null> {
 	return rows.find((workspace) => workspace.kind === "default") ?? null;
 }
 
-export async function resolveWorkspacePath(path: string): Promise<WorkspacePathMatch | null> {
-	if (
-		typeof path !== "string" ||
-		path.length > NATIVE_OPEN_FILE_LIMITS.fileLength ||
-		/\p{Cc}/u.test(path) ||
-		!isAbsolute(path) ||
-		(process.platform === "win32" &&
-			path
+interface WorkspacePathOwner extends Candidate {
+	relativePath: string;
+}
+
+function validPath(path: string): boolean {
+	return (
+		typeof path === "string" &&
+		path.length <= NATIVE_OPEN_FILE_LIMITS.fileLength &&
+		!/\p{Cc}/u.test(path) &&
+		isAbsolute(path) &&
+		(process.platform !== "win32" ||
+			!path
 				.slice(win32.parse(path).root.length)
-				.split(/[\\/]/)
-				.some((part) => isWindowsDeviceName(part.split(":")[0] ?? ""))) ||
-		path.split(/[\\/]/).some((part) => part === ".." || part.toLowerCase() === ".git") ||
-		/^[/\\]{2}[?.][/\\]|^[/\\]\?\?[/\\]/.test(path)
-	)
-		return null;
+				.split(/[/\\]/)
+				.some((part) => isWindowsDeviceName(part.split(":")[0] ?? ""))) &&
+		!path.split(/[/\\]/).some((part) => part === ".." || part.toLowerCase() === ".git") &&
+		!/^[/\\]{2}[?.][/\\]|^[/\\]\?\?[/\\]/.test(path)
+	);
+}
+
+function networkShare(path: string): string | null {
+	const root = win32.parse(path).root.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
+	return root.startsWith("\\\\") ? root : null;
+}
+
+function isCurrent(owner: Candidate, current = candidates()): boolean {
+	return current.some(
+		(candidate) =>
+			candidate.project.id === owner.project.id &&
+			candidate.workspace?.id === owner.workspace?.id &&
+			candidate.root === owner.root,
+	);
+}
+
+export async function matchWorkspacePaths(
+	paths: readonly string[],
+): Promise<(WorkspacePathOwner | null)[]> {
+	if (!paths.some(validPath)) return paths.map(() => null);
 	const listed = candidates();
 	const realRoots = new Map<string, Promise<string | null>>();
 	for (const { root } of listed) {
@@ -114,65 +143,70 @@ export async function resolveWorkspacePath(path: string): Promise<WorkspacePathM
 				realpath(root).catch(() => null),
 			);
 	}
-	if (process.platform === "win32") {
-		const share = (value: string) => {
-			const root = win32.parse(value).root.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase();
-			return root.startsWith("\\\\") ? root : null;
-		};
-		const targetShare = share(path);
-		if (/^[/\\]{2}/.test(path) && targetShare === null) return null;
-		if (
-			targetShare &&
-			!(
-				await Promise.all(
-					listed.map(
-						async ({ root }) =>
-							share(root) === targetShare ||
-							share((await realRoots.get(root)) ?? "") === targetShare,
-					),
+	const folding = new Map<string, Promise<boolean>>();
+	const foldsCase: FoldsCase = (realRoot) => {
+		let folds = folding.get(realRoot);
+		if (!folds) {
+			folds = caseInsensitiveAt(realRoot);
+			folding.set(realRoot, folds);
+		}
+		return folds;
+	};
+	const owners = await Promise.all(
+		paths.map(async (path) => {
+			if (!validPath(path)) return null;
+			if (process.platform === "win32" && /^[/\\]{2}/.test(path)) {
+				const share = networkShare(path);
+				if (
+					share === null ||
+					!(
+						await Promise.all(
+							[...realRoots].map(
+								async ([root, physical]) =>
+									networkShare(root) === share || networkShare((await physical) ?? "") === share,
+							),
+						)
+					).some(Boolean)
 				)
-			).some(Boolean)
-		)
-			return null;
-	}
-	const target = await realThroughAncestors(resolve(path));
-	if (target === null) return null;
-	const matches = await Promise.all(
-		listed.map(async (candidate) => {
-			const real = (await realRoots.get(candidate.root)) ?? null;
-			const rest = real === null ? null : await within(real, target);
-			return real === null || rest === null ? null : { ...candidate, real, rest };
+					return null;
+			}
+			const target = await realThroughAncestors(resolve(path));
+			if (target === null) return null;
+			const matches = await Promise.all(
+				listed.map(async (candidate) => {
+					const real = (await realRoots.get(candidate.root)) ?? null;
+					if (real === null) return null;
+					const rest = await within(real, target, foldsCase);
+					return rest === null ? null : { ...candidate, real, rest };
+				}),
+			);
+			let best: (typeof matches)[number] = null;
+			for (const match of matches) {
+				if (match && (!best || match.real.length > best.real.length)) best = match;
+			}
+			if (!best || best.rest === "") return null;
+			const segments = best.rest.split(sep);
+			if (segments.some((segment) => segment.toLowerCase() === ".git")) return null;
+			return {
+				project: best.project,
+				workspace: best.workspace,
+				root: best.root,
+				relativePath: segments.join("/"),
+			};
 		}),
 	);
-	let best: (typeof matches)[number] = null;
-	for (const match of matches) {
-		if (match && (!best || match.real.length > best.real.length)) best = match;
-	}
-	if (!best || best.rest === "") return null;
-	const winner = best;
-	const segments = best.rest.split(sep);
-	if (segments.some((segment) => segment.toLowerCase() === ".git")) return null;
-	const current = candidates().find(
-		(candidate) =>
-			candidate.project.id === winner.project.id &&
-			candidate.workspace?.id === winner.workspace?.id &&
-			candidate.root === winner.root,
-	);
-	if (!current) return null;
-	const workspace = current.workspace ?? (await ensuredDefault(current.project));
-	if (!workspace) return null;
-	if (
-		!candidates().some(
-			(candidate) =>
-				candidate.project.id === current.project.id &&
-				candidate.workspace?.id === workspace.id &&
-				candidate.root === workspace.worktreePath,
-		)
-	)
-		return null;
+	const current = candidates();
+	return owners.map((owner) => (owner && isCurrent(owner, current) ? owner : null));
+}
+
+export async function resolveWorkspacePath(path: string): Promise<WorkspacePathMatch | null> {
+	const [owner] = await matchWorkspacePaths([path]);
+	if (!owner) return null;
+	const workspace = owner.workspace ?? (await ensuredDefault(owner.project));
+	if (!workspace || !isCurrent({ ...owner, workspace, root: workspace.worktreePath })) return null;
 	return {
 		workspaceId: workspace.id,
-		projectId: best.project.id,
-		relativePath: segments.join("/"),
+		projectId: owner.project.id,
+		relativePath: owner.relativePath,
 	};
 }

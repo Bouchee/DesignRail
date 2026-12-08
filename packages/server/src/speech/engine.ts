@@ -7,6 +7,7 @@ import { logger } from "../log";
 import { runBounded, type Supervised, spawnSupervised } from "../subprocess";
 import type { EngineInputs } from "./install";
 import { engineRecordsDir } from "./layout";
+import { collectStaleModelAliases, type PreparedModelPath, prepareModelPath } from "./modelPath";
 import { setEngineState } from "./status";
 
 const log = logger("speech");
@@ -54,6 +55,7 @@ class EngineRun {
 	readonly controller = new AbortController();
 	child: Supervised | null = null;
 	endpoint: EngineEndpoint | null = null;
+	private cleanupModelAlias?: () => void;
 	readonly ready: Promise<EngineEndpoint>;
 	readonly key: string;
 
@@ -70,6 +72,8 @@ class EngineRun {
 		const port = await findFreePort(0, HOST, 0);
 		if (signal.aborted) throw engineFailed("the speech engine start was cancelled");
 		const apiKey = randomUUID();
+		const prepared = preparePath(inputs.modelPath);
+		this.cleanupModelAlias = prepared.cleanup;
 		const child = spawnSupervised(
 			[
 				inputs.bin,
@@ -82,11 +86,12 @@ class EngineRun {
 				apiKey,
 				"--no-ui",
 				"--asr-model",
-				inputs.modelPath,
+				prepared.path,
 			],
 			{ exitWithParent: true },
 		);
 		this.child = child;
+		void child.exited.then(prepared.cleanup);
 		recordWindowsEngine(child.pid);
 		try {
 			await waitReady(child, port, apiKey, signal);
@@ -113,7 +118,9 @@ class EngineRun {
 	/** Kills synchronously on POSIX (the group signal precedes the first await), then waits for exit. */
 	async shutdown(): Promise<void> {
 		this.controller.abort();
-		await this.child?.stop();
+		const stopping = this.child?.stop();
+		this.cleanupModelAlias?.();
+		await stopping;
 		await this.ready.catch(() => {});
 	}
 }
@@ -138,9 +145,15 @@ function processAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 		return true;
-	} catch {
-		return false;
+	} catch (err) {
+		return !(err instanceof Error && Reflect.get(err, "code") === "ESRCH");
 	}
+}
+
+function isStaleOwner(owner: number): boolean {
+	return (
+		Number.isSafeInteger(owner) && owner > 0 && (owner === process.pid || !processAlive(owner))
+	);
 }
 
 /**
@@ -156,9 +169,7 @@ export async function reapEngineRecords(stop: (pid: number) => Promise<void>): P
 	}
 	const orphans: number[] = [];
 	for (const name of names) {
-		const owner = Number(name.replace(/\.pid$/, ""));
-		if (!name.endsWith(".pid") || !Number.isSafeInteger(owner) || owner <= 0) continue;
-		if (owner !== process.pid && processAlive(owner)) continue;
+		if (!name.endsWith(".pid") || !isStaleOwner(Number(name.slice(0, -4)))) continue;
 		const file = join(engineRecordsDir(), name);
 		let pid: number;
 		try {
@@ -190,13 +201,20 @@ async function stopWindowsEngine(pid: number): Promise<void> {
 }
 
 export async function reapOrphanEngine(): Promise<void> {
-	if (process.platform === "win32") await reapEngineRecords(stopWindowsEngine);
+	if (process.platform !== "win32") return;
+	const cleanup = collectStaleModelAliases(isStaleOwner);
+	try {
+		await reapEngineRecords(stopWindowsEngine);
+	} finally {
+		cleanup();
+	}
 }
 
 let current: EngineRun | null = null;
 let holds = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let idleMs = ENGINE_IDLE_MS;
+let preparePath: (modelPath: string) => PreparedModelPath = prepareModelPath;
 
 function clearIdle(): void {
 	if (idleTimer) clearTimeout(idleTimer);
@@ -279,7 +297,12 @@ export function enginePidForTests(): number | null {
 	return current?.child?.pid ?? null;
 }
 
+export function setPrepareModelPathForTests(prepare: typeof preparePath): void {
+	preparePath = prepare;
+}
+
 export function resetEngineForTests(): void {
 	holds = 0;
 	idleMs = ENGINE_IDLE_MS;
+	preparePath = prepareModelPath;
 }

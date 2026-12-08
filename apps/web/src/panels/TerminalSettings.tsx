@@ -6,7 +6,8 @@ import { toast, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 import { SegmentedControl, type SegmentedControlOption } from "./SegmentedControl";
 import { SettingsRadioCards, type SettingsRadioChoice } from "./SettingsRadioCards";
-import { SETTINGS_ROWS_CONTAINER } from "./SettingsRow";
+import { SETTINGS_ROWS_CONTAINER, SettingsRow } from "./SettingsRow";
+import { SettingsSwitch } from "./SettingsSwitch";
 
 type ScrollbackOption = "0" | "16" | "64" | "256" | "1024";
 
@@ -108,6 +109,8 @@ export function WindowsShellSettings({
 export function TerminalSettings() {
 	const t = useT();
 	const replayKb = useAppStore((s) => s.terminalReplayKb);
+	const copyOnSelect = useAppStore((s) => s.terminalCopyOnSelect);
+	const setCopyOnSelect = useAppStore((s) => s.setTerminalCopyOnSelect);
 	const windowsShell = useAppStore((s) => s.terminalWindowsShell);
 	const hostPlatform = useAppStore((s) => s.hostPlatform);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
@@ -156,6 +159,19 @@ export function TerminalSettings() {
 				/>
 			</fieldset>
 
+			<SettingsRow
+				settingId="terminal-copy-on-select"
+				label={t("settings.terminal.copyOnSelect.label")}
+				description={t("settings.terminal.copyOnSelect.description")}
+				control={
+					<SettingsSwitch
+						checked={copyOnSelect}
+						label={t("settings.terminal.copyOnSelect.label")}
+						testId="terminal-copy-on-select"
+						onChange={setCopyOnSelect}
+					/>
+				}
+			/>
 			<WindowsShellSettings
 				platform={hostPlatform}
 				protocolVersion={protocolVersion}

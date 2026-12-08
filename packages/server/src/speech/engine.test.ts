@@ -19,10 +19,12 @@ import {
 	reapEngineRecords,
 	resetEngineForTests,
 	setEngineIdleMsForTests,
+	setPrepareModelPathForTests,
 	stopEngine,
 	writeEngineRecord,
 } from "./engine";
 import { engineRecordsDir } from "./layout";
+import { prepareModelPath } from "./modelPath";
 import { resetSpeechStatusForTests, speechStatus } from "./status";
 
 const posix = process.platform !== "win32";
@@ -53,6 +55,7 @@ afterEach(async () => {
 	observeLoggedErrors(null);
 	await stopEngine();
 	delete process.env.FAKE_SPEECH_FAIL_START;
+	delete process.env.FAKE_SPEECH_MODEL_BODY;
 	delete process.env.FAKE_SPEECH_START_DELAY_MS;
 	resetEngineForTests();
 	resetSpeechStatusForTests();
@@ -81,6 +84,38 @@ test.skipIf(!posix)("the engine starts on loopback behind a per-launch api key",
 		headers: { Authorization: `Bearer ${endpoint.apiKey}` },
 	});
 	expect(authed.status).toBe(200);
+});
+
+test.skipIf(!posix)(
+	"the engine opens the prepared model and removes its alias on stop",
+	async () => {
+		const modelPath = join(dir, "模型.gguf");
+		writeFileSync(modelPath, "synthetic model");
+		process.env.FAKE_SPEECH_MODEL_BODY = "synthetic model";
+		const prepared = prepareModelPath(modelPath, { platform: "win32", bases: [dir] });
+		expect(prepared.path).not.toBe(modelPath);
+		setPrepareModelPathForTests(() => prepared);
+		await ensureEngine(inputs(modelPath));
+		expect(existsSync(prepared.path)).toBe(true);
+		const stopping = stopEngine();
+		expect(existsSync(prepared.path)).toBe(false);
+		await stopping;
+		expect(readFileSync(modelPath, "utf8")).toBe("synthetic model");
+	},
+);
+
+test.skipIf(!posix)("an engine that exits during startup leaves the source model", async () => {
+	const modelPath = join(dir, "启动失败.gguf");
+	writeFileSync(modelPath, "synthetic model");
+	const prepared = prepareModelPath(modelPath, { platform: "win32", bases: [dir] });
+	expect(prepared.path).not.toBe(modelPath);
+	setPrepareModelPathForTests(() => prepared);
+	process.env.FAKE_SPEECH_FAIL_START = "1";
+	await expect(ensureEngine(inputs(modelPath))).rejects.toMatchObject({
+		code: "SPEECH_ENGINE_FAILED",
+	});
+	expect(existsSync(prepared.path)).toBe(false);
+	expect(readFileSync(modelPath, "utf8")).toBe("synthetic model");
 });
 
 test.skipIf(!posix)("the same inputs reuse the engine and a new model replaces it", async () => {

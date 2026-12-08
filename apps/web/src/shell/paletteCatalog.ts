@@ -89,6 +89,7 @@ export interface PaletteCatalogDeps {
 	readonly nativeShortcuts: boolean;
 	readonly keybindings: ResolvedKeybindings;
 	readonly pageZoom: NativePageZoomBridge | null;
+	readonly pageZoomValue: number | null;
 	readonly findInFilesAvailable: boolean;
 	readonly changesAvailable: boolean;
 	readonly centerGroupCount: number;
@@ -303,7 +304,7 @@ function focusCommands(deps: PaletteCatalogDeps): Command[] {
 	return commands;
 }
 
-function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
+function pageZoomCommands({ t, pageZoom, pageZoomValue }: PaletteCatalogDeps): Command[] {
 	if (!pageZoom) return [];
 	return [
 		{
@@ -313,7 +314,7 @@ function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
 			icon: RiZoomInLine,
 			keywords: ["zoom", "bigger", "larger", "scale"],
 			shortcut: DESKTOP_KEYS.zoomIn,
-			run: () => pageZoom.request("in"),
+			run: () => pageZoom.request("in", "palette"),
 		},
 		{
 			id: "view.zoomOut",
@@ -322,7 +323,7 @@ function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
 			icon: RiZoomOutLine,
 			keywords: ["zoom", "smaller", "scale"],
 			shortcut: DESKTOP_KEYS.zoomOut,
-			run: () => pageZoom.request("out"),
+			run: () => pageZoom.request("out", "palette"),
 		},
 		{
 			id: "view.zoomReset",
@@ -331,7 +332,14 @@ function pageZoomCommands({ t, pageZoom }: PaletteCatalogDeps): Command[] {
 			icon: RiResetLeftLine,
 			keywords: ["zoom", "actual size", "100%", "scale"],
 			shortcut: DESKTOP_KEYS.zoomReset,
-			run: () => pageZoom.request("reset"),
+			...(pageZoomValue === null
+				? {}
+				: {
+						badge: t("settings.appearance.zoom.value", {
+							percent: Math.round(pageZoomValue * 100),
+						}),
+					}),
+			run: () => pageZoom.request("reset", "palette"),
 		},
 	];
 }

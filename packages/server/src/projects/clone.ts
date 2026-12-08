@@ -1,7 +1,12 @@
 import { lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { isWindowsDeviceName, type Project, type WsParams } from "@thinkrail/contracts";
+import {
+	isWindowsDeviceName,
+	type Project,
+	type WsErrorReasons,
+	type WsParams,
+} from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { gitAsync } from "../git";
 import {
@@ -15,27 +20,33 @@ const CLONE_TIMEOUT_MS = 30 * 60_000;
 const activeClones = new Map<string, Map<string, AbortController>>();
 type CloneInput = Omit<WsParams<"project.clone">, "operationId">;
 
-function invalid(message: string): never {
-	throw new CodedError("PROJECT_CLONE_INVALID", message);
+function invalid(
+	reason: WsErrorReasons["PROJECT_CLONE_INVALID"],
+	message: string,
+	params?: Record<string, string>,
+): never {
+	throw new CodedError("PROJECT_CLONE_INVALID", message, { reason, ...(params ? { params } : {}) });
 }
 
 function repositoryUrl(value: string): string {
-	if (typeof value !== "string" || value.length > 8192) invalid("Enter a Git repository URL.");
+	if (typeof value !== "string" || value.length > 8192)
+		invalid("url-required", "Enter a Git repository URL.");
 	const url = value.trim();
-	if (!url || /[\\\s\p{Cc}]/u.test(url)) invalid("Enter a valid Git repository URL.");
+	if (!url || /[\\\s\p{Cc}]/u.test(url))
+		invalid("url-invalid", "Enter a valid Git repository URL.");
 	if (!url.includes("://") && /^(?:[\w.-]+@)?[a-zA-Z0-9][\w.-]*:[^\s]+$/.test(url)) {
 		if (/^[a-zA-Z]:/.test(url) || url.includes("::"))
-			invalid("Use a file URL for a local repository.");
+			invalid("url-local-path", "Use a file URL for a local repository.");
 		return url;
 	}
 	let parsed: URL;
 	try {
 		parsed = new URL(url);
 	} catch {
-		return invalid("Use an HTTP(S), SSH, Git or file repository URL.");
+		return invalid("url-protocol", "Use an HTTP(S), SSH, Git or file repository URL.");
 	}
 	if (!["https:", "http:", "ssh:", "git:", "file:"].includes(parsed.protocol))
-		invalid("Use an HTTP(S), SSH, Git or file repository URL.");
+		invalid("url-protocol", "Use an HTTP(S), SSH, Git or file repository URL.");
 	if (
 		parsed.password ||
 		parsed.search ||
@@ -43,6 +54,7 @@ function repositoryUrl(value: string): string {
 		(parsed.username && parsed.protocol !== "ssh:")
 	)
 		invalid(
+			"url-credentials",
 			"Use a URL without credentials, query parameters or fragments. Configure credentials in Git on the host.",
 		);
 	if (
@@ -50,16 +62,16 @@ function repositoryUrl(value: string): string {
 		parsed.pathname === "/" ||
 		(parsed.protocol !== "file:" && !parsed.hostname)
 	)
-		invalid("The URL must include a repository path.");
+		invalid("url-path-missing", "The URL must include a repository path.");
 	if (parsed.protocol === "file:" && parsed.hostname && parsed.hostname !== "localhost")
-		invalid("A file URL must refer to a local repository.");
+		invalid("url-file-remote", "A file URL must refer to a local repository.");
 	return url;
 }
 
 export function inspectCloneDestination(parentPath: string, requestedName: string): string {
 	if (typeof parentPath !== "string" || !parentPath.trim() || parentPath.includes("\0"))
-		invalid("Choose a parent folder on the host.");
-	if (typeof requestedName !== "string") invalid("Enter a folder name.");
+		invalid("parent-required", "Choose a parent folder on the host.");
+	if (typeof requestedName !== "string") invalid("name-required", "Enter a folder name.");
 	const name = requestedName.trim();
 	if (
 		!name ||
@@ -70,16 +82,17 @@ export function inspectCloneDestination(parentPath: string, requestedName: strin
 		/[. ]$/.test(name) ||
 		isWindowsDeviceName(name)
 	)
-		invalid("Enter a single valid folder name, without path separators.");
+		invalid("name-invalid", "Enter a single valid folder name, without path separators.");
 	const resolved = resolveProjectPath(parentPath.trim());
 	assertOutsideChatsRoot(join(resolved, name), "used as a clone destination");
 	let parent: string;
 	try {
 		parent = realpathSync.native(resolved);
 	} catch {
-		invalid("Choose a parent folder on the host.");
+		invalid("parent-required", "Choose a parent folder on the host.");
 	}
-	if (!statSync(parent).isDirectory()) invalid("The parent path is not a folder.");
+	if (!statSync(parent).isDirectory())
+		invalid("parent-not-folder", "The parent path is not a folder.");
 	const path = join(parent, name);
 	assertProjectPathAllowed(path);
 	try {
@@ -88,7 +101,7 @@ export function inspectCloneDestination(parentPath: string, requestedName: strin
 		if (error instanceof Error && "code" in error && error.code === "ENOENT") return path;
 		throw error;
 	}
-	return invalid(`Destination already exists: ${path}`);
+	return invalid("destination-exists", `Destination already exists: ${path}`, { path });
 }
 
 function cloneDiagnostic(text: string): string {
@@ -126,14 +139,14 @@ export async function cloneProject(
 		input.depth !== undefined &&
 		(!Number.isInteger(input.depth) || input.depth < 1 || input.depth > 2_147_483_647)
 	)
-		invalid("Clone depth must be a positive integer.");
+		invalid("depth-invalid", "Clone depth must be a positive integer.");
 	const path = inspectCloneDestination(input.parentPath, input.name);
 	if (signal?.aborted) return null;
 	try {
 		mkdirSync(path);
 	} catch (error) {
 		if (error instanceof Error && "code" in error && error.code === "EEXIST")
-			invalid(`Destination already exists: ${path}`);
+			invalid("destination-exists", `Destination already exists: ${path}`, { path });
 		throw error;
 	}
 	const reserved = lstatSync(path);
@@ -186,7 +199,11 @@ export async function cloneProject(
 		checkout = null;
 	}
 	if (!checkout || checkout.dev !== reserved.dev || checkout.ino !== reserved.ino)
-		throw new CodedError("PROJECT_CLONE_FAILED", "The clone destination changed during the clone.");
+		throw new CodedError(
+			"PROJECT_CLONE_FAILED",
+			"The clone destination changed during the clone.",
+			{ reason: "destination-changed" },
+		);
 	return openProject(path);
 }
 
@@ -195,13 +212,14 @@ export async function startProjectClone(
 	clientKey: string,
 ): Promise<Project | null> {
 	if (typeof input.operationId !== "string" || !/^[\w-]{1,100}$/.test(input.operationId))
-		invalid("Invalid clone operation id.");
+		invalid("operation-invalid", "Invalid clone operation id.");
 	let owned = activeClones.get(clientKey);
 	if (!owned) {
 		owned = new Map();
 		activeClones.set(clientKey, owned);
 	}
-	if (owned.has(input.operationId)) invalid("This clone operation is already running.");
+	if (owned.has(input.operationId))
+		invalid("operation-running", "This clone operation is already running.");
 	const controller = new AbortController();
 	owned.set(input.operationId, controller);
 	try {

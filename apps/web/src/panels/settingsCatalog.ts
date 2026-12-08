@@ -9,11 +9,13 @@ import {
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	THEME_SYSTEM_PROTOCOL_VERSION,
 	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
 	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
+import { readNativePageZoomBridge } from "@/lib";
 import { SettingsSection, selectActiveWorkspace, type useAppStore } from "@/store";
 import type { SettingsNavGroup } from "./settingsNav";
 
@@ -22,6 +24,7 @@ interface SettingVisibility {
 	systemTheme: boolean;
 	themeFolder: boolean;
 	fontFolder: boolean;
+	desktopZoom: boolean;
 	localeFolder: boolean;
 	voiceFiles: boolean;
 }
@@ -46,6 +49,7 @@ export function selectSettingsCatalogContext(
 			(state.protocolVersion ?? 0) >= THEME_SYSTEM_PROTOCOL_VERSION && state.themeMode === "system",
 		themeFolder: state.userThemes !== null,
 		fontFolder: state.userFonts !== null,
+		desktopZoom: readNativePageZoomBridge() !== null,
 		localeFolder: Boolean(state.localLocales?.dir),
 		voiceFiles: (state.speech?.diskBytes ?? 0) > 0,
 	};
@@ -172,6 +176,14 @@ const SETTINGS: readonly SettingEntry[] = [
 		label: "settings.appearance.themeMode",
 	},
 	{
+		id: "interface-zoom",
+		section: SettingsSection.Appearance,
+		label: "settings.appearance.zoom.label",
+		description: "settings.catalog.interfaceZoom.description",
+		keywords: ["zoom", "scale", "magnify"],
+		visibleWhen: "desktopZoom",
+	},
+	{
 		id: "contrast",
 		section: SettingsSection.Appearance,
 		label: "settings.appearance.contrastLevel",
@@ -225,6 +237,14 @@ const SETTINGS: readonly SettingEntry[] = [
 		label: "settings.appearance.customFonts.folder",
 		requiresProtocolVersion: FONTS_PROTOCOL_VERSION,
 		visibleWhen: "fontFolder",
+	},
+	{
+		id: "terminal-font-size",
+		section: SettingsSection.Appearance,
+		label: "settings.catalog.terminalSize.label",
+		description: "settings.appearance.fonts.terminalSizeDescription",
+		keywords: ["font size", "pixels", "xterm"],
+		requiresProtocolVersion: TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	},
 	{
 		id: "ligatures",
@@ -388,6 +408,13 @@ const SETTINGS: readonly SettingEntry[] = [
 		section: SettingsSection.Terminal,
 		label: "settings.terminal.scrollback.title",
 		description: "settings.terminal.scrollback.description",
+	},
+	{
+		id: "terminal-copy-on-select",
+		section: SettingsSection.Terminal,
+		label: "settings.terminal.copyOnSelect.label",
+		description: "settings.terminal.copyOnSelect.description",
+		keywords: ["clipboard", "selection"],
 	},
 	{
 		id: "double-shift",

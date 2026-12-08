@@ -17,6 +17,7 @@ export {
 	resolveWorktreeFile,
 	resolveWorktreePath,
 	workspaceRelativePath,
+	worktreeEntryKind,
 } from "./files";
 export {
 	copyWorktreeEntry,

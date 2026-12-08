@@ -10,6 +10,9 @@ import {
 	type FontChoice,
 	type FontRole,
 	isCodeFontSize,
+	isTerminalFontSize,
+	TERMINAL_FONT_SIZE,
+	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import { T, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
@@ -68,12 +71,14 @@ function WithReset({
 	dirty,
 	label,
 	disabled = false,
+	testId,
 	onReset,
 	children,
 }: {
 	dirty: boolean;
 	label: string;
 	disabled?: boolean;
+	testId?: string;
 	onReset: () => void;
 	children: ReactNode;
 }) {
@@ -87,6 +92,7 @@ function WithReset({
 					size="m"
 					variant="ghost"
 					disabled={disabled}
+					data-testid={testId}
 					onClick={onReset}
 				/>
 			) : (
@@ -96,7 +102,13 @@ function WithReset({
 	);
 }
 
-export function FontPreview({ codeFontSize }: { codeFontSize: number }) {
+export function FontPreview({
+	codeFontSize,
+	terminalFontSize,
+}: {
+	codeFontSize: number;
+	terminalFontSize: number | null;
+}) {
 	const t = useT();
 	return (
 		<div
@@ -149,9 +161,11 @@ export function FontPreview({ codeFontSize }: { codeFontSize: number }) {
 				</div>
 				<div className="flex min-w-0 flex-col gap-4">
 					<span className="text-text-subtle tr-text-eyebrow">
-						{t("settings.appearance.fonts.preview.terminal", { size: codeFontSize })}
+						{t("settings.appearance.fonts.preview.terminal", {
+							size: terminalFontSize ?? codeFontSize,
+						})}
 					</span>
-					<pre className="tr-code-block m-0 overflow-x-auto rounded-sm bg-container-terminal-bg p-8 text-text-default">
+					<pre className="tr-code-terminal m-0 overflow-x-auto rounded-sm bg-container-terminal-bg p-8 text-text-default">
 						{TERMINAL_SAMPLE.join("\n")}
 					</pre>
 				</div>
@@ -346,11 +360,72 @@ function CodeSizeRow({
 	);
 }
 
+export function TerminalSizeRow() {
+	const protocolVersion = useAppStore((state) => state.protocolVersion);
+	const codeFontSize = useAppStore((state) => state.codeFontSize);
+	const value = useAppStore((state) => state.terminalFontSize);
+	const t = useT();
+	const size = TERMINAL_FONT_SIZE;
+	const { invalid, submit, inputProps } = useSettingsDraft({
+		saved: value === null ? "" : String(value),
+		isValid: (next) => next === "" || (/^\d+$/.test(next) && isTerminalFontSize(Number(next))),
+		commit: (next) =>
+			saveSettings(
+				{ terminalFontSize: next === "" ? null : Number(next) },
+				t("settings.appearance.fonts.changeFailed"),
+			),
+	});
+	if (protocolVersion === null || protocolVersion < TERMINAL_FONT_SIZE_PROTOCOL_VERSION) {
+		return null;
+	}
+	const errorId = "font-terminal-size-error";
+	return (
+		<SettingsRow
+			settingId="terminal-font-size"
+			label={t("settings.catalog.terminalSize.label")}
+			testId="font-terminal-size"
+			description={
+				<>
+					{t("settings.appearance.fonts.terminalSizeDescription")}
+					{invalid ? (
+						<span id={errorId} className="block text-feedback-error tr-text-metadata">
+							{t("settings.appearance.fonts.sizeInvalid", size)}
+						</span>
+					) : null}
+				</>
+			}
+			control={
+				<WithReset
+					dirty={value !== null}
+					label={t("settings.appearance.fonts.resetTerminalSize")}
+					testId="settings-reset-terminal-font-size"
+					onReset={() => submit("")}
+				>
+					<input
+						type="number"
+						min={size.min}
+						max={size.max}
+						step={1}
+						inputMode="numeric"
+						placeholder={String(codeFontSize)}
+						{...inputProps}
+						aria-label={t("settings.appearance.fonts.terminalSizeInput")}
+						aria-describedby={invalid ? errorId : undefined}
+						data-testid="font-terminal-size-input"
+						className={cn(SETTINGS_INPUT, "w-64 text-center")}
+					/>
+				</WithReset>
+			}
+		/>
+	);
+}
+
 export function FontsGroup() {
 	const t = useT();
 	const interfaceFont = useAppStore((state) => state.interfaceFont);
 	const codeFont = useAppStore((state) => state.codeFont);
 	const codeFontSize = useAppStore((state) => state.codeFontSize);
+	const terminalFontSize = useAppStore((state) => state.terminalFontSize);
 	const codeLigatures = useAppStore((state) => state.codeLigatures);
 	const fontWeightOffset = useAppStore((state) => state.fontWeightOffset);
 	const userFonts = useAppStore((state) => state.userFonts);
@@ -539,7 +614,7 @@ export function FontsGroup() {
 			testId="settings-fonts"
 		>
 			<div className="border-border-muted border-b pb-12">
-				<FontPreview codeFontSize={codeFontSize} />
+				<FontPreview codeFontSize={codeFontSize} terminalFontSize={terminalFontSize} />
 			</div>
 			<SettingsSubheading
 				title={t("settings.appearance.fonts.interface.title")}
@@ -560,6 +635,7 @@ export function FontsGroup() {
 				value={codeFontSize}
 				onCommit={(next) => saveSettings({ codeFontSize: next }, failure)}
 			/>
+			<TerminalSizeRow />
 			<SettingsRow
 				settingId="ligatures"
 				label={t("settings.appearance.fonts.ligatures")}

@@ -17,6 +17,7 @@ export interface Command {
 	readonly icon: RemixiconComponentType;
 	readonly keywords?: readonly string[];
 	readonly shortcut?: CommandShortcut;
+	readonly badge?: string;
 	readonly mutates?: boolean;
 	readonly disabledReason?: string;
 	readonly run: () => void;

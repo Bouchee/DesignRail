@@ -1084,6 +1084,39 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 	});
 });
 
+test("the terminal size follows the code size by default, round-trips, and clears back with null", () => {
+	expect(getConfig().terminalFontSize).toBeNull();
+	expect(updateConfig({ terminalFontSize: 18 }).terminalFontSize).toBe(18);
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({ codeFontSize: 13, terminalFontSize: 18 });
+
+	expect(updateConfig({ terminalFontSize: null }).terminalFontSize).toBeNull();
+	resetConfigCache();
+	expect(getConfig().terminalFontSize).toBeNull();
+	expect(JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"))).toMatchObject({
+		terminalFontSize: null,
+	});
+
+	for (const stored of [25, "18", { size: 18 }]) {
+		writeFileSync(
+			join(dataDir, "config.json"),
+			JSON.stringify({ codeFontSize: 15, terminalFontSize: stored }),
+		);
+		resetConfigCache();
+		expect(getConfig()).toMatchObject({ codeFontSize: 15, terminalFontSize: null });
+	}
+});
+
+test("an older client's saves, which never name the terminal size, leave a stored one alone", () => {
+	updateConfig({ terminalFontSize: 20 });
+	updateConfig({ codeFontSize: 16 });
+	updateConfig({ codeLigatures: true, fontWeightOffset: 30 });
+	updateConfig({ codeFontSize: DEFAULT_CONFIG.codeFontSize });
+	expect(getConfig()).toMatchObject({ codeFontSize: 13, terminalFontSize: 20 });
+	resetConfigCache();
+	expect(getConfig()).toMatchObject({ codeFontSize: 13, terminalFontSize: 20 });
+});
+
 test("invalid font updates are rejected before persistence or broadcast", () => {
 	const published: AppConfig[] = [];
 	setSettingsPublisher((config) => published.push(config));
@@ -1095,6 +1128,10 @@ test("invalid font updates are rejected before persistence or broadcast", () => 
 		],
 		[{ interfaceFont: { family: null } }, "interfaceFont must be a font family"],
 		[{ codeFontSize: 9 }, "codeFontSize must be a whole number from 10 to 24"],
+		[{ terminalFontSize: 9 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
+		[{ terminalFontSize: 25 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
+		[{ terminalFontSize: 13.5 }, "terminalFontSize must be a whole number from 10 to 24, or null"],
+		[{ terminalFontSize: "18" }, "terminalFontSize must be a whole number from 10 to 24, or null"],
 		[{ fontWeightOffset: 25 }, "fontWeightOffset must be a multiple of 10 from -70 to 130"],
 		[{ codeLigatures: "on" }, "codeLigatures must be a boolean"],
 	] as const) {

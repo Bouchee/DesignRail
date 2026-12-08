@@ -288,6 +288,7 @@ import {
 	scheduleLifecyclePass,
 	stampTerminalActivity,
 } from "./settledLifecycle";
+import { resolveTerminalPaths } from "./terminalPaths";
 import {
 	clearChangesRequestedIfResolved,
 	isItemUnderActiveReview,
@@ -979,6 +980,9 @@ const handlers: WsHandlers = {
 		resizeTerminal(p.id, p.cols, p.rows, ctx.clientKey);
 		return { ok: true } as const;
 	},
+	"terminal.resolvePaths": async (p, ctx) => ({
+		targets: await resolveTerminalPaths(p.id, p.candidates, ctx.clientKey),
+	}),
 	"terminal.close": (p) => {
 		return closeTerminalTab(p.workspaceId, p.tabKey, p.force ?? false);
 	},

@@ -70,6 +70,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
 
 ## Boundary
 
+`WsResponse.errorDetail` carries a reason and optional string or number parameters. `WsErrorReasons`
+constrains details the host produces for project opening and cloning. Keep the response message available
+for Git diagnostics and reasons the client cannot interpret.
+
 - **Owns:** the wire — entity types, application-owned session event/message types, the WS method & channel
   registries, and the protocol version. Including **`WsErrorCode`** — the closed set of failures the *host
   names* (`WsResponse.errorCode`, today `UNKNOWN_COMMIT`, `PUSH_AUTH_FAILED`,
@@ -207,8 +211,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativeNotificationInput` and `NativeNotificationBridge` carry `show({ title, subtitle?, body,
   silent? })` (fire-and-forget OS notification, no callback or id) and an optional `isWindowFocused()`
   that reports OS-level window focus (true even when DevTools has renderer focus);
-  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset")`, a
-  fire-and-forget step of the native page zoom. The
+  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
+  fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
+  side applied. The
   same web bundle discovers these capabilities without importing a native SDK. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
@@ -488,9 +493,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   fileLineWidthBounded, voiceInputEnabled, customLayoutPresets, defaultModel?, defaultEffort?, reviewModel?, reviewEffort?,
   favoriteModels, recentModels, reviewAutoFix, reviewAutoFixRounds, agentReviewEnabled, subagentsEnabled, subagentMaxConcurrent,
   disabledExtensions, extensionSettings, otherAgentSkills,
-  onboardingDismissed, interfaceFont, codeFont, codeFontSize, codeLigatures, fontWeightOffset, keybindings }` — an extensible
+  onboardingDismissed, interfaceFont, codeFont, codeFontSize, terminalFontSize, codeLigatures, fontWeightOffset, keybindings }` — an extensible
   bag; the five font fields join at v102 and normalize together through `normalizeFontSettings` (host load, web
-  store, fonts runtime); the line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
+  store, fonts runtime). `terminalFontSize` (v136, `TERMINAL_FONT_SIZE_PROTOCOL_VERSION`) accepts a whole
+  number from 10 to 24 or `null` to use the code size. The line-width fields join the wire at protocol v61, `terminalWindowsShell` at v62, and
   `voiceInputEnabled` (default `true`) with voice input at v107, and `questionPanelHeight`
   (**`QUESTION_PANEL_PROTOCOL_VERSION`** = v114; whole percents `QUESTION_PANEL_HEIGHT_PERCENT` 40–100,
   default 70 since 2026-11-17, `isQuestionPanelHeight`) caps the chat's interaction dock; a client of an older host hides
@@ -751,7 +757,10 @@ the palette ranks with — kept here so host-side search can rank with the same 
   may place passively) / **`attach`** (idempotent get-or-create keyed by `(workspaceId, tabKey)`,
   returning `created` + the `replay` to repaint; the only way a PTY is born, and it replaced
   `create`+`alive`) / **`list`** (the host owns the tab list) / `write` / `resize` /
-  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / `model.list` + **`model.refresh`** (awaits the host's
+  **`close`** (by `tabKey`, refusing a busy shell unless `force`) / **`resolvePaths`** (v136,
+  `TERMINAL_LINKS_PROTOCOL_VERSION`). The attached client supplies the PTY id and up to 64 path strings
+  of at most 4096 characters each. Results in input order give a file or folder and its workspace-relative
+  path, or an empty target when the path has no owned worktree entry. / `model.list` + **`model.refresh`** (awaits the host's
   single-flighted catalog refresh and returns **`RefreshedModels`** — the post-refresh list plus
   **`complete`**, whether that pass settled inside the host's capped wait, since only a settled list is
   authoritative; `force` bypasses pi's 4h freshness throttle, so a user-initiated refresh actually fetches) /
@@ -1242,6 +1251,8 @@ contracts only.
   - `parseSpeechClientMessage` / `parseSpeechServerMessage` are the only readers. Both reject anything
     outside these closed shapes.
 - Transcripts never enter the main wire, persistence, or error reports.
+- **`SPEECH_MODEL_ALIAS_FAILED`** identifies an alias creation failure in the host log. The speech
+  socket reports any resulting launch failure as `SPEECH_ENGINE_FAILED`. See [[submodule-server-speech]].
 
 ## Subagent catalog
 

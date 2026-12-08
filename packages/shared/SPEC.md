@@ -57,7 +57,7 @@ untouched by this utility.
   paste into the folder, and extensions
   through the host-owned `WorkspaceFiles.createArtifact` capability before saving — so recreating a folder someone cleaned never
   leaves files git would stage;
-  `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()`;
+  `@thinkrail/shared/codedError` → `CodedError`, `errorCodeOf()` and `errorDetailOf()`;
   `@thinkrail/shared/toolHomes` → `toolHomeEnv(home)`, the environment that points every agent tool's
   config home (Claude Code, Codex, Gemini, Copilot, Kimi, Grok) under one sandbox home and clears the
   overrides that would reach outside it — the single list every hermetic host spawner (e2e, workflow
@@ -170,11 +170,10 @@ untouched by this utility.
     11 taskbar's 24 px frame and read as blurry there.
   - **Frame order.** Frames are ordered largest first, because Bun's compiler keeps a named icon group
     that maps only icon #1 (oven-sh/bun#32428, [[module-cli]]).
-- **/codedError** — `CodedError(code, message)` + `errorCodeOf(err)`: an error carrying a wire
-  `WsErrorCode`, so a failure a client must react to *specifically* travels as a name rather than a string
-  to pattern-match. It lives here because both ends of the seam need it and neither may import the other:
-  the module that knows the failure throws it (today `server/src/git`, for a vanished commit scope) and the
-  host's request handler reads it onto `WsResponse.errorCode`.
+- **/codedError** — `CodedError(code, message, detail?)` carries a `WsErrorCode` and, for codes with
+  defined reasons, an optional typed reason and interpolation parameters. The host sends the original
+  message, `errorCodeOf(err)` onto `WsResponse.errorCode`, and `errorDetailOf(err)` onto
+  `WsResponse.errorDetail` when present.
 - **/removeTree** — `removeTree(path, options?)`: delete a tree that a child process ran from, and keep
   trying while the failure is one a short wait can resolve (`EBUSY`, `EMFILE`, `ENFILE`, `ENOTEMPTY`,
   `EPERM`, `EACCES`) — ten attempts with a linear 100 ms backoff by default. It exists because Windows

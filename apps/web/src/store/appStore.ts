@@ -492,6 +492,7 @@ export interface Toast {
 	title?: string;
 	durationMs?: number;
 	action?: { label: string; onClick: () => void };
+	slot?: string;
 }
 
 const MAX_TOASTS = 5;
@@ -1222,6 +1223,7 @@ interface AppState {
 		line?: number;
 		navigation: CenterNavigationStamp | null;
 	} | null;
+	filesRevealRequest: { workspaceId: string; path: string } | null;
 	specsByWorkspace: Record<string, SpecGraphNode[]>;
 	artifactsByWorkspace: Record<string, WorkspaceArtifactsSnapshot>;
 	artifactsTickByWorkspace: Record<string, number>;
@@ -1262,6 +1264,7 @@ interface AppState {
 	worktreeDirectory: string | null;
 	settleIdleDays: number | null;
 	terminalReplayKb: number;
+	terminalCopyOnSelect: boolean;
 	terminalWindowsShell: TerminalWindowsShell;
 	composerGrowthLimit: ComposerGrowthLimit;
 	autoSummaryThresholdPercent: AppConfig["autoSummaryThresholdPercent"];
@@ -1296,6 +1299,7 @@ interface AppState {
 	interfaceFont: FontChoice;
 	codeFont: FontChoice;
 	codeFontSize: number;
+	terminalFontSize: number | null;
 	codeLigatures: boolean;
 	fontWeightOffset: number;
 	userFonts: UserFontsSnapshot | null;
@@ -1466,6 +1470,8 @@ interface AppState {
 	setFilesTreeExpanded: (workspaceId: string, paths: readonly string[], expanded: boolean) => void;
 	collapseAllFiles: (workspaceId: string) => void;
 	revealInFiles: (workspaceId: string, path: string) => void;
+	revealFolderInFiles: (workspaceId: string, path: string) => void;
+	clearFilesRevealRequest: () => void;
 	setChangedTreeCollapsed: (
 		workspaceId: string,
 		paths: readonly string[],
@@ -1647,6 +1653,7 @@ interface AppState {
 	openShortcuts: () => void;
 	closeShortcuts: () => void;
 	setDoubleShiftSearch: (enabled: boolean) => void;
+	setTerminalCopyOnSelect: (enabled: boolean) => void;
 	setChatMessageOrder: (order: ChatMessageOrder) => void;
 	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
@@ -1925,9 +1932,10 @@ function withPathMembership(
 	return list.filter((path) => !removed.has(path));
 }
 
-function revealChangedFilesPatch(
+function revealFilesPatch(
 	state: Pick<AppState, "layoutIntents">,
 	workspaceId: string,
+	filesMode: FilesMode,
 ): Pick<AppState, "layoutIntents" | "filesMode"> {
 	return {
 		layoutIntents: appendLayoutIntent(state.layoutIntents, {
@@ -1935,7 +1943,7 @@ function revealChangedFilesPatch(
 			workspaceId,
 			tool: "files",
 		}),
-		filesMode: "changed",
+		filesMode,
 	};
 }
 
@@ -2662,6 +2670,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	modelsFresh: false,
 	changesRequest: null,
 	specRequest: null,
+	filesRevealRequest: null,
 	specsByWorkspace: {},
 	artifactsByWorkspace: {},
 	artifactsTickByWorkspace: {},
@@ -2706,6 +2715,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	worktreeDirectory: null,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	terminalReplayKb: DEFAULT_CONFIG.terminalReplayKb,
+	terminalCopyOnSelect: false,
 	terminalWindowsShell: DEFAULT_CONFIG.terminalWindowsShell,
 	composerGrowthLimit: DEFAULT_CONFIG.composerGrowthLimit,
 	autoSummaryThresholdPercent: DEFAULT_CONFIG.autoSummaryThresholdPercent,
@@ -2741,6 +2751,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	interfaceFont: DEFAULT_CONFIG.interfaceFont,
 	codeFont: DEFAULT_CONFIG.codeFont,
 	codeFontSize: DEFAULT_CONFIG.codeFontSize,
+	terminalFontSize: DEFAULT_CONFIG.terminalFontSize,
 	codeLigatures: DEFAULT_CONFIG.codeLigatures,
 	fontWeightOffset: DEFAULT_CONFIG.fontWeightOffset,
 	userFonts: null,
@@ -3107,6 +3118,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 				changesRequest:
 					state.changesRequest?.workspaceId === workspaceId ? null : state.changesRequest,
 				specRequest: state.specRequest?.workspaceId === workspaceId ? null : state.specRequest,
+				filesRevealRequest:
+					state.filesRevealRequest?.workspaceId === workspaceId ? null : state.filesRevealRequest,
 				chatLocationRequest:
 					state.chatLocationRequest?.workspaceId === workspaceId ? null : state.chatLocationRequest,
 				routeChatTarget:
@@ -3735,6 +3748,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 					: { ...view, expanded, seenActivePath: path };
 			}),
 		),
+	revealFolderInFiles: (workspaceId, path) =>
+		set((s) => {
+			if (s.removedWorkspaceIds[workspaceId]) return {};
+			return {
+				...patchFilesTreeView(s, workspaceId, (view) => {
+					const expanded = withPathMembership(view.expanded, [...ancestorPaths(path), path], true);
+					return expanded === view.expanded ? view : { ...view, expanded };
+				}),
+				...revealFilesPatch(s, workspaceId, "all"),
+				filesRevealRequest: { workspaceId, path },
+			};
+		}),
+	clearFilesRevealRequest: () => set({ filesRevealRequest: null }),
 	collapseAllFiles: (workspaceId) =>
 		set((s) =>
 			patchFilesTreeView(s, workspaceId, (view) =>
@@ -5043,6 +5069,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 	closeSearch: () => set((state) => (state.searchOpen ? { searchOpen: false } : state)),
 	openShortcuts: () => set((state) => (state.shortcutsOpen ? state : { shortcutsOpen: true })),
 	closeShortcuts: () => set((state) => (state.shortcutsOpen ? { shortcutsOpen: false } : state)),
+	setTerminalCopyOnSelect: (terminalCopyOnSelect) =>
+		set((state) =>
+			state.terminalCopyOnSelect === terminalCopyOnSelect ? state : { terminalCopyOnSelect },
+		),
 	setDoubleShiftSearch: (doubleShiftSearch) =>
 		set((state) => (state.doubleShiftSearch === doubleShiftSearch ? state : { doubleShiftSearch })),
 	setChatMessageOrder: (chatMessageOrder) => set({ chatMessageOrder }),
@@ -5068,7 +5098,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			if (s.removedWorkspaceIds[workspaceId]) return {};
 			const advanced = advanceCenterNavigation(s, workspaceId);
 			return {
-				...revealChangedFilesPatch(s, workspaceId),
+				...revealFilesPatch(s, workspaceId, "changed"),
 				changesRequest: {
 					workspaceId,
 					path,
@@ -5082,7 +5112,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	revealChanges: (workspaceId) =>
-		set((s) => (s.removedWorkspaceIds[workspaceId] ? {} : revealChangedFilesPatch(s, workspaceId))),
+		set((s) =>
+			s.removedWorkspaceIds[workspaceId] ? {} : revealFilesPatch(s, workspaceId, "changed"),
+		),
 	clearChangesRequest: () => set({ changesRequest: null }),
 	requestChatLocation: (req) =>
 		set((state) => {
@@ -5291,7 +5323,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 		if (twin) return twin.id;
 		const id = randomUuid();
 		set((s) => {
-			const next = [...s.toasts, { ...toast, id }];
+			const kept =
+				toast.slot === undefined ? s.toasts : s.toasts.filter((t) => t.slot !== toast.slot);
+			const next = [...kept, { ...toast, id }];
 			let actionlessToDrop = Math.max(0, next.length - MAX_TOASTS);
 			return {
 				toasts: next.filter((candidate) => {
@@ -5308,6 +5342,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 			s.toasts.some((t) => t.id === id) ? { toasts: s.toasts.filter((t) => t.id !== id) } : {},
 		),
 }));
+
+useAppStore.subscribe((state, previous) => {
+	const request = state.filesRevealRequest;
+	if (
+		request !== null &&
+		state.activeWorkspaceId !== previous.activeWorkspaceId &&
+		request.workspaceId !== state.activeWorkspaceId
+	) {
+		state.clearFilesRevealRequest();
+	}
+});
 
 useAppStore.subscribe((state) => {
 	const unattended =

@@ -137,7 +137,9 @@ classification every content read in the host shares. Agent and review writes ar
   fallback and treating
   `null` bytes as absence (`hash`/`byteLength` null, `text: true` — nothing to decode, and the empty
   string it pairs with is valid text).
-- **Public surface (barrel):** `readDir`, `readFile`, `readRegularFileBytes`, `readWorktreeFileBytes`, `resolveWorktreePath`, `readableFileSize`, `resolveInWorktree`, `resolveWorktreeFile`,
+- `worktreeEntryKind` identifies an existing regular file or directory that passes the same physical
+  worktree and Git metadata guards as the file reader.
+- **Public surface (barrel):** `readDir`, `readFile`, `readRegularFileBytes`, `readWorktreeFileBytes`, `resolveWorktreePath`, `readableFileSize`, `worktreeEntryKind`, `resolveInWorktree`, `resolveWorktreeFile`,
   `resolveWorktreeEntry`, `workspaceRelativePath`,
   `copyWorktreeEntry`, `deleteWorktreeEntry`, `renameWorktreeEntry`, `moveWorktreeEntry`,
   `classifyBytes`, `CONTENT_SNIFF_BYTES`, `mimeFromPath`,
