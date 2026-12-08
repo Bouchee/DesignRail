@@ -1,6 +1,15 @@
-import { readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { open, stat } from "node:fs/promises";
-import { isAbsolute, resolve } from "node:path";
+import {
+	constants,
+	existsSync,
+	lstatSync,
+	readFileSync,
+	readlinkSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { lstat, open, readlink } from "node:fs/promises";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import type {
 	BranchList,
 	GitCommit,
@@ -16,7 +25,9 @@ import {
 	CONTENT_SNIFF_BYTES,
 	classifyBytes,
 	decodeText,
-	resolveWorktreeFile,
+	readRegularFileBytes,
+	resolveWorktreeEntry,
+	resolveWorktreePath,
 	resourceMeta,
 } from "../fs";
 import { logger } from "../log";
@@ -350,17 +361,23 @@ function mapStatus(code: string): GitFileStatus {
 	return "modified";
 }
 
-async function numstat(
-	worktreePath: string,
-	range: DiffRange,
-): Promise<Map<string, { added: number; removed: number }>> {
+async function trackedChanges(worktreePath: string, range: DiffRange): Promise<GitFileChange[]> {
 	const counts = new Map<string, { added: number; removed: number }>();
-	const out = await gitAsync(worktreePath, changedFileArgs(range, "--numstat", true), {
+	const out = await gitAsync(worktreePath, changedFileArgs(range, ["--raw", "--numstat"], true), {
 		raw: true,
 	});
 	if (!out.ok) throw diffFailure(out.err);
 	const fields = nulFields(out.out);
-	for (let index = 0; index < fields.length; ) {
+	const changes: GitFileChange[] = [];
+	let index = 0;
+	while (fields[index]?.startsWith(":")) {
+		const header = fields[index++] ?? "";
+		const code = header.slice(header.lastIndexOf(" ") + 1);
+		let path = fields[index++] ?? "";
+		if (code.startsWith("R") || code.startsWith("C")) path = fields[index++] ?? "";
+		if (path) changes.push({ path, status: mapStatus(code) });
+	}
+	while (index < fields.length) {
 		const header = fields[index++] ?? "";
 		const firstTab = header.indexOf("\t");
 		const secondTab = firstTab < 0 ? -1 : header.indexOf("\t", firstTab + 1);
@@ -375,7 +392,7 @@ async function numstat(
 		if (!path || !Number.isFinite(added) || !Number.isFinite(removed)) continue;
 		counts.set(path, { added, removed });
 	}
-	return counts;
+	return changes.map((change) => ({ ...change, ...counts.get(change.path) }));
 }
 
 function lineCount(content: string): number {
@@ -395,12 +412,26 @@ async function untrackedLineCounts(
 	for (const path of paths) {
 		try {
 			if (budget <= 0) break;
-			const abs = resolve(worktreePath, path);
-			const { size } = await stat(abs);
+			const { abs: requested, real: parent } = resolveWorktreePath(worktreePath, path, false);
+			const abs = join(parent, basename(requested));
+			const entry = await lstat(abs);
 			const limit = Math.min(UNTRACKED_COUNT_MAX_BYTES, budget);
-			if (size > limit) continue;
-			const file = await open(abs, "r");
+			if (entry.size > limit) continue;
+			if (entry.isSymbolicLink()) {
+				const link = await readlink(abs, { encoding: "buffer" });
+				budget -= link.byteLength;
+				if (link.byteLength <= limit && classifyBytes(link).text) {
+					counts.set(path, lineCount(decodeText(link)));
+				}
+				continue;
+			}
+			if (!entry.isFile()) continue;
+			const file = await open(
+				abs,
+				constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+			);
 			try {
+				if (!(await file.stat()).isFile()) continue;
 				const chunks: Buffer[] = [];
 				let total = 0;
 				while (total <= limit) {
@@ -430,18 +461,6 @@ function nulFields(output: string): string[] {
 	const fields = output.split("\0");
 	if (fields.at(-1) === "") fields.pop();
 	return fields;
-}
-
-function parseNameStatus(output: string): Array<{ code: string; path: string }> {
-	const fields = nulFields(output);
-	const parsed: Array<{ code: string; path: string }> = [];
-	for (let index = 0; index < fields.length; ) {
-		const code = fields[index++] ?? "";
-		let path = fields[index++] ?? "";
-		if (code.startsWith("R") || code.startsWith("C")) path = fields[index++] ?? "";
-		if (path) parsed.push({ code, path });
-	}
-	return parsed;
 }
 
 const UNTRACKED_FILE_ARGS = [
@@ -481,15 +500,7 @@ export function gitUncommittedPaths(workspaceId: string): string[] {
 export async function gitStatus(workspaceId: string, scope?: GitDiffScope): Promise<GitStatus> {
 	const ws = workspace(workspaceId);
 	const range = await resolveDiffRange(ws, scope);
-	const changes: GitFileChange[] = [];
-	const [counts, tracked] = await Promise.all([
-		numstat(ws.worktreePath, range),
-		gitAsync(ws.worktreePath, changedFileArgs(range, "--name-status", true), { raw: true }),
-	]);
-	if (!tracked.ok) throw diffFailure(tracked.err);
-	for (const { code, path } of parseNameStatus(tracked.out)) {
-		changes.push({ path, status: mapStatus(code), ...counts.get(path) });
-	}
+	const changes = await trackedChanges(ws.worktreePath, range);
 
 	if (range.untracked) {
 		const untracked = await gitAsync(ws.worktreePath, UNTRACKED_FILE_ARGS, { raw: true });
@@ -543,14 +554,22 @@ export async function readBlobBytesAtAsync(
 	worktreePath: string,
 	ref: string,
 	path: string,
-	opts: { timeoutMs?: number } = {},
+	opts: { timeoutMs?: number; treeIsAbsent?: boolean } = {},
 ): Promise<Uint8Array | null> {
-	return strictBlobFrom(
-		await gitAsyncBytes(worktreePath, blobArgs(ref, path), {
-			env: { ...nonInteractiveGitEnv(), LC_ALL: "C" },
-			...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
-		}),
-	);
+	const options = {
+		env: { ...nonInteractiveGitEnv(), LC_ALL: "C" },
+		...(opts.timeoutMs === undefined ? {} : { timeoutMs: opts.timeoutMs }),
+	};
+	const shown = await gitAsyncBytes(worktreePath, blobArgs(ref, path), options);
+	if (opts.treeIsAbsent && !shown.ok && !shown.failure && !blobIsMissing(shown.err)) {
+		const type = await gitAsync(
+			worktreePath,
+			["cat-file", "-t", "--", objectName(ref, path)],
+			options,
+		);
+		if (type.ok && type.out === "tree") return null;
+	}
+	return strictBlobFrom(shown);
 }
 
 export interface BlobStream {
@@ -681,13 +700,19 @@ function strictBlobFrom<T>(shown: {
 	throw new Error(`Could not read the file diff: ${shown.err || "git failed"}`);
 }
 
-function worktreeBytes(abs: string): Uint8Array | null {
+export function readWorktreeEntryBytes(workspaceId: string, path: string): Uint8Array | null {
 	try {
-		return readFileSync(abs);
+		const { abs: requested, parent } = resolveWorktreeEntry(workspaceId, path);
+		const abs = join(parent, basename(requested));
+		const entry = lstatSync(abs);
+		if (entry.isDirectory() && !existsSync(join(abs, ".git"))) return null;
+		return entry.isSymbolicLink()
+			? readlinkSync(abs, { encoding: "buffer" })
+			: readRegularFileBytes(abs);
 	} catch (error) {
 		const code =
 			typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-		if (code === "ENOENT") return null;
+		if (code === "ENOENT" || code === "ENOTDIR") return null;
 		throw error;
 	}
 }
@@ -710,13 +735,16 @@ export async function gitDiffFile(
 	const ws = workspace(workspaceId);
 	const range = await resolveDiffRange(ws, scope);
 
-	const abs = resolveWorktreeFile(workspaceId, path);
-	const worktreeModified = range.modifiedRef === null ? worktreeBytes(abs) : null;
+	resolveWorktreeEntry(workspaceId, path);
+	const worktreeModified =
+		range.modifiedRef === null ? readWorktreeEntryBytes(workspaceId, path) : null;
 	const originalRef = range.resolvedOriginalOid ?? range.originalRef;
 	const [originalBytes, modifiedBytes] = await Promise.all([
-		originalRef ? readBlobBytesAtAsync(ws.worktreePath, originalRef, path) : null,
+		originalRef
+			? readBlobBytesAtAsync(ws.worktreePath, originalRef, path, { treeIsAbsent: true })
+			: null,
 		range.modifiedRef
-			? readBlobBytesAtAsync(ws.worktreePath, range.modifiedRef, path)
+			? readBlobBytesAtAsync(ws.worktreePath, range.modifiedRef, path, { treeIsAbsent: true })
 			: worktreeModified,
 	]);
 	const original = diffSide(originalBytes, path);

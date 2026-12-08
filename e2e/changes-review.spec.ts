@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
@@ -30,6 +30,62 @@ async function seedThreeChanges(page: Page): Promise<string> {
 	await expect(row(page, "notes.txt")).toBeVisible();
 	return worktree;
 }
+
+test("the review ignores a stale Git error and displays the current one", async ({ page }) => {
+	let armed = false;
+	let workspaceId = "";
+	let socket!: WebSocketRoute;
+	const held: string[] = [];
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		socket = browser;
+		const server = browser.connectToServer();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(String(message));
+			if (frame.method === "git.status") {
+				workspaceId = frame.params.workspaceId;
+				if (armed) {
+					held.push(frame.id);
+					return;
+				}
+			}
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			if (armed && JSON.parse(String(message)).channel === "workspace.fsChanged") return;
+			browser.send(message);
+		});
+	});
+	await seedThreeChanges(page);
+	await row(page, "script.ts").click();
+	await expect(sections(page)).toHaveCount(3);
+	expect(workspaceId).toBeTruthy();
+	armed = true;
+	const changed = () =>
+		socket.send(
+			JSON.stringify({
+				channel: "workspace.fsChanged",
+				data: { workspaceId, paths: ["script.ts"], truncated: false, skillChange: "none" },
+			}),
+		);
+	const gone = (id: string | undefined) =>
+		socket.send(
+			JSON.stringify({
+				id,
+				ok: false,
+				error: "commit gone",
+				errorCode: "UNKNOWN_COMMIT",
+			}),
+		);
+	changed();
+	await expect.poll(() => held.length).toBe(1);
+	changed();
+	gone(held[0]);
+	await expect.poll(() => held.length).toBe(2);
+	await expect(page.getByTestId("changes-review-error")).toHaveCount(0);
+	await expect(sections(page)).toHaveCount(3);
+	gone(held[1]);
+	await expect(page.getByTestId("changes-review-all-changes")).toBeVisible();
+});
 
 test("a single click opens one continuous review tab in preview with a section per changed file", async ({
 	page,

@@ -10,8 +10,11 @@ export {
 	readableFileSize,
 	readDir,
 	readFile,
+	readRegularFileBytes,
+	readWorktreeFileBytes,
 	resolveWorktreeEntry,
 	resolveWorktreeFile,
+	resolveWorktreePath,
 	workspaceRelativePath,
 } from "./files";
 export {

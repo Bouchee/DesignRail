@@ -189,7 +189,7 @@ untouched by this utility.
   scratch, the intended home for future host files like a cached spec index; **not** hidden from the file
   tree), `WORKSPACE_CONTEXT_DIR` (its `context/` scratch dir for temp docs), and `WORKSPACE_TODOS_DIR`
   (`context/todos/` — the chat TODO plans, one JSON per session, so they're ephemeral with the rest of
-  the scratch). The engine-independent `@thinkrail/todos/core` uses Node built-ins only,
+  the scratch). `DELETE_CLAIM_PREFIX` names the private folder into which the host moves an entry before sending it to the trash under its original basename. The engine-independent `@thinkrail/todos/core` uses Node built-ins only,
   so it keeps a local mirror of the todos path; this module is the host-side source of truth. Distinct
   from the *home* state dir `~/.raildesign` (server `persistence`). (The `.gitignore` *body* the host seeds
   into the scratch dir — a lone `*` — is a one-off inlined at that call site, not a path, so it lives

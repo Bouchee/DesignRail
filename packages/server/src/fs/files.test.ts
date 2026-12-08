@@ -2,7 +2,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { readableFileSize, readDir, readFile, workspaceRelativePath } from "./files";
+import {
+	readableFileSize,
+	readDir,
+	readFile,
+	resolveInWorktree,
+	workspaceRelativePath,
+} from "./files";
 
 let dataDir: string;
 let root: string;
@@ -46,6 +52,15 @@ test("workspaceRelativePath names a contained path worktree-relative with / sepa
 test("workspaceRelativePath rejects a path outside the worktree", () => {
 	expect(workspaceRelativePath(root, "../worktree-sibling/a.ts")).toBeNull();
 	expect(workspaceRelativePath(root, join(dataDir, "elsewhere"))).toBeNull();
+});
+
+test("workspace entry resolution reserves metadata and allows ordinary dotfiles", () => {
+	for (const followLeaf of [false, true]) {
+		for (const name of [".git", ".GIT", ".git/config"]) {
+			expect(() => resolveInWorktree("w1", name, followLeaf)).toThrow(".git");
+		}
+		expect(resolveInWorktree("w1", ".gitignore", followLeaf).abs).toBe(join(root, ".gitignore"));
+	}
 });
 
 const symlinkTest = process.platform === "win32" ? test.skip : test;

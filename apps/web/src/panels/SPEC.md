@@ -330,7 +330,10 @@ treatment.
   the unknown-commit scope fallback) and feeds `ChangesPanel` and the **All** marks from it, so count, marks
   and the Changed list cannot disagree. Both `git.status` readers — `useGitStatus` and `ChangesReviewPane` —
   read through `gitStatusCache.readGitStatus`, which records each result keyed by *(workspace, scope, target
-  ref)*; the review tab starts from that entry, then refreshes it with its own read. That way, opening a scope
+  ref)*. Concurrent reads of the same key share a pending request while connection status, connection
+  generation and that workspace's filesystem tick match. Both readers refresh on a version change. A stale
+  result or error cannot update the cache, the visible status, or the selected scope. The review tab starts from the cached
+  entry and requests a refresh. Opening a scope
   the panel has already read renders its sections on first paint, not after a skeleton round-trip. The cache
   is a bounded LRU (32 entries), a reply never overwrites one from a later request, a removed workspace's
   entries are dropped, and an `UNKNOWN_COMMIT` rejection forgets the entry, so a vanished scope is never
@@ -1850,7 +1853,9 @@ own section. The kebab menu (`plan-menu`, a
   follow-up with the latest inputs. Each tick otherwise started its own request, and a slow host (a stalled
   `git`) let them pile up until the transport's per-client replay cap refused every request. A read whose
   identity (workspace, `readKey`) is unchanged still delivers its result or failure even with a follow-up
-  queued; dropping it would starve the view whenever ticks arrive faster than the read. An identity change
+  queued; dropping it would starve the view whenever ticks arrive faster than the read. For Git status,
+  the handlers supply `currentVersion` to refresh on connection and filesystem changes and deliver
+  only outcomes from the current version. An identity change
   or unmount silences it. A `null` workspaceId reads nothing, which is also how a component expresses a
   *paused* read. A visible `FileTree` directory probes while collapsed only as far as needed to identify
   its compact single-directory run; descendants below the run's deepest directory mount and read only

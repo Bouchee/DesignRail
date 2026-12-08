@@ -32,7 +32,7 @@ import { ChangesFileSection } from "./ChangesFileSection";
 import { ChangesReviewGuide, guideSteps } from "./ChangesReviewGuide";
 import { LARGE_SCOPE_FILES, scopeKey, scopeLabel, sectionCollapsedByDefault } from "./changesModel";
 import { DiffStatBadge } from "./DiffStatBadge";
-import { peekGitStatus, readGitStatus } from "./gitStatusCache";
+import { peekGitStatus, readGitStatus, selectGitStatusVersion } from "./gitStatusCache";
 import { HeaderIconButton } from "./HeaderIconButton";
 import { focusWhenRevealed } from "./revealFocus";
 import { ownsReviewShortcut } from "./reviewShortcuts";
@@ -110,6 +110,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 		workspaceId,
 		(id) => readGitStatus(id, scope, targetRef),
 		{
+			currentVersion: selectGitStatusVersion,
 			onResult: (result) => {
 				setStatus(result);
 				setStatusSettled(true);

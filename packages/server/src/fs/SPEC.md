@@ -28,7 +28,7 @@ classification every content read in the host shares. Agent and review writes ar
   git, not out of the tree.) `readFile` answers **`{ content, meta }`**: it opens once, checks that the
   descriptor is a regular file, and refuses other entry types with `CodedError("RESOURCE_UNAVAILABLE")` before
   reading. POSIX opens are nonblocking so a FIFO cannot stall the host waiting for a writer;
-  contained symlinks to regular files remain readable. Bytes are decoded only when they are text;
+  contained symlinks to regular files remain readable. Files and Git share `readRegularFileBytes`, which takes a validated real path and checks the descriptor before reading. Ordinary review anchors use `readWorktreeFileBytes` for the same contained file bytes as Files. For Git status batches `resolveWorktreePath` applies containment under a workspace root already looked up by the caller. Bytes are decoded only when they are text;
   with `{ maxBytes }` it reads the same descriptor in 64 KiB chunks,
   at most `maxBytes + 1` bytes in all, refusing a larger file with `CodedError("FILE_TOO_LARGE")` before
   classifying — whatever the file grows to meanwhile, and without allocating the cap up front (`maxBytes`
@@ -48,7 +48,7 @@ classification every content read in the host shares. Agent and review writes ar
   file `readFile` would serve, `"missing"` for anything it would refuse or cannot read as a file (an
   escape, `.git`, a directory, a gone, dangling or looping path), `null` when the stat failed otherwise
   (a permission error) — `host` injects it into the search palette's file hits so none leads to a read
-  that fails. This module owns the path safety; its callers own the streaming and the writing. **`workspaceRelativePath(root, path)`** is the one
+  that fails. Windows also checks the native on-disk spelling to recognize metadata aliases. Unfollowed leaves are checked by their stored spelling or, for link leaves, the identity of the metadata entry in their parent. This module owns the path safety; its callers own the streaming and the writing. **`workspaceRelativePath(root, path)`** is the one
   conversion from a native or absolute path to the wire's worktree-relative POSIX form (architecture
   Decision 22): resolved against the root, `null` when outside (a name such as `..env` is inside), `""` for
   the root itself. `reviews` normalizes anchors through it. It keeps host
@@ -70,10 +70,11 @@ classification every content read in the host shares. Agent and review writes ar
   leaves the partial copy in place and throws — this module never hard-deletes, not even its own output.
   It answers the copy's worktree-relative path plus every path it wrote, for the host's invalidation.
   **`deleteWorktreeEntry(workspaceId, path)`** moves a file, folder or symlink to the OS trash through
-  `trash.claimAndTrashFile` — the same claim-then-trash path `changes` uses: renamed to a hidden
-  `.thinkrail-delete-<uuid>` sibling (`DELETE_CLAIM_PREFIX`, from `@thinkrail/shared/paths`) before the awaited trash move, so a path the agent recreates
-  meanwhile is never the object trashed, and restored (or preserved as `.thinkrail-recovery-<uuid>`) when
-  the trash fails. The leaf is not followed, so deleting a symlink removes the link, never its target;
+  `trash.claimAndTrashFile` — the same claim-then-trash path `changes` uses: moved, under its own
+  name, into a fresh hidden `.thinkrail-delete-<uuid>` sibling folder (`DELETE_CLAIM_PREFIX`, from
+  `@thinkrail/shared/paths`) before the awaited trash move, so a path the agent recreates meanwhile is
+  never the object trashed while the OS trash still shows the original name and extension, and restored
+  (or preserved inside `.thinkrail-recovery-<uuid>`) when the trash fails. The leaf is not followed, so deleting a symlink removes the link, never its target;
   `.git`, escapes and the worktree root are refused. It reports whether the entry was a folder, whose
   unlisted contents the host's invalidation must treat as unknown.
   **`renameWorktreeEntry(workspaceId, path, name)`** renames an entry in its folder (no `/`, `\`, NUL,
@@ -108,7 +109,7 @@ classification every content read in the host shares. Agent and review writes ar
   is still re-walked between the check and the act of one synchronous step. A process swapping a folder
   within those few consecutive syscalls can make the act land elsewhere, but the follow-up identity check
   refuses it: a delete puts the claim back (or, if the swap was already undone, leaves the stranger
-  under its hidden claim name, untrashed), and a copy stops before writing into anything it did not
+  inside its hidden claim folder under its own name, untrashed), and a copy stops before writing into anything it did not
   verify — at worst leaving one empty file, folder or link where the swapped path pointed, or one copied
   link carrying the text of the link the swap put in its source's place.
   **Content classification** (`content.ts`, pure, no dependency): `CONTENT_SNIFF_BYTES` names the shared
@@ -134,7 +135,7 @@ classification every content read in the host shares. Agent and review writes ar
   fallback and treating
   `null` bytes as absence (`hash`/`byteLength` null, `text: true` — nothing to decode, and the empty
   string it pairs with is valid text).
-- **Public surface (barrel):** `readDir`, `readFile`, `readableFileSize`, `resolveWorktreeFile`,
+- **Public surface (barrel):** `readDir`, `readFile`, `readRegularFileBytes`, `readWorktreeFileBytes`, `resolveWorktreePath`, `readableFileSize`, `resolveWorktreeFile`,
   `resolveWorktreeEntry`, `workspaceRelativePath`,
   `copyWorktreeEntry`, `deleteWorktreeEntry`, `renameWorktreeEntry`, `moveWorktreeEntry`,
   `classifyBytes`, `CONTENT_SNIFF_BYTES`, `mimeFromPath`,

@@ -113,7 +113,7 @@ internals**. The edges between them are owned here (see the dependency graph), n
 - `fs` -> `persistence`, `trash` (shared claim-and-trash service).
 - `changes` -> `git`, `fs`, `persistence`, `trash`; `turns` -> `git`, `persistence`, `log`.
   Host supplies agent events to turns; turns never imports agent.
-- `reviews` -> `workspaces`, `persistence`, `git`, `fs`; host composes review sends with agent and
+- `reviews` -> `workspaces`, `persistence`, `git` (scoped base blobs and worktree entries), `fs`; host composes review sends with agent and
   serializes changes/review mutations per workspace. Advanced review-tool execution is unavailable.
 - `todos` -> `workspaces` and the existing pure TodoStore. `spec` uses the existing pure graph core.
 - `search` -> `git`, `log`, with host-injected project/workspace/history/spec/plan/file readers.
