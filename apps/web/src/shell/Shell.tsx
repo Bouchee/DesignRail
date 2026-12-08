@@ -49,7 +49,7 @@ import {
 	supportsHostUpdateRun,
 	supportsUserThemes,
 } from "../transport";
-import { UpdateInstallSurfaces, UpdateReadyButton, UpdateSettings, useUpdates } from "../updates";
+import { UpdateReadyButton, UpdateSettings, useUpdates } from "../updates";
 import { AppShortcuts } from "./AppShortcuts";
 import { BrandLogo } from "./BrandLogo";
 import {
@@ -398,7 +398,6 @@ function ShellLayout() {
 			<ShortcutsDialogHost />
 			<NotificationPermissionPrompt />
 			<Toaster />
-			<UpdateInstallSurfaces updates={updates} />
 			<AppShortcuts />
 			<ExtensionOverlays />
 		</div>

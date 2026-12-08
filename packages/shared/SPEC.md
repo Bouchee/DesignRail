@@ -11,7 +11,7 @@ tags: [host]
 ## DesignRail identity and execution
 
 DesignRail uses `io.github.bouchee.designrail`, new state under `~/.designrail`, the `DesignRail`
-CLI, and updates from `https://github.com/Bouchee/DesignRail/releases/download/desktop-updates`.
+CLI, and CLI releases from `https://github.com/Bouchee/DesignRail`.
 The SDK execution path belongs to the shared host. Launchers contain native startup and packaging only.
 No JetBrains service, PostHog key, attribution or survey integration ships in development builds.
 The fork does not import the official application's records or configuration.
@@ -44,7 +44,7 @@ untouched by this utility.
   `@thinkrail/shared/startupMark` → the static recursive wordmark plus the pure responsive/ANSI renderer
   and interactive-output gate used by every launcher;
   `@thinkrail/shared/version` → the baked `{ version, channel, commit }` release identity shared by CLI,
-  desktop, and host provenance (with a committed `0.0.0-dev` source default);
+  and host provenance (with a committed `0.0.0-dev` source default);
   `@thinkrail/shared/windowsIdentity` → `windowsFileIdentity()`, the Windows file properties both
   launchers stamp on their executables, `windowsProductName()`, the per-channel product name alone, and
   `windowsIconPath`, the ICO they embed;
@@ -140,16 +140,15 @@ untouched by this utility.
   the source/compiled CLI calls it after `bootHost` resolves the actual URL (`host ready`). SVG/image
   conversion is never a runtime concern.
 - **/version** — the one permanent release-stamping seam. Source runs report `0.0.0-dev`; release CI
-  overwrites this module in its throwaway checkout before building either artifact family so CLI
-  `--version`, desktop package metadata and `server.welcome.appVersion` cannot drift. It contains release identity data and has no launcher dependency.
+  overwrites this module in its throwaway checkout before compiling the CLI so
+  `--version` and `server.welcome.appVersion` cannot drift. It contains release identity data and has no launcher dependency.
 - **/windowsIdentity** — `windowsFileIdentity({ version, channel })`: what Windows shows for a DesignRail
   executable. The product name, which also serves as the file description Task Manager displays, is
   `DesignRail` on stable, `DesignRail Nightly` on nightly and `DesignRail Dev` on unstamped builds. The
   publisher and copyright are Bouchee, as in `LICENSE` and the signing certificate. The version
   takes the four numeric parts Windows requires: `X.Y.Z` plus the prerelease's trailing number
   (`0.3.0-nightly.6` → `0.3.0.6`), else `.0`. An unknown channel or a part above 65535 throws, so a
-  release build fails rather than ship wrong properties. The CLI compile, the desktop `postBuild` and
-  both Windows smokes (CLI and desktop) derive from it, so they cannot disagree. The mapping is lossy
+  release build fails rather than ship wrong properties. The CLI compile and Windows smoke derive from it. The mapping is lossy
   by design: a stable `0.3.0.0` sorts below the nightlies `0.3.0.N` that preceded it, since four numbers
   cannot say "pre-release". That order is never compared: stable and nightly are separate installs that
   never replace each other's files, no MSI versioning is involved, each channel's own sequence is

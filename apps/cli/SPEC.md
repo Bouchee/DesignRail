@@ -12,7 +12,7 @@ references: [module-artifact-tests]
 ## DesignRail identity and execution
 
 DesignRail uses `io.github.bouchee.designrail`, new state under `~/.designrail`, the `DesignRail`
-CLI, and updates from `https://github.com/Bouchee/DesignRail/releases/download/desktop-updates`.
+CLI, and CLI releases from `https://github.com/Bouchee/DesignRail`.
 The SDK execution path belongs to the shared host. Launchers contain native startup and packaging only.
 No JetBrains service, PostHog key, attribution or survey integration ships in development builds.
 The fork does not import the official application's records or configuration.
@@ -20,8 +20,7 @@ The fork does not import the official application's records or configuration.
 ## Responsibility
 
 The retained browser launcher and standalone rollback artifact: the `DesignRail` bin. It boots the engine
-host in-process and opens the browser UI at its URL. It is a thin sibling of `apps/desktop`; all engine
-and process-boot logic lives in `packages/server`.
+host in-process and opens the browser UI at its URL. The engine and host lifecycle live in `packages/server`.
 
 ## Flow and interface
 
@@ -146,7 +145,7 @@ worktrees and any uncommitted work in them. pi's own state (`~/.pi`) is never to
 ## Version stamping
 
 `@thinkrail/shared/version` exports `{ version, channel, commit }`, with `0.0.0-dev` as source default.
-CLI `--version`, desktop metadata and `server.welcome.appVersion` use this shared identity. No analytics
+CLI `--version` and `server.welcome.appVersion` use this shared identity. No analytics
 key or attribution flow is part of launcher startup.
 
 ## Single-file binary
@@ -184,7 +183,7 @@ stage 4 smoke gates.
   value-import the bundled extension packages' entries (resolved via the server package — build-time
   only, deleted after compile).
 - **Forbidden:** product feature/domain logic; reaching into the server's internals (use only its public
-  surface); importing the web, desktop, or `contracts` UI layers; `@earendil-works/pi-coding-agent`
+  surface); importing the web or `contracts` UI layers; `@earendil-works/pi-coding-agent`
   directly; importing the artifact test workspace. Its smoke adapter and shared probes belong to
   [[module-artifact-tests]]. An ordinary product feature must not need a CLI implementation.
 
@@ -199,8 +198,3 @@ stage 4 smoke gates.
 - `resolveShellEnv()` runs once, before any `AgentSession`.
 - The startup mark is a presentation of the resolved launch result, never a second readiness signal:
   `bootHost` must return first, and the parse-stable `DesignRail → <url>` line remains unchanged beneath it.
-
-## Later
-
-A headless `serve` mode (always-on host for remote/automations). The shipped desktop sibling swaps
-"open a browser" for "open a native webview" over the same `bootHost()` lifecycle.

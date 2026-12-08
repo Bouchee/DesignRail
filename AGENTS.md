@@ -9,7 +9,6 @@ Use fresh DesignRail records. Do not import pi sessions, credentials or plugins.
 - Use `goal-and-requirements.md` for the product's goal, principles, capabilities, and non-goals.
 - Use `architecture.md` for system topology, cross-module decisions, and repo-wide invariants.
 - For SDK changes, read the official JS/TS SDK documentation and installed public types first.
-  For an Electrobun upgrade, read `electrobun-compatibility.md`.
 - Read the owning `SPEC.md` when work is governed by or may alter a module boundary, contract,
   invariant, documented behavior, or architecture decision.
 - Localized work does not require unrelated specs or a full repository map.
@@ -31,7 +30,7 @@ Clear, fractal module boundaries are a top-priority requirement:
 
 - Run one SDK Agent/Runner path in-process; only one Runner may operate in a session.
 - The three rings are engine host (`packages/server` + `packages/shared`), application-owned wire
-  (`packages/contracts`), and independently shippable UI (`apps/web`). CLI and desktop are thin launchers.
+  (`packages/contracts`), and independently shippable UI (`apps/web`). The CLI is the server launcher.
 - Keep model credentials, private provider configuration and full RunState on the host.
 - Register ordinary FunctionTools over existing workspace services. Stop revokes the run grant before
   cancelling the model and owned process trees. Stale callbacks cannot restore that grant.
@@ -93,7 +92,7 @@ caused by the requested change, and rerun them without asking for approval at ea
   spec/barrel public surfaces; `bun run check:compiler` fails when a web function newly bails out of the
   React Compiler (or starts compiling) against the committed census baseline.
 - `bun run test:workflow-helpers` checks deterministic workflow helpers without a model or live acceptance.
-- Binary and desktop artifact modes have separate gates; use them when changing those artifacts.
+- Use CLI binary gates when changing the compiled host artifact.
 
 All runner modes, isolation guarantees, credential handling, cancellation behavior, and debugging
 commands live in `e2e/SPEC.md`; workflow harness details live in `e2e/workflows/SPEC.md`.

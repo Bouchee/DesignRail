@@ -14,7 +14,7 @@ Users give an agent a task in a selected worktree, inspect its actual changes an
 operations when required, and stop execution when needed.
 
 The shared host owns application state and persistence. The OpenAI Agents SDK owns model calls, the
-agent loop and tool dispatch. Desktop and browser launchers use that same host.
+agent loop and tool dispatch. Users open the workbench in a browser. The CLI starts the host.
 
 ## Principles
 
@@ -34,7 +34,7 @@ switching, Git/PR operations, editor and terminal services remain part of the wo
 
 Continuous sessions, durable interaction recovery, queues, steering and summary compaction are stage 2.
 Skills, Plan, Spec Graph, MCP, background commands and subagents are stage 3. Their controls remain
-unavailable until their execution works. Desktop platform artifacts and updates require stage 4 checks;
+unavailable until their execution works. Compiled CLI artifacts require stage 4 checks;
 private browser/server deployment requires stage 5 checks.
 
 The Resources dock can fold while work continues. Its inspector shows command logs, child transcripts
@@ -42,7 +42,7 @@ and each MCP server's state and calls from the current chat.
 
 Workbench focus stays local to each window. An accent line marks the focused region and keyboard
 arrivals briefly show a frame; one chord table supplies explicit region, composer, Projects, Files and
-terminal navigation and the corresponding palette commands. Desktop zoom remains owned by the native bridge.
+terminal navigation and the corresponding palette commands.
 
 ## Product identity and data
 
@@ -55,7 +55,7 @@ JetBrains services, telemetry, attribution and surveys are removed. SDK tracing 
 The interface keeps its bundled fonts and themes; font family names are not service integrations.
 
 Questions with visual options support full-screen comparison and selection in the workbench. Browser
-HTML mockups support network-free sandboxed interaction. Desktop previews are static.
+HTML mockups support network-free sandboxed interaction.
 
 ## Non-goals
 

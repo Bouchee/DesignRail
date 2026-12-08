@@ -1,31 +1,70 @@
 # DesignRail
 
-DesignRail is a fork of ThinkRail's agent workbench with an OpenAI Agents SDK execution kernel.
-It keeps the project/worktree navigation, Monaco editor, file tree, Diff, terminal, themes and localization.
+DesignRail is a browser-based engineering workbench built from ThinkRail. The host runs the OpenAI
+Agents SDK and manages Git worktrees, sessions and tools. The browser provides the editor, file tree,
+Diff, terminal and chat.
+
+![DesignRail showing the real notes.txt Diff in the selected worktree](.github/readme-assets/workbench-dark.png)
+
+## Develop locally
+
+Use the Bun version pinned in `package.json` and Git on the host.
+
+```bash
+git clone https://github.com/Bouchee/DesignRail.git
+cd DesignRail
+bun install
+bun run dev
+```
+
+Configure a verified Responses-compatible endpoint and its model in the app's Custom endpoints settings,
+or provide `OPENAI_BASE_URL`, `OPENAI_MODEL` and `OPENAI_API_KEY` to the host. The base URL ends before
+`/responses`. For example, the OpenCode Go base URL and model are:
+
+```text
+OPENAI_BASE_URL=https://opencode.ai/inference/go/openai/v1
+OPENAI_MODEL=deepseek-v4.1-flash
+```
+
+Keep the API key in protected host configuration. Do not commit it or include it in browser assets.
+Listing a model through `/models` does not prove Responses or tool support.
+
+## Run the browser workbench
+
+Build the web client and start the host from the checkout:
+
+```bash
+bun run build:web
+bun run apps/cli/src/index.ts --no-open --host 127.0.0.1 --port 24242
+```
+
+Open the printed URL. Pass a project directory as the last argument to open a specific Git project.
+The host runs Git commands and agent tools in the selected worktree. The browser shows the resulting
+file changes in Diff.
+
+## Workbench
+
 Markdown previews include a collapsible heading outline that follows the current section. Choose its
 left or right position in Appearance settings.
 Reorder open projects by dragging their names, using the project menu, or pressing Alt+Shift+Up/Down.
 The order is shared across windows.
 Copy and paste files or folders across workspaces from the file tree, or move deleted entries to the
-system trash. File-tree menus and file or Diff tabs also offer Copy path.
+host's trash. File-tree menus and file or Diff tabs also offer Copy path.
 Chat prose defaults to 80 columns and file views to 120. Wide code, tables, diagrams and tool results
 can grow past the prose column within the pane. Saved width choices keep their values.
 Images in chat history and tool results load on demand, with a Retry action when unavailable.
 Artifacts opens on Outputs, the finished files the agent explicitly publishes in chat. Smart, List, and
 Tree show workspace artifacts with their writing chat. Opening a deleted artifact restores its latest
 kept copy. The default delivery location is `.designrail/context`. When you request a different path
-within the worktree, the agent keeps the file there and links it in chat. Files, Specs, and Artifacts
-can reveal existing entries in the host's file manager. File and diff tabs offer the same action from
-their menus and the command palette. Files tree rows can open a file in a kept tab. The binary viewer
-can open the worktree file in the host's default application or download a separate copy. Files and
-Artifacts share Cut/Paste, rename, and move. Ignored build outputs are listed without kept copies.
+within the worktree, the agent keeps the file there and links it in chat. Open files in workbench tabs
+or download a copy from the binary viewer. Files and Artifacts support cut, paste, rename and move.
+Ignored build outputs are listed without kept copies.
 An accent line marks the focused workbench region; keyboard arrivals briefly show a frame.
 F6 first highlights the current region, then cycles regions while the frame is visible; Mod+L focuses
 the chat input, Mod+0 Projects, Mod+1–9 a center group, and Ctrl+Backquote the terminal. The command
-palette offers these actions and desktop zoom controls. Controls that disappear or become disabled
+palette offers these actions. Controls that disappear or become disabled
 return focus to a nearby control; explicit Show and Jump actions focus their revealed target.
-The command palette lists recent visits, including workspaces with an empty chat. In the desktop app,
-Ctrl+Tab returns to the previous workspace. Hold Ctrl to choose from the recent workspace list.
+The command palette lists recent visits, including workspaces with an empty chat.
 Mod+? opens a filterable keyboard reference with columns that adapt to the window. It is also available from the left rail. Settings → Keyboard edits app, extension and element shortcuts and imports or exports them as JSON.
 In panel toolbars, Tab enters the group and Left/Right or Home/End moves among its controls.
 Tooltips show each button’s shortcut. The reference starts with the surface you were using.
@@ -50,6 +89,8 @@ streaming output, tool approval and Stop. Sessions save conversation history, in
 approvals or questions. Steering reaches the next eligible model call; follow-ups wait for normal task
 completion. Pending input stays visible until admission succeeds. Each chat tab shows an attention dot
 while its session needs input or has an unread result.
+
+## Engineering design workflows
 
 Ordinary chats in a trusted worktree can interpret a design brief and hold a review before saving a
 requirements baseline. Install the complete `requirements-workflow-host` (3.0.3 or later) and
@@ -88,6 +129,8 @@ The same chat shows the result and findings for that version. On pass, open the 
 and receipt from the chat. After an interruption, send “Retry independent review of the current
 scheme.” to review that submitted version again.
 
+## Agent execution
+
 The per-chat Sandbox toggle uses the SDK's Unix-local session to read the selected worktree, with
 the same approved file edits. It runs bare `pwd` directly and asks for approval before removing one
 regular worktree file with `rm -- <relative-file>`. Other shell commands are rejected. Unix-local
@@ -101,21 +144,18 @@ Restart restores saved conversations and pending interactions. Interrupted side 
 unknown and require a new user decision. `/compact` summarizes model memory while retaining the full
 conversation for display and search. Automatic summaries use the selected verified model's context
 budget. Models settings offers Earlier / Default / Later summary timing based on estimated history
-length; summary failures preserve the previous memory. Pending runs from before workspace identity
-checkpoints must be finished or explicitly stopped before updating; completed conversations stay readable.
+length; summary failures preserve the previous memory.
 
 The SDK tool graph includes admitted Skills and workspace instructions, questions, visualization,
 Plan and Spec Graph, configured MCP tools, and foreground or background child tasks. Resources retains
 child transcripts and background-command output, with ownership checks and Stop controls. The Resources
 dock can fold while work continues; inspect an MCP server for its status and this chat's calls.
-Open workspace HTML in your browser from its preview, tab, or Files menu. Browser workbench
-mockup previews can run inline behavior in an isolated frame without network access. Desktop previews
-show the static version.
+Open workspace HTML in your browser from its preview, tab, or Files menu. Mockup previews
+can run inline behavior in an isolated frame without network access.
 Use F6 to reach a waiting question. Answer it with the keyboard, or compare its option previews
 individually, side by side or in a grid. Choosing an option closes the preview and returns to the question.
 Plan review uses an independent SDK child with a validated verdict saved in its read-only transcript.
-Plan and Review show the recorded outcome and findings. Finish or stop pending reviews before updating;
-older pending review checkpoints stop explicitly.
+Plan and Review show the recorded outcome and findings.
 An optional `handoffs.json` (personal, or in a trusted project's `.designrail/`) declares which agent
 definitions may take over a chat through SDK Handoffs. The chat shows each transfer, who handles the
 conversation and who wrote each reply; the accepted agent answers later messages after refresh and restart.
@@ -143,42 +183,6 @@ Subagents settings lists the available built-in and personal roles, plus definit
 trusted workspace. Turn a role off by name to prevent new and queued invocations across projects.
 Already running children finish.
 
-Desktop releases and private-server deployment have separate acceptance stages. This source checkout
-does not establish a released installer or cross-platform acceptance.
-
-![DesignRail showing the real notes.txt Diff in the selected worktree](.github/readme-assets/workbench-dark.png)
-
-## Develop locally
-
-Use the Bun version pinned in `package.json` and Git on the host.
-
-```bash
-git clone --branch DesignRail https://github.com/Bouchee/DesignRail.git
-cd DesignRail
-bun install
-bun run dev
-```
-
-Configure a verified Responses-compatible endpoint and its model in the app's Custom endpoints settings,
-or provide `OPENAI_BASE_URL`, `OPENAI_MODEL` and `OPENAI_API_KEY` to the host. The base URL ends before
-`/responses`. The stage 0 verified target is OpenCode Go:
-
-```text
-OPENAI_BASE_URL=https://opencode.ai/inference/go/openai/v1
-OPENAI_MODEL=deepseek-v4.1-flash
-```
-
-Keep the API key in protected host configuration. Do not commit it or include it in browser assets.
-Listing a model through `/models` does not prove Responses or tool support.
-
-The CLI is `DesignRail`; `--no-open` starts the same host without opening a browser.
-CLI and desktop entries share one execution path. The host, its Git commands and agent tools act on the
-same selected worktree; the displayed Diff comes from the actual files.
-
-On macOS, desktop file links use `designrail://open?file=%2Fpath%2Fto%2Ffile.ts&line=12&column=3`.
-Encode the absolute file path in `file`; it must belong to an open project or workspace. Line and
-column numbers start at one.
-
 ## Identity and local data
 
 After a fatal host error, DesignRail saves a report to `logs/crash.log` in its data directory
@@ -186,18 +190,15 @@ and writes the same record to stderr. Each record is limited to 64 KiB. Credenti
 credential formats are masked. The report can contain project text. POSIX permissions restrict the
 file and its directory to the owner.
 
-DesignRail's application identifier is `io.github.bouchee.designrail`. Its default state directory is
-`~/.designrail`. Set `THINKRAIL_DATA_DIR` to use a different directory. An unset or whitespace-only
+The host stores state in `~/.designrail` by default. Set `THINKRAIL_DATA_DIR` to use a different directory. An unset or whitespace-only
 value selects the default. Relative paths resolve against the launch directory, and `~/` expands to
 the home directory. `DesignRail uninstall` keeps app state by default. `--remove-data` uses the same
 setting and refuses filesystem roots, the home directory or its parents, and Pi's state directory.
 CLI installation metadata and cache use `designrail` directories. DesignRail starts with fresh
 records and does not import official ThinkRail or pi sessions, credentials or plugins.
-Sessions use format 2. Earlier-format files remain on disk and are not migrated.
 
-Updates are configured only for [this fork's releases](https://github.com/Bouchee/DesignRail/releases),
-with the desktop channel under `releases/download/desktop-updates`. Signing, installation and an actual
-update between releases remain separate release gates.
+Update a source checkout with Git and rebuild the web client. A published standalone CLI uses
+[DesignRail releases](https://github.com/Bouchee/DesignRail/releases).
 
 JetBrains service integrations, telemetry, attribution and surveys are removed. Local SDK tracing starts
 disabled and can be enabled in chat settings. Traces are not exported to OpenAI. Existing font family

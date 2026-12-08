@@ -61,7 +61,7 @@ channel-agnostic above it:
   Safari ignores a page notification's icon and shows its own. On mobile the constructor can throw
   (Android Chrome needs a Service Worker; iOS Safari needs an installed PWA) and is swallowed as a no-op.
 - **Desktop** (`desktopNotifications`): the native OS channel via the frozen
-  `__THINKRAIL_NATIVE_NOTIFICATIONS__` bridge ([[module-desktop]]), using `subtitle` as a distinct field.
+  `__THINKRAIL_NATIVE_NOTIFICATIONS__` bridge, using `subtitle` as a distinct field.
   The OS owns permission, so `permission()` is always `granted` and the in-app preface never shows.
   Electrobun click callbacks are not landed yet, so a native notification carries no click action.
 
@@ -76,7 +76,7 @@ libnotify/D-Bus (DE-dependent, Wayland caveats, subtitle folded likewise). The m
 `apps/desktop/electrobun.config.ts` (`identifier: ai.thinkrail.app`, name `ThinkRail`), and macOS supplies
 the app icon (the native call has no icon field). The Windows balloon shows Electrobun's generic
 application icon. It carries no App User Model ID of its own, so the sender Windows shows follows the
-process's ID ([[module-desktop]]); that attribution is unverified. **Limitation:** the bridge exposes no
+process's ID; that attribution is unverified. **Limitation:** the bridge exposes no
 way to read the OS permission state, so the desktop channel reports `granted` unconditionally; if the user
 has denied notifications at the OS level the call is accepted and silently not shown. Querying/handling OS
 permission (and click callbacks) is deferred.

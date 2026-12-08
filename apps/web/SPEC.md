@@ -245,7 +245,7 @@ themselves.
   `app-region`), with literal values only. Chromium 156 computes any `var()` in `app-region` as `none`, so the
   drag flag is an attribute selector, not a custom property. `window-drag` is inert unless the host opts in. A host that removed its own caption buttons additionally installs the type-only
   `NativeWindowControlsBridge` from `contracts`, which the shell turns into HTML window controls. A native host may set these properties on `<html>`; the app never detects the host, it reads
-  the properties with their `0px` fallbacks ([[submodule-web-shell]] owns the consumer, [[module-desktop]]
+  the properties with their `0px` fallbacks ([[submodule-web-shell]] owns the consumer, a native bridge
   the publisher).
 - **The colour and type systems are this app's, not the monorepo's.** `apps/website` keeps its own
   hardcoded stylesheet on purpose — a static page with no theming has no use for a token layer, and

@@ -52,10 +52,6 @@ const MODULE_RULES: readonly ModuleRule[] = [
 		],
 	},
 	{ root: "apps/cli", allowed: ["packages/server", "packages/shared"] },
-	{
-		root: "apps/desktop",
-		allowed: ["packages/server", "packages/shared", "packages/contracts", "packages/locales"],
-	},
 ];
 
 const DEPENDENCY_SECTIONS = [
@@ -67,8 +63,6 @@ const DEPENDENCY_SECTIONS = [
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 const EXCLUDED_DIRECTORIES = new Set([
 	".git",
-	".hutch",
-	".cottontail-tmp",
 	".stage",
 	"artifacts",
 	"build",

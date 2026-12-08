@@ -18,7 +18,6 @@ const modules = {
 	"packages/server": "@thinkrail/server",
 	"apps/web": "@thinkrail/web",
 	"apps/cli": "@thinkrail/cli",
-	"apps/desktop": "@thinkrail/desktop",
 } as const;
 
 afterEach(() => {
@@ -51,10 +50,6 @@ function fixture(): string {
 			"@thinkrail/server": "workspace:*",
 			"@thinkrail/shared": "workspace:*",
 		},
-		"apps/desktop": {
-			"@thinkrail/server": "workspace:*",
-			"@thinkrail/shared": "workspace:*",
-		},
 	};
 	for (const [moduleRoot, name] of Object.entries(modules)) {
 		write(
@@ -80,11 +75,6 @@ test("accepts the declared package rings and thin launcher edges", () => {
 		root,
 		"packages/artifact-tests/src/value.ts",
 		'import "@thinkrail/server/history-test-fixtures"; import "@thinkrail/cli/artifact"; import { PROTOCOL_VERSION } from "@thinkrail/contracts";',
-	);
-	write(
-		root,
-		"apps/desktop/src/value.ts",
-		'const host = import("@thinkrail/server/build-support");',
 	);
 
 	expect(moduleBoundaryViolations(root)).toEqual([]);
@@ -127,24 +117,11 @@ test("keeps portable tool helpers free of host imports and behind extension entr
 
 test("keeps artifact test infrastructure out of product code", () => {
 	const root = fixture();
-	write(root, "apps/desktop/src/testLeak.ts", 'import "@thinkrail/artifact-tests";');
 	write(root, "packages/server/src/testLeak.ts", 'import "@thinkrail/artifact-tests";');
 	write(root, "packages/artifact-tests/src/webLeak.ts", 'import "@thinkrail/web";');
 	expect(moduleBoundaryViolations(root)).toEqual([
-		'apps/desktop/src/testLeak.ts: import "@thinkrail/artifact-tests" creates forbidden apps/desktop -> packages/artifact-tests edge',
 		'packages/artifact-tests/src/webLeak.ts: import "@thinkrail/web" creates forbidden packages/artifact-tests -> apps/web edge',
 		'packages/server/src/testLeak.ts: import "@thinkrail/artifact-tests" creates forbidden packages/server -> packages/artifact-tests edge',
-	]);
-});
-
-test("ignores generated framework files without excluding desktop source", () => {
-	const root = fixture();
-	write(root, "apps/desktop/.hutch/devkit/api/example.ts", 'import "@thinkrail/web";');
-	write(root, "apps/desktop/.cottontail-tmp/loader.mjs", 'import "@thinkrail/web";');
-	write(root, "apps/desktop/src/example.ts", 'import "@thinkrail/web";');
-
-	expect(moduleBoundaryViolations(root)).toEqual([
-		'apps/desktop/src/example.ts: import "@thinkrail/web" creates forbidden apps/desktop -> apps/web edge',
 	]);
 });
 
@@ -152,9 +129,9 @@ test("rejects manifest, type-only, dynamic, CommonJS, and relative cross-boundar
 	const root = fixture();
 	write(
 		root,
-		"apps/desktop/package.json",
+		"apps/cli/package.json",
 		JSON.stringify({
-			name: "@thinkrail/desktop",
+			name: "@thinkrail/cli",
 			dependencies: {
 				"@thinkrail/server": "workspace:*",
 				"@thinkrail/shared": "workspace:*",
@@ -173,8 +150,8 @@ test("rejects manifest, type-only, dynamic, CommonJS, and relative cross-boundar
 	write(root, "packages/contracts/src/leak.ts", 'import "@thinkrail/shared";');
 
 	expect(moduleBoundaryViolations(root)).toEqual([
+		"apps/cli/package.json: dependencies.@thinkrail/web creates forbidden apps/cli -> apps/web edge",
 		'apps/cli/src/dynamicLeak.ts: import "@thinkrail/web" creates forbidden apps/cli -> apps/web edge',
-		"apps/desktop/package.json: dependencies.@thinkrail/web creates forbidden apps/desktop -> apps/web edge",
 		'apps/web/src/commonJsLeak.cjs: import "@thinkrail/server" creates forbidden apps/web -> packages/server edge',
 		'apps/web/src/typeLeak.ts: import "@thinkrail/server" creates forbidden apps/web -> packages/server edge',
 		'packages/contracts/src/leak.ts: import "@thinkrail/shared" creates forbidden packages/contracts -> packages/shared edge',
@@ -558,7 +535,6 @@ test("locales is a leaf every UI surface and the host may import", () => {
 	write(root, "apps/web/src/a.ts", 'import "@thinkrail/locales/react";');
 	write(root, "packages/ui/a.ts", 'import "@thinkrail/locales/react";');
 	write(root, "packages/server/src/a.ts", 'import "@thinkrail/locales";');
-	write(root, "apps/desktop/src/a.ts", 'import "@thinkrail/locales";');
 	expect(moduleBoundaryViolations(root)).toEqual([]);
 
 	write(root, "packages/locales/src/b.ts", 'import "@thinkrail/contracts";');

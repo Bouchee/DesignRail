@@ -2,134 +2,26 @@
 id: module-artifact-tests
 type: module-design
 status: active
-title: Native artifact test harnesses
+title: CLI artifact test harness
 parent: architecture
 depends-on: [module-cli, module-server, module-shared]
-references: [module-desktop, module-browser-e2e, module-ci-release, module-ext-visualize, module-ext-ask-user-question]
+references: [module-browser-e2e, module-ci-release, module-ext-visualize, module-ext-ask-user-question]
 tags: [testing, artifacts, public-surface-checked]
 ---
 
 ## Responsibility
 
-Source-only test infrastructure for the compiled CLI and native desktop artifacts: real process
-adapters, shared HTTP/WS/resource/extension probes, expanded desktop smoke, and first-install smoke.
-It consumes finished artifacts; it does not build the application or supply application runtime code.
+Smoke-test the compiled CLI and verify the release and installation scripts in disposable fixtures.
+The smoke boots the actual binary with isolated home, data and cache directories. It checks host health,
+browser assets, wire RPC, file reads and worktrees, PTY I/O, and record retention after restart. The
+Windows smoke also reads the compiled executable's resources to verify the icon and file properties.
 
 ## Boundary
 
-- **Owns:** artifact locators, isolated environments, native/installer smoke entrypoints, shared host
-  probes, their fixtures and helper unit tests, and the public build action's desktop packaging-invocation
-  and artifact-collector contract tests.
-- **Public surface:** `locateDesktopLauncher`, `reapProcess`, `waitForDocument`, `within`
-- **Allowed deps:** contracts for the current wire protocol version; CLI's public artifact-name helper;
-  server's sanctioned history-fixture export; shared
-  release identity, its Windows file identity and icon, and retrying teardown; `resedit` to read Windows
-  executable resources;
-  read-only access to
-  `.github/actions/build-binary/action.yml` for executing its packaging invocation and collector in
-  isolated fixture directories; Bun/Node and native installer tools.
-- **Forbidden:** application or SDK source internals, Electrobun imports/dependency, a fake host or agent,
-  production packages importing this package, or real-user state mutation during tests.
-
-The root smoke commands execute the CLI, desktop and installer entrypoints directly. Browser E2E
-orchestration stays in [[module-browser-e2e]] and imports the locator, owned process-tree cleanup, ready-document poller and timer-clearing `within` deadline through this package's barrel.
-Unit tests and strict typechecking use ordinary workspace Turbo tasks; there is no package build step,
-SDK preparation, declaration generation, or Playwright test discovery here. Product unit tests remain
-with their owning modules. The process-tree lifecycle test reads a fixture pid file only once it parses as
-a positive integer, and its grandchild writes an empty file first so that path runs every time; it never
-signals a pid ≤ 0, which would reach the test runner's whole process group.
-
-## DesignRail identity
-
-Artifact names, bundle names, setup executable names, Windows file properties, icons, installer metadata
-and shell profile markers use DesignRail's own identity. Test fixtures must name the files produced by
-`install.sh`, `install.ps1`, the CLI artifact helper and the desktop packaging configuration. Preserve
-checksum, path validation, atomic replacement, existing-binary retention and malformed-profile checks.
-No fixture update may turn an installation failure into an expected success without checking the actual
-installed executable and metadata.
-
-## Artifact verification
-
-Shared probes boot the real DesignRail artifact with isolated home, data and cache directories and no
-model credentials. They check health and the served UI, current wire RPC, truthful empty provider
-configuration, an isolated worktree and file reads, an actual PTY command whose output file appears in
-that worktree, PTY resize/close, transcript deletion and record retention after host restart. Native
-trash sidecars must be present. No pi, Central, synthetic provider or obsolete extension loader is used.
-The harness does not run a model or claim SDK tool/approval/advanced artifact acceptance. Those need
-separate real stage 4 artifact checks after their owning features are available. A host probe passing
-must retain that limitation in its output.
-
-On Windows both smokes first read executables' resources, without running them:
-- the CLI smoke reads the built exe;
-- the desktop smoke reads the bundle's `bin/bun.exe`, `bin/launcher.exe` and `Resources/uninstall`.
-
-Each executable must pass two checks, and each fails the release before publication:
-- **Icon.** The group the shell shows is the first in resource order; in a Bun exe, Bun's named
-  `IDI_MYICON` shadows any numbered group. That group must include the ICO's largest frame and hold
-  only frames of that ICO. The reference ICO is shared's `windowsIconPath` for the CLI, and the bundle's
-  own `Resources/app.ico` for the desktop.
-- **VERSIONINFO.** It must equal [[module-shared]]'s `windowsFileIdentity` for the checkout's release
-  identity, so a smoke runs in the same stamped checkout that built the artifact.
-
-The resource-directory walk is local because `pe-library` refuses Bun's `.bun` section after `.rsrc`;
-`resedit` parses the icon-group and version structures.
-Native desktop smoke loads the real UI and verifies route/preload messaging, the remembered page zoom (the UI
-launch seeds `page-zoom.json` at 80% beside its `routes.json`, and the launcher's page-zoom probe must read
-back 0.8 after the `dom-ready` restore), plus the production external
-navigation path against a cross-origin loopback server that stands in for the internet. A scripted
-navigation, a plain link, a `_blank` link and `window.open` must each record exactly one external open and
-no main-frame commit (`did-commit-navigation`) to their URL, so the window never left its origin. A request
-reaching the probe server is not that evidence: WebView2 documents that a cancelled navigation may still send
-its GET, and Windows CI saw exactly that beside a native `allowed:false` verdict. A commit to the URL fails
-the smoke with the recorded `will-navigate` verdicts quoted. A sandboxed `srcdoc` iframe that
-updates in place must fetch both of its images, so previews still render under the navigation rules. The
-server is `unref`ed: a failed launch cannot keep the smoke alive. On macOS it also drives the title-bar double-click path end to end: a no-drag
-double-click must not act, and the header double-click's recorded action and resulting window state must
-match the machine's `AppleActionOnDoubleClick` setting mapped as [[module-desktop]] documents (unset,
-`Maximize` and `Fill` zoom). Linux skips it because its decorated window has no web drag region;
-Windows skips it because its native caption hit already maximizes on double-click. On Windows it instead clicks the HTML maximize button and then its
-Restore successor in the live webview; the launcher must record exactly one `toggleMaximize` request per
-click and publish the matching `maximized` state, proving the real bridge request leg and native state
-push rather than a fake bridge. Close is not probed: it shares the native-X `requestClose()` path, and the
-subsequent external-navigation probes need the window. Desktop-backed Playwright uses the launcher's opt-in neutral-window seam so it is the
-only hydrated client. The live-window ready/control seam remains in the launcher, never a runtime import
-of this package.
-
-Normal host probes use disposable state. The negative telemetry probe runs first launch and restart
-without CI/test mutes or model credentials; any telemetry or survey request to its loopback regression
-collector fails. The obsolete telemetry-host variable is test input only, verifying the removed path
-stays inactive. This check does not claim to observe arbitrary network egress.
-`smoke:desktop --privacy [launcher]` selects this negative probe; normal smoke includes it after native
-and host checks. No analytics key or reporting integration is part of a release stamp or build action.
-
-Every host owns isolated home, data, agent and cache directories; environment overrides respect Windows'
-case-insensitive keys. The native UI launch pre-creates its home directory: on macOS the window never
-reaches DOM-ready when `XDG_CACHE_HOME` is set while `HOME` names a missing directory. Readiness polling owns a finite deadline and observes early root exit. The desktop ready deadline is
-120 s: on the `win25-vs2026/20261030.294` Windows runner image a cold WebView2 profile reached its first
-DOM-ready in 8–30 s when it passed and missed a 30 s deadline in half the sampled runs, while later launches
-on the same runner start in under a second. Each launch logs its time to ready so the headroom stays
-visible in CI. Because the launcher writes its ready, route and navigation-probe documents non-atomically, every reader (desktop and installer smoke, desktop-backed Playwright's `waitForDocument`) treats a missing,
-half-written or field-incomplete JSON file as "not yet" and keeps polling rather than failing on a torn read;
-a timeout names the raw contents. The writer stays non-atomic on purpose: tolerant readers already close the
-race, and a Windows rename would add its own transient-lock failure.
-
-A smoke failure must stay diagnosable: it is printed before cleanup starts, and a cleanup failure never
-replaces it — the original error comes first, with cleanup errors as secondary (`runWithCleanup`); a
-cleanup-only failure is labelled as cleanup. Each first-install step names itself in its error. Failure cleanup
-is bounded and awaited before shared retrying removal of the temporary installation root, and targets the live
-launched root, the app/launcher PIDs of any ready document that parses, and on Windows every process whose
-executable path or command line lies under the root (short and long path forms). The Windows root scan exists
-because a setup root may exit successfully before its app handoff is ready; the harness never infers
-descendants from an exited setup process, and an installed app left running there locks the root (`EBUSY`). First-install smoke runs the actual DMG app, Windows ZIP setup, or Linux tarball installer,
-observes the installer's automatic app launch, checks health and normal control-file shutdown, and waits for
-installer/host/launcher exit. The harness-only installer UI autoclose flag dismisses completion dialogs, not
-errors or assertions.
-
-Windows installer smoke is permitted only on disposable GitHub-hosted Actions runners: v2 installation
-writes real known-folder shortcuts and HKCU registration beyond HOME isolation. The guard runs before
-creating files or launching the installer. Other native smoke still isolates both HOME and USERPROFILE.
-
-Locators resolve the documented app/installer paths and channel-specific setup names, not the first
-matching artifact from an ambiguous directory. Windows setup suffixes retain the stable/canary distinction.
-A macOS run is not evidence of Windows/Linux native execution or download-time Gatekeeper acceptance.
-Signing/notarization verification uses fork-maintainer identities and remains a stage 4 release gate.
+- **Public surface:** `reapProcess`, `within`.
+- **Allowed dependencies:** the CLI's artifact name, contracts, server history fixtures, and shared release
+  identity and teardown helpers. The harness reads executable resources through `resedit`.
+- **Isolation:** no application internals, model credentials or real-user state. Browser E2E owns browser
+  orchestration and may import the process cleanup and deadline helpers.
+- **Install verification:** preserve checksum, path validation, atomic replacement, existing-binary
+  retention and malformed-profile checks for `install.sh` and `install.ps1`.

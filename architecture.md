@@ -15,8 +15,8 @@ with the OpenAI Agents SDK. The host owns application state and persistence. The
 the agent loop and tool dispatch. Use one execution path; do not preserve pi readers, adapters or fallback engines.
 
 Stage 1 supplies the first edit/command/approval/Stop workflow. Full session recovery and model-summary
-compaction follow in stage 2. Advanced tools follow in stage 3. Complete dependency removal and desktop
-artifacts follow in stage 4. Private server deployment follows in stage 5. These later gates are not
+compaction follow in stage 2. Advanced tools follow in stage 3. Compiled CLI verification follows in stage 4. Private server
+deployment follows in stage 5. These later gates are not
 established by a source build. Controls for unavailable tools stay disabled.
 
 ## Topology — three rings
@@ -28,12 +28,10 @@ packages/contracts    application-owned messages, events, methods and versioned 
 packages/server       SDK execution + filesystem, Git, workspaces, PTY, approvals and persistence
 packages/shared       server-side platform utilities, paths, release identity and native icons
 apps/cli              DesignRail browser launcher and standalone binary
-apps/desktop          Electrobun native shell over the same host and web artifact
 ```
 
 The browser never imports server/shared code, SDK runtime, keys or full RunState. Server modules expose
-an `index.ts` barrel; their parent SPEC owns dependency edges. Launchers supply lifecycle, endpoint,
-native actions and physical assets. Agent, Git and PTY behavior lives in shared host services.
+an `index.ts` barrel; their parent SPEC owns dependency edges. The CLI starts the host and serves the web build. Agent, Git and PTY behavior lives in shared host services.
 
 ## Decisions
 
@@ -46,9 +44,7 @@ native actions and physical assets. Agent, Git and PTY behavior lives in shared 
 3. **Versioned wire and hydration.** `server.welcome` carries the protocol version. Subscribe before
    fetching a session snapshot, buffer events, then apply only events above its watermark. Flush stream
    batches before finals and unrelated replies. Append deltas and correct finals on the same message.
-4. **Endpoint is a parameter.** The browser defaults to same-origin HTTP/WebSocket. Native route and
-   preference persistence is qualified by backend profile; the desktop's dynamic loopback port is not
-   persisted as a host identity.
+4. **Endpoint is a parameter.** The browser defaults to same-origin HTTP/WebSocket.
 5. **Window-local layout.** Panels are layout-agnostic. Each window owns its layout, navigation and
    focus. The host owns domain state. Workspace resources never move another window's panels. Each
    workspace gets one passive chat-opening attempt per page lifetime. Switching workspaces and
@@ -76,21 +72,18 @@ native actions and physical assets. Agent, Git and PTY behavior lives in shared 
     workspace catalog and consumers use `catalog:`. Keep internal `@thinkrail/*` package names.
     Prefer existing services and installed dependencies to new wrappers or libraries.
 11. **Terminal ownership.** The host owns workspace-scoped PTYs; the browser renders them with xterm.
-    A terminal belongs to a tab. Native launchers do not own a separate terminal implementation.
+    A terminal belongs to a tab.
 12. **Engine-neutral review.** Resource renderers and anchored review comments work through their
-    documented public seams. Changing the execution kernel does not justify moving renderer or Git
-    business logic into the desktop shell.
+    documented public seams.
 13. **Independent product identity.** Product name is DesignRail; identifier is
     `io.github.bouchee.designrail`; CLI executable is `DesignRail`; default data is `~/.designrail`.
-    Install metadata/cache and icons are independent of official ThinkRail. The fork is
-    `https://github.com/Bouchee/DesignRail`; desktop updates use its
-    `releases/download/desktop-updates` channel only. Release signing uses fork-maintainer identities.
+    Install metadata/cache and icons are independent of official ThinkRail. The CLI uses releases from
+    `https://github.com/Bouchee/DesignRail`.
     Development source changes do not establish installation/update/signing acceptance.
 14. **Local diagnostics.** No JetBrains service configuration, PostHog keys, attribution, consent UI
     or surveys ship. Keep host diagnostics local. Model tracing remains a separate explicit opt-in.
-15. **Desktop packaging.** Native resources remain physical and unpacked. Stage PTY FFI libraries
-    before importing the host. Leave the replaceable app bundle before spawning children. The shell
-    owns windows, native actions, microphone permissions, updates and local host lifecycle only.
+15. **Browser delivery.** The CLI bundles the web build and stages the PTY and trash helpers before
+    starting the host. Browser clients use the endpoint the host serves.
 16. **Presentation standards.** User-facing text comes from keyed locale catalogs. Preserve semantic
     theme tokens, accessibility and reduced-motion behavior. User locale/theme/font files live below
     the DesignRail data directory. See owning UI and locale SPECs for detailed contracts.

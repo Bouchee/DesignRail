@@ -122,7 +122,7 @@ for Git diagnostics and reasons the client cannot interpret.
   Everything else stays a plain `error` string. Expected method-specific outcomes remain typed method
   results rather than generic WS failures; no current-layout protocol exists.
 - **Public surface (`index.ts`):** `export type *` of `sessionProtocol` + `domain` + `nativeClient`
-  (`NativeUpdateState` / `NativeUpdateBridge`, `NativeWindowState` / `NativeWindowControlsBridge`,
+  (`NativeWindowState` / `NativeWindowControlsBridge`,
   `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
   `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` / `NativePageZoomBridge`,
   and `NativeMenuBridge` (translated native menu labels), the optional shell-local desktop capabilities);
@@ -203,8 +203,7 @@ for Git diagnostics and reasons the client cannot interpret.
 - **Deployment obligation:** wire contracts describe host behavior and compatibility, never the launcher
   or deployment that supplies it. A feature's wire shape is shared by browser, desktop, and future clients.
   Separate type-only native client capabilities describe an optional shell-local bridge, not host WS
-  methods: `NativeUpdateState` and `NativeUpdateBridge` carry update presentation and explicit local
-  actions; `NativeWindowState` and `NativeWindowControlsBridge` carry the maximized/fullscreen snapshot and
+  methods. `NativeWindowState` and `NativeWindowControlsBridge` carry the maximized/fullscreen snapshot and
   the minimize / toggle-maximize / close actions a frameless native window delegates to HTML controls;
   `NativeQuitHint`, `NativeCommand`, and `NativeShortcutsBridge` push the confirmed-quit hint and forwarded
   native menu commands, and offer `quit()` for a client that confirms the quit gesture itself;

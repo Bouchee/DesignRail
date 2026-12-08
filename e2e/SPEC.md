@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: Browser E2E harness
 parent: architecture
-depends-on: [module-server, module-web, module-cli, module-desktop, module-shared, module-artifact-tests]
+depends-on: [module-server, module-web, module-cli, module-shared, module-artifact-tests]
 references: [module-ci-release]
 tags: [testing, playwright, e2e]
 ---
@@ -85,7 +85,7 @@ tests round-robin to the lanes through Playwright's `--test-list`; the parent ru
 reports into one normal result. It also merges shard failure ids into Playwright's root last-run file,
 so `--last-failed` remains a valid serial repair loop. No-agent coverage is identical whether the count
 is one or many. On CI, a test that passes on retry leaves its title in `FLAKY.txt` beside the HTML
-report. Source, binary and desktop jobs upload the report after a failure or a retry-only pass.
+report. Source and binary jobs upload the report after a failure or a retry-only pass.
 Sharded source runs generate this marker when merging all lanes.
 
 The automatic count is half the available CPU parallelism, clamped to 1–8. Developers may explicitly
@@ -105,7 +105,7 @@ a dealt list would otherwise run every test a lane was given. A spec in serial m
 its steps share state (`voice-input.spec.ts` installs voice once for the tests after it). The runner owns shard selection; an explicit
 `--shard` argument is rejected whenever a job slice or more than one lane is in play.
 Every public browser E2E runner owns one process-lifetime idle-sleep assertion on macOS before setup or
-build work begins; source, agent, full, binary, and desktop modes all receive it. The assertion uses the
+build work begins; source, agent, full, and binary modes all receive it. The assertion uses the
 system `caffeinate` executable with idle-system-sleep scope and the owning runner pid, so display sleep stays
 available and abrupt owner exit releases it. A private inherited owner marker makes composed full-run phases
 reuse the parent's assertion rather than multiplying helper processes. Other operating systems are a no-op,
@@ -132,7 +132,7 @@ roots are process-group leaders only on POSIX. On Windows they remain non-detach
 so their ordinary Playwright, host, and build descendants inherit a nonvisual console instead of allocating
 visible console windows; Windows tree termination does not depend on detachment. Unit coverage pins only
 this platform-to-detachment selection; native window visibility is verified with a manual Windows console
-probe. This guarantee does not extend to the separate binary or desktop artifact runners. Tests for primary-modifier
+probe. This guarantee does not extend to the separate binary artifact runner. Tests for primary-modifier
 chords read the page's browser-reported platform through one fixture helper and inject Meta on Apple or
 Control elsewhere; hard-coding the runner host's modifier would exercise the wrong product branch under
 browser/platform emulation. Keyboard label assertions read the same page platform. A tree test waits
@@ -149,11 +149,10 @@ loads its explicitly supplied owner-readable temporary configuration and injects
 No Central extension, pi credential reader or fake OAuth provider is initialized. The host uses the
 same hermetic executable path as the default suite. The separate `test:workflow-helpers` lane runs
 pure helpers without browser global setup/teardown or model calls; it is not live workflow acceptance.
-The compiled-binary and
-packaged-desktop suites remain distinct artifact gates. Each has one lane-free, non-overlapping namespace
+The compiled-binary suite is a separate artifact gate with a lane-free, non-overlapping namespace
 per machine; any artifact run and `e2e:serial` still run sequentially in the same worktree. Artifact
 runners take the same `THINKRAIL_E2E_JOB_SHARD=k/N` and deal their slice the same way across CI machines,
-each booting its own artifact host; the desktop runner lists while its host starts. A passed-through
+each booting its own artifact host. A passed-through
 Playwright `--shard` still works for local use. A future launcher or
 deployment adds another host adapter for this same suite, never copied feature specs; shared behavior is
 therefore proven through every composition root.
@@ -284,7 +283,7 @@ Programmatic disclosure-anchor probes activate inside the sampling evaluate, so 
 is always measured, and a disconnected anchor fails as a remount instead of reporting a detached node's zero
 rect.
 Pierre surfaces paint plain text first and replace their rows when the worker's highlight lands, which
-is late on slower hosts such as the compiled-binary and packaged-desktop artifacts; pointer probes wait
+is late on slower hosts such as the compiled CLI; pointer probes wait
 for highlighted tokens (`pierreHighlightedTokens`) before measuring or dragging rows. The plain pass
 already colours every token with `--code-foreground`, so a highlighted token is one coloured by any
 other `--code-` role: matching the plain pass let a probe measure a row the highlight then replaced.
@@ -369,23 +368,6 @@ Playwright run writes no output, so the last good file survives.
   `rootDir`, `gitHead`, `dirty` and `dirtyTreeHash` (sha256 of `git status --porcelain` plus `git diff HEAD`;
   untracked file contents are not hashed).
 
-## Desktop-backed mode
-
-`bun run e2e:desktop` runs the complete no-agent suite against the host embedded in the packaged
-Electrobun process. A test-only environment seam keeps Electrobun's required native window hidden on a
-neutral local page and publishes the dynamic host origin through a ready file. Playwright is therefore the
-only hydrated application client: the native webview cannot take over exclusive terminal attachment or
-write shared placement while the test page is asserting it. The desktop adapter writes the control file
-only after Playwright finishes, then requires normal graceful application exit. The ready deadline is
-30 seconds. If a live launcher times out, the runner records the Linux X display probe when applicable,
-reaps the process tree and relaunches once. A second timeout fails after cleanup. An early exit or a
-ready-file read error fails immediately.
-
-This is separate from `smoke:desktop`: native smoke loads the actual packaged ThinkRail UI in the system
-webview, requires DOM-ready plus host health, and quits through the real Electrobun lifecycle. Linux runs
-that smoke under Xvfb with software rendering enabled only in the test environment. The split proves both
-the native-window path and broad browser behavior without introducing two competing clients.
-
 **Session state** coverage seeds complete transcript states and drives normalized host blockers/runs to pin
 Projects rail presentation: both needs-input and owner-globally unread results render the same static green
 attention dot (“Needs attention”), while genuinely running sessions swap the workspace/project identity
@@ -404,7 +386,7 @@ a neighbouring tab independently so a workspace-level signal cannot pass the per
 **Topbar chrome** (`topbar-chrome.spec.ts`) proves the web side of the desktop title-bar contract without a
 desktop: it injects the host-published inset properties (`--window-chrome-inset-left|right`) and the
 `data-window-chrome-drag-region` attribute from the test and asserts spacer widths, logo/action-cluster offsets, an
-unchanged 40px workbench origin, the header's resolved `-webkit-app-region`, and that Update, quota Retry
+unchanged 40px workbench origin, the header's resolved `-webkit-app-region`, and that quota Retry
 and Settings all live inside the `no-drag` action cluster. In a plain browser the properties are unset, so
 the first scenario pins the zero-inset, `no-drag` baseline and the theme-token header colour.
 
@@ -658,10 +640,10 @@ while a live host writes its logs there; it removes the dir with `removeTree`, w
 `ENOTEMPTY` instead of failing the lane.
 
 Every concurrent lane derives a distinct data dir, HOME, fixture repository, binary cache,
-desktop cache/state plus ready/control files, Playwright transform cache, restart artifacts,
-picker/editor control files and host/restart/binary/desktop ports. The
+Playwright transform cache, restart artifacts,
+picker/editor control files and host/restart/binary ports. The
 transform cache is lane-local because Playwright's shared cache assumes a single runner process; sharing it
-lets a cold shard consume another shard's partially written transform. Every host (source, binary, desktop,
+lets a cold shard consume another shard's partially written transform. Every host (source, binary,
 and the restart spec's own) receives `SHELL` pointing at the lane's fixture `login-shell` next to the
 editor stubs. When a launcher explicitly opts into `resolveShellEnv()`, its login-shell probe merges PATH, so the
 fixture answers the probe (recognized by shared's `LOGIN_ENV_MARKER`) with that marker and the same hermetic
@@ -669,7 +651,7 @@ PATH the host was given, and otherwise execs the runner's real shell, keeping te
 shell. Without it the probe would merge developer-machine directories into the hermetic PATH (and import the
 developer's login environment) and a spec could reach a real `central`, `pi`, or editor. (The `.bun/bin` directory name is historical: it once marked the PATH as complete to a short-circuit
 that no longer exists.) Folder selection comes from one picker control file across the source,
-binary, and desktop hosts: plain content returns a path and an `error:<message>` directive forces a
+and binary hosts: plain content returns a path and an `error:<message>` directive forces a
 platform-independent failure. The source host also receives empty `DISPLAY` and `WAYLAND_DISPLAY`, so a
 broken control cannot reach a developer's Linux display; native Linux preflight stays unit-covered. Port
 allocation remains stable and collision-safe across
@@ -827,13 +809,10 @@ question arrival, rebinding, editor focus, keyboard submission and Skip. Its rec
 comparison receipt test verify the browser's current session, run, call, interaction and revision request
 before replaying the corresponding SDK result event. The Host handler tests separately exercise live
 scripted SDK admission and one-time application. `plan-ask.spec.ts` adds the same file preview on the
-plan page. These four specs also run in a **`webkit` Playwright project**: the macOS desktop
-is the system WKWebView, whose Tab skips buttons without an explicit `tabindex` (the regression this lane
-exists for). CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
+plan page. These four specs also run in a **`webkit` Playwright project**: this lane exercises WebKit focus behavior for controls with an explicit `tabindex`. CI installs WebKit with the system libraries it links, not its media plugins (`.github/SPEC.md`);
 Linux WebKit may not reproduce the macOS Tab rule,
 so the card's markup guard (every control an explicit tab stop) is the platform-independent net. All of this
-runs without provider variability; desktop package tests separately pin the stable
-backend-profile/window adapter required across dynamic-port restarts. Streaming-band coverage remains
+runs without provider variability. Streaming-band coverage remains
 `@agent` because only actual provider row growth exercises that lifecycle. Stream-mount coverage injects
 synthetic `session.event` frames into the page wire (`fixtures/streamReplay.ts`) under CPU throttling to prove
 a working chat stays shown when it mounts; it is not evidence of provider behavior. Stream-pin coverage
@@ -852,7 +831,7 @@ A streaming chat with a tall visualize mockup exercises wheel input inside stati
 frames. Input at the frame boundary scrolls the transcript and detaches the reader. A script that
 focuses an input during streaming leaves the reader following.
 Before handoff, every app-affecting change runs the complete `bun run e2e` no-agent gate. Artifact-only
-regressions remain separate `e2e:binary`, `e2e:desktop` and native artifact gates; passing source UI
+regressions remain separate `e2e:binary` and CLI artifact gates; passing source UI
 checks does not establish packaging or installer acceptance. The Stage 1 SDK live gate uses the exact
 accepted Go model and real tool execution, approval and Stop; it cannot substitute another model or a
 fake agent.

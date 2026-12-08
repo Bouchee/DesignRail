@@ -107,7 +107,7 @@ binding does.
   The default Ctrl+R still prevents browser reload without dispatching history.
 - **Not bound here:** `shell/shortcutCommands.ts` (close/quit/settings — native-owned and typed-key matched on
   purpose; `tab.close` only shows its `Mod+W`), the desktop page-zoom chords `Mod+=` / `Mod+-` / `Mod+Numpad0` (the preload binds them,
-  [[module-desktop]]; the palette's zoom rows only show them), the double-Shift gesture, the shell's Esc
+  the native shell; the palette's zoom rows only show them), the double-Shift gesture, the shell's Esc
   that leaves a text field, then climbs to the main area (`field.leave`, a General row;
   [[submodule-web-shell]]), the locked
   navigation keys elements handle themselves (Monaco, xterm, arrows, Enter, Esc, Tab), and an extension's

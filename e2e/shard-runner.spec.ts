@@ -72,7 +72,6 @@ test("every public browser E2E command preloads the idle-sleep assertion", () =>
 		"e2e",
 		"e2e:serial",
 		"e2e:binary",
-		"e2e:desktop",
 		"e2e:full",
 		"e2e:full:headed",
 		"e2e:agent",

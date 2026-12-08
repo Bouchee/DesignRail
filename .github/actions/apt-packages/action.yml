@@ -5,7 +5,7 @@ description: >-
 
 inputs:
   set:
-    description: The package set to install, `desktop` or `webkit`.
+    description: The package set to install, `webkit`.
     required: true
 
 runs:

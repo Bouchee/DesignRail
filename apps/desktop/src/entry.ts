@@ -1,2 +1,0 @@
-import "./deepLinkBootstrap";
-import "./index";

@@ -6,7 +6,7 @@ title: navigation — client-local routes and restoration
 parent: module-web
 depends-on: [module-contracts]
 tags: [ui, navigation, multi-client]
-references: [architecture, module-desktop]
+references: [architecture]
 ---
 
 ## Responsibility

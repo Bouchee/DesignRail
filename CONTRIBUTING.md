@@ -22,8 +22,8 @@ Install [Bun](https://bun.sh) 1.4.5. The Astro 7.4 website build and typecheck r
 For model calls, configure a Responses-compatible endpoint and model as described in the [development guide](README.md#develop-locally).
 
 ```bash
-git clone <repo-url>
-cd thinkrail
+git clone https://github.com/Bouchee/DesignRail.git
+cd DesignRail
 bun install
 bun run dev
 ```
@@ -34,24 +34,9 @@ Running `DesignRail update` from source installs a published binary; it does not
 dependencies, or rebuild the checkout. On-disk app state (projects, workspaces, worktrees) lives under
 `~/.designrail` by default. Set `THINKRAIL_DATA_DIR` to use a separate state directory for a checkout.
 
-To run the launchers:
-
-```bash
-bun run --filter @thinkrail/cli dev  # browser launcher
-bun run build:binary                 # standalone CLI artifact
-bun run desktop:dev                  # package and open the Electrobun app
-bun run desktop:build                # package without opening it
-```
-
-Desktop commands use the standard Electrobun CLI/configuration. The pre-build hook builds the shared UI and stages
-bundled skills, the target platform's PTY library and the trash helpers. Electrobun bundles the preload and creates the installer.
-Create host-native installers with `bun run desktop:package:stable` or `bun run desktop:package:canary`;
-`canary` is Electrobun's internal name for the public **nightly** channel. Native/installer smoke and shared
-CLI/desktop probes live in `packages/artifact-tests`, outside the application packages. Run
-`bun run smoke:desktop` after a dev build; installer smoke takes an artifact path and channel via
-`bun run smoke:desktop:installer <path> <stable|canary>`. Local installer smoke is not notarization
-verification: the coordinated macOS release pipeline signs Electrobun's expanded app archive and finalizes
-the DMG, and that intermediate archive is not a public download.
+To run the compiled browser host, use `bun run build:binary` and verify it with
+`bun run smoke:binary`. The [browser startup instructions](README.md#run-the-browser-workbench)
+also cover running the host directly from a checkout.
 
 ## Repository layout
 
@@ -84,7 +69,6 @@ bun run e2e -- --last-failed                        # repair loop
 bun run e2e:serial                                  # one-host debugging fallback
 bun run e2e -- --shards=12                          # explicit 1–16 override
 bun run e2e:binary                                  # packaged CLI host (build first)
-bun run e2e:desktop                                 # packaged desktop host (build first)
 bun run e2e:full                                    # includes live provider tests
 bun run e2e:agent                                   # only @agent; remains serial
 ```

@@ -614,8 +614,7 @@ reach it over WebSocket would control the agent, so the property that matters is
   `internalBridge`, WebView2's `chrome.webview`) answer every frame, opaque or not, and its internal RPC
   runs JavaScript in a view the caller names — a mockup script there would escape to the trusted page. So
   the app registers no interactive globs when its page has a native message bridge
-  (`hasNativeMessageBridge`); desktop mockups stay static until that gate in [[electrobun-compatibility]]
-  lifts.
+  (`hasNativeMessageBridge`). It uses the static path in that case.
 - **Leaving is stopped.** The bridge removes its own `<script>` on start and carries a random per-document
   token (`buildInteractiveHtmlDocument` returns it), so the mockup can neither read nor forge it. It posts
   `loaded` on its document's `load` and `left` on `pagehide`; the frame accepts them only from its own window

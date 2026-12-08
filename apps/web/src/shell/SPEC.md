@@ -5,7 +5,7 @@ status: active
 title: shell — responsive frame
 parent: module-web
 tags: [ui]
-references: [module-desktop, module-contracts]
+references: [module-contracts]
 ---
 
 ## Responsibility
@@ -40,7 +40,7 @@ The sibling dependency graph is: `layoutState → layout`; `chatReconciliation �
 ## Composition
 
 The topbar keeps ThinkRail identity, connection state, Settings, and compact location context, and doubles
-as the **window title bar** when a native host removes its own strip ([[module-desktop]], *Native window
+as the **window title bar** when a native host removes its own strip (*Native window
 chrome*). It is a fixed `h-topbar-row` (`--topbar-row-height`, 40px — macOS title-bar proportions, so
 native traffic lights sit centred in it) with `px-16`, and it is host-agnostic: the only host-shaped input
 is three CSS custom properties on `<html>`. `--window-chrome-inset-left` / `--window-chrome-inset-right`
@@ -59,7 +59,7 @@ chips, and Remote / Pull request split buttons each carry `window-no-drag` while
 grab the strip between controls. Plain text such as the connection label stays draggable. The one other button group is
 `NativeWindowControls`: when the host installs the optional `NativeWindowControlsBridge`
 (`__THINKRAIL_NATIVE_WINDOW_CONTROLS__`, [[module-contracts]]) — today only the Windows desktop — Shell
-mounts `useNativeWindowControls`, which mirrors `updates`' capability hook (read the global once, `getState`,
+mounts `useNativeWindowControls` (read the global once, `getState`,
 subscribe, `null` in a browser; the state carries no revision, so the initial `getState` snapshot is dropped
 once any push has arrived), and renders three props-driven 46×40 caption buttons (minimize,
 maximize-or-restore, close) as a `window-no-drag` overlay pinned to the header's top-right, inside the zone the
@@ -485,7 +485,7 @@ Quit confirmation runs the shared contracts `createQuitConfirmation` rule in bot
 **Page zoom.** `lib/nativePageZoom.ts` reads the optional desktop bridge (`__THINKRAIL_NATIVE_PAGE_ZOOM__`).
 The command palette subscribes to the native value, shows the percentage on `view.zoomReset`, and forwards
 `view.zoomIn`, `view.zoomOut` and `view.zoomReset` to the native owner. `Mod+=`, `Mod+-` and `Mod+Numpad0`
-are display-only ([[module-desktop]], *Native page zoom*). The shell replaces a single transient toast on
+are display-only (native page zoom). The shell replaces a single transient toast on
 keyboard, wheel, trackpad and palette changes. Appearance has the same native percentage and controls.
 Both surfaces are gated by the bridge.
 
