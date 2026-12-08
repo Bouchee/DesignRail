@@ -13,7 +13,7 @@ tags: [artifacts, persistence, public-surface-checked]
 
 The host-owned index behind the Artifacts tool: what an agent left in a workspace, who wrote it, and a
 kept copy of each file so nothing in the artifacts folder disappears unless the user removes it. An
-**artifact** is a regular file under the worktree's `.raildesign/context/` (`WORKSPACE_CONTEXT_DIR`), except
+**artifact** is a regular file under the worktree's `.designrail/context/` (`WORKSPACE_CONTEXT_DIR`), except
 the seeded `.gitignore`, the TODO state under `todos/`, and prompt inputs under `attachments/`. An **ignored output** is a gitignored file or
 folder elsewhere in a git worktree that appeared or changed while an agent ran. The index is host state,
 not a web derivation: only the host sees every run (attended or not), can keep copies, and serves every
@@ -43,13 +43,13 @@ bounded: a file over 100 MB is not copied, nor one that would take the workspace
 deleted together) past 1 GB. A file left without a copy is still listed but not protected, and when it
 vanishes its row goes with it. Hard links have no such bound: they cost nothing until a file is deleted,
 and a deleted artifact keeps its copy until the user removes it. Kept copies live in the data dir rather than the worktree so an
-agent's `git clean -fdx` or `rm -rf .raildesign` cannot take them along; the price is that a deleted
+agent's `git clean -fdx` or `rm -rf .designrail` cannot take them along; the price is that a deleted
 artifact is restored before it can be opened.
 
 ## Reconcile
 
 `reconcile` walks the artifacts folder (at most 5 000 entries) and diffs it against the index. The walk
-never follows a link: `.raildesign` and `context` must be real directories — a folder replaced by a link is
+never follows a link: `.designrail` and `context` must be real directories — a folder replaced by a link is
 not walked and marks nothing deleted, while a missing one means everything in it is gone — and no entry
 inside is followed. It skips dependency and cache folders (the same set ignored outputs drop, so a mockup
 app's `node_modules` neither floods the list nor exhausts the bound) and build-output folders (`dist`,
@@ -159,7 +159,7 @@ The watcher never watches ignored folders on Linux (see [[submodule-server-watch
 by snapshot. The first `agent_start` in a workspace opens a run window and lists the ignored roots with
 `git ls-files --others --ignored --exclude-standard --directory` — git collapses an ignored folder into one
 entry without descending, so a folder is one row. Roots under a dependency or cache folder
-(`node_modules`, `.venv`, `__pycache__`, `.turbo`, `.cache`, …) and `.raildesign` are dropped. When the last
+(`node_modules`, `.venv`, `__pycache__`, `.turbo`, `.cache`, …) and `.designrail` are dropped. When the last
 running session settles, a root that is new since the window opened, or holds anything modified since
 (with one second of slack: file times can lag the clock by a tick, and the baseline listing runs while the
 agent may already be writing), is recorded together with its file count (bounded at 20 000 entries).

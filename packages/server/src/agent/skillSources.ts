@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 export type CompatibilitySkillProvider = "claude" | "codex" | "github-copilot" | "gemini";
 
 export const NATIVE_PROJECT_SKILL_ROOTS = {
-	application: ".raildesign/skills",
+	application: ".designrail/skills",
 	agents: ".agents/skills",
 } as const;
 

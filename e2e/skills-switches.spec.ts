@@ -89,7 +89,7 @@ test("a chat's Skills dialog names the project's DesignRail resources and grants
 			} catch {}
 		});
 	});
-	const prompts = join(E2E_FIXTURE_REPO, ".raildesign", "prompts");
+	const prompts = join(E2E_FIXTURE_REPO, ".designrail", "prompts");
 	mkdirSync(prompts, { recursive: true });
 	writeFileSync(join(prompts, "e2e-kickoff.md"), "---\ndescription: Kick off\n---\nGo\n");
 	try {
@@ -104,6 +104,6 @@ test("a chat's Skills dialog names the project's DesignRail resources and grants
 		await expect(banner).toHaveCount(0);
 		expect(trustRequests.at(-1)).toMatchObject({ trusted: true, resources: true });
 	} finally {
-		rmSync(join(E2E_FIXTURE_REPO, ".raildesign"), { recursive: true, force: true });
+		rmSync(join(E2E_FIXTURE_REPO, ".designrail"), { recursive: true, force: true });
 	}
 });

@@ -9,7 +9,7 @@ let previous: string | undefined;
 let fetchMock: ReturnType<typeof spyOn<typeof globalThis, "fetch">> | undefined;
 beforeEach(() => {
 	previous = process.env.THINKRAIL_DATA_DIR;
-	directory = mkdtempSync(join(tmpdir(), "raildesign-web-access-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-web-access-"));
 	process.env.THINKRAIL_DATA_DIR = directory;
 });
 afterEach(() => {

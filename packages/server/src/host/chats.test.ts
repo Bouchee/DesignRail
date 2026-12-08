@@ -636,7 +636,7 @@ test("chat.inspect answers truncated at its entry budget, folders included, and 
 	});
 	for (let index = 2; index < 20; index += 1)
 		rmSync(join(worktreePath, `empty-${index}`), { recursive: true });
-	rmSync(join(worktreePath, ".raildesign"), { recursive: true, force: true });
+	rmSync(join(worktreePath, ".designrail"), { recursive: true, force: true });
 	let calls = 0;
 	const lateAfterTheRoot = () => (++calls > 4 ? 1_000 : 0);
 	expect(await inspectChat(id, { entries: 1_000, ms: 10 }, lateAfterTheRoot)).toEqual({

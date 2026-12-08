@@ -165,8 +165,8 @@ files. Each proof retains pre-answer no-write observations, full final artifacts
 Git effects are measured from the retained seed commit even if owned TODO completion commits them.
 The workflow module owns the detailed importing contract and its bounded full-import budget.
 
-Stage 2's focused live gate is `raildesign-stage2.live.spec.ts`,
-`raildesign-session-restart.live.spec.ts` and `compaction.live.spec.ts`. It checks queue and interaction
+Stage 2's focused live gate is `designrail-stage2.live.spec.ts`,
+`designrail-session-restart.live.spec.ts` and `compaction.live.spec.ts`. It checks queue and interaction
 hydration, steering before follow-ups, concurrent approval retries with one real effect, question
 answers, saved approval/queue continuation after host SIGKILL, completed-effect receipt replay after a
 second restart, and summary fact recall with the full transcript retained. The restart scenario owns
@@ -215,10 +215,10 @@ live/restored agreement are host and store unit tests, and provider evidence is 
 `handoffAdmission.ts` preload, and checks root -> analyst SDK transfer, the analyst's attributed answer, a
 second turn kept by the analyst without a new transfer, and the same handler/transfer/authorship after
 refresh. The preload sets the shared retry owner to zero retries for that host and reserves every outgoing
-fetch in `RAILDESIGN_HANDOFF_LEDGER` (`request_cap` 8, `batch_start` 0, phase from the spec) before
+fetch in `DESIGNRAIL_HANDOFF_LEDGER` (`request_cap` 8, `batch_start` 0, phase from the spec) before
 transport; a request past the cap, an unexpected request or a failed response is refused and stops the run.
 The spec requires three remaining requests before starting and writes response IDs and counts to
-`RAILDESIGN_HANDOFF_RESULT`.
+`DESIGNRAIL_HANDOFF_RESULT`.
 The resource probe in `mcp-approval.live.spec.ts` calls the three resource tools against the same owned
 stdio fixture, then checks the stored result and browser state after refresh. Transport and access
 removal regressions use local stdio and HTTP servers in the unit suite.
@@ -664,7 +664,7 @@ none, a silent no-op.
 
 Different worktrees may run concurrently. Two complete E2E invocations in one worktree remain sequential;
 the lane ids are deliberately stable across runs so interrupted state is reclaimed rather than leaked.
-No path may fall back to `~/.raildesign`, the developer's HOME/config trees or a real pi agent directory.
+No path may fall back to `~/.designrail`, the developer's HOME/config trees or a real pi agent directory.
 The live runner reads only its explicitly authorized protected temporary SDK configuration, never a
 global Central artifact or a developer model/credential catalog.
 A sandboxed home is handed to every host as **both `HOME` and `USERPROFILE`**: `homedir()` — pi's own home
@@ -823,7 +823,7 @@ checks does not establish packaging or installer acceptance. The Stage 1 SDK liv
 accepted Go model and real tool execution, approval and Stop; it cannot substitute another model or a
 fake agent.
 
-The first scenario in `raildesign-stage3.live.spec.ts` exercises Skill body and AGENTS instructions,
+The first scenario in `designrail-stage3.live.spec.ts` exercises Skill body and AGENTS instructions,
 Plan mutation and approved Spec creation, then checks stored state and the Plan UI after refresh.
 It is a focused live-provider check; adding the scenario does not claim it ran in an offline batch.
 

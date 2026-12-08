@@ -23,7 +23,7 @@ classification every content read in the host shares. Agent and review writes ar
   root; `.git` spellings hidden regardless of letter case; directories sorted first; a symlink lists as `dir` only when its target is a
   directory inside the worktree, otherwise as `file`. `readDir` reports worktree-relative paths with `/`
   separators on every OS — the same form git status and watch events use — so a browser can match a
-  listed node to a changed path (Windows' `relative()` would otherwise yield `src\auth`). (`.raildesign/` is **not** hidden — it is shown like any
+  listed node to a changed path (Windows' `relative()` would otherwise yield `src\auth`). (`.designrail/` is **not** hidden — it is shown like any
   other dir, so future host-managed content there stays visible; its ephemeral `context/` is kept out of
   git, not out of the tree.) `readFile` answers **`{ content, meta }`**: a file is read as bytes and
   decoded only when it is text; with `{ maxBytes }` it opens the file once and reads it in 64 KiB chunks,

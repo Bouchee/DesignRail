@@ -104,10 +104,10 @@ bootstrap it into one so it can be opened.
   trust in `resourceTrust`, distinct from alias-Skill acknowledgement. New projects start `untrusted`;
   only the explicit current-application trust operation can grant access. Missing grants remain
   untrusted. Old runtime trust stores are not read or imported. Current application content lives
-  under `.raildesign` and project `.agents/skills`; the trust summary lists detected resource kinds
+  under `.designrail` and project `.agents/skills`; the trust summary lists detected resource kinds
   without executing them. Resource trust never enables repository MCP by itself: `mcpApprovals` binds
   each repo server to the complete entry fingerprint. `mcpOverrides` stores project enablement/exposure
-  of user-level servers outside tracked `.raildesign/mcp.json`, while `mcpToolGrants` binds each allowed
+  of user-level servers outside tracked `.designrail/mcp.json`, while `mcpToolGrants` binds each allowed
   tool set to its target entry. A repository cannot ship itself pre-granted access.
   `grantProjectMcpTool(id, name, target, tool)` appends a tool, starting the list over when `target`
   changed; `revokeProjectMcpTool` drops one and removes the server, then the field, once empty. Both store

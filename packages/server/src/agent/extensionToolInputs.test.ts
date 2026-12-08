@@ -10,7 +10,7 @@ import { createTodoTools } from "@thinkrail/todos";
 import { TodoStore } from "@thinkrail/todos/core";
 
 test("extension tool schemas reject invalid input before the registered SDK execute callback", async () => {
-	const cwd = mkdtempSync(join(tmpdir(), "raildesign-tool-inputs-"));
+	const cwd = mkdtempSync(join(tmpdir(), "designrail-tool-inputs-"));
 	const counts = new Map<string, number>();
 	const original = sdk.tool;
 	const probe = spyOn(sdk, "tool").mockImplementation(
@@ -55,8 +55,8 @@ test("extension tool schemas reject invalid input before the registered SDK exec
 					checked.push(path);
 				},
 				createArtifact: unavailable,
-				scratchDir: ".raildesign/context/mockups/",
-				artifactsDir: ".raildesign/context/",
+				scratchDir: ".designrail/context/mockups/",
+				artifactsDir: ".designrail/context/",
 			},
 		} satisfies SdkToolServices;
 		const tools = [

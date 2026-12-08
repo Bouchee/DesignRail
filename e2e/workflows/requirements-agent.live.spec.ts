@@ -183,17 +183,17 @@ test(
 		tag: "@agent",
 	},
 	async ({ page }, testInfo) => {
-		const distribution = process.env.RAILDESIGN_E2E_DESIGN_AGENT_DIST;
+		const distribution = process.env.DESIGNRAIL_E2E_DESIGN_AGENT_DIST;
 		test.skip(
 			!distribution,
-			"Set RAILDESIGN_E2E_DESIGN_AGENT_DIST to a staged design-agent distribution",
+			"Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to a staged design-agent distribution",
 		);
 		if (!distribution) return;
 		test.setTimeout(660_000);
 		expect(testInfo.retry).toBe(0);
 		expect(testInfo.project.retries).toBe(0);
-		const ledger = process.env.RAILDESIGN_REQUIREMENTS_LEDGER;
-		if (!ledger) throw new Error("Set RAILDESIGN_REQUIREMENTS_LEDGER to a new disposable path");
+		const ledger = process.env.DESIGNRAIL_REQUIREMENTS_LEDGER;
+		if (!ledger) throw new Error("Set DESIGNRAIL_REQUIREMENTS_LEDGER to a new disposable path");
 		const proof: Record<string, unknown> = {
 			sourceCommit: gitText(process.cwd(), "rev-parse", "HEAD").trim(),
 			sourceStatus: gitText(process.cwd(), "status", "--porcelain"),
@@ -206,9 +206,9 @@ test(
 		let installedPython = false;
 		let wire = await E2eWire.connect();
 		try {
-			const pythonExecutable = process.env.RAILDESIGN_E2E_REQUIREMENTS_PYTHON;
+			const pythonExecutable = process.env.DESIGNRAIL_E2E_REQUIREMENTS_PYTHON;
 			if (pythonExecutable && !isAbsolute(pythonExecutable))
-				throw new Error("RAILDESIGN_E2E_REQUIREMENTS_PYTHON must name an absolute executable");
+				throw new Error("DESIGNRAIL_E2E_REQUIREMENTS_PYTHON must name an absolute executable");
 			const python = execFileSync(
 				pythonExecutable ?? pythonName,
 				[

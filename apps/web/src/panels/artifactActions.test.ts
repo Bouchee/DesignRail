@@ -6,7 +6,7 @@ import * as wireTransport from "../transport/wireTransport";
 import { openArtifact, restoreDeletedArtifact } from "./artifactActions";
 
 const initial = useAppStore.getInitialState();
-const PATH = ".raildesign/context/report.md";
+const PATH = ".designrail/context/report.md";
 const requests: string[] = [];
 let restoreFailure: WsErrorCode | null = null;
 let restoreGate: Promise<void> = Promise.resolve();

@@ -17,7 +17,7 @@ function skill(name: string): Skill {
 		baseDir: `/skills/${name}`,
 		sourceInfo: {
 			path: `/skills/${name}/SKILL.md`,
-			source: "raildesign",
+			source: "designrail",
 			scope: "user",
 			origin: "top-level",
 		},

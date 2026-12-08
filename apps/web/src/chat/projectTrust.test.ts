@@ -71,7 +71,7 @@ describe("deriveProjectTrustNotice", () => {
 		});
 	});
 
-	test("a repository whose only gated content is .raildesign/mcp.json still asks for application resource trust", () => {
+	test("a repository whose only gated content is .designrail/mcp.json still asks for application resource trust", () => {
 		const mcpOnly = summary({ mcpServers: 2 });
 		expect(deriveProjectTrustNotice({}, mcpOnly)).toEqual({
 			kind: "untrusted",

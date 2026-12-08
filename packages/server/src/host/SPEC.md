@@ -83,7 +83,7 @@ before starting the job, imports the inputs into its registered workspace before
 and puts only workspace-relative paths in the prompt's `Attached files:` trailer. Dismissing a failed
 or interrupted job releases its staging unless the caller chose Edit & retry. Unclaimed staging is
 bounded and swept on later staging requests. Browser uploads and staging never grant access to an
-arbitrary Host path. Inputs are visible in Files under `.raildesign/context/attachments`.
+arbitrary Host path. Inputs are visible in Files under `.designrail/context/attachments`.
 
 ## WebSocket request/replay contract
 
@@ -179,7 +179,7 @@ No empty success snapshot, compatibility API, pi runtime, Central, telemetry or 
 Host injects the own-credential authorization resolver, project policy, addressed OAuth/status publishers,
 project tool-grant writer and per-session MCP cleanup. Project grants bind the selected tool to its
 approved command target or URL; the SDK consent owner rechecks the current configuration first. Trust/config mutations await probe cancellation and transport closure
-before reconciliation. User MCP config changes and watched `.raildesign/mcp.json` changes reconcile
+before reconciliation. User MCP config changes and watched `.designrail/mcp.json` changes reconcile
 under the current trust/fingerprint policy. Session detach waits for resource cleanup; disconnected
 client reap cancels only that client's MCP login. Shutdown awaits cleanup before writer-lock release.
 

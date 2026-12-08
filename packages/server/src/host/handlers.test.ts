@@ -96,8 +96,8 @@ test("the subagent catalog exposes only trusted project definitions and accepts 
 		);
 	};
 	define(join(dataDir, "agents"), "catalog-personal");
-	define(join(repo, ".raildesign", "agents"), "catalog-project");
-	define(join(repo, ".raildesign", "agents"), "worker");
+	define(join(repo, ".designrail", "agents"), "catalog-project");
+	define(join(repo, ".designrail", "agents"), "worker");
 	saveWorkspaces([
 		{
 			id: "catalog",
@@ -943,7 +943,7 @@ test("template reads resolve a project's current checkout and reject ambiguous l
 
 	try {
 		const globalDir = join(templateRoot, "prompts");
-		const projectDir = join(repo, ".raildesign", "prompts");
+		const projectDir = join(repo, ".designrail", "prompts");
 		mkdirSync(globalDir, { recursive: true });
 		mkdirSync(projectDir, { recursive: true });
 		writeFileSync(join(globalDir, "kickoff.md"), "global body");
@@ -973,7 +973,7 @@ test("template reads resolve a project's current checkout and reject ambiguous l
 });
 
 test("base branch previews read committed templates and admitted skills without changing the checkout", async () => {
-	const templateDir = join(repo, ".raildesign", "prompts");
+	const templateDir = join(repo, ".designrail", "prompts");
 	const skillDir = join(repo, ".agents", "skills", "branch-reader");
 	mkdirSync(templateDir, { recursive: true });
 	mkdirSync(skillDir, { recursive: true });
@@ -1011,7 +1011,7 @@ test("base branch previews read committed templates and admitted skills without 
 			name: "release",
 			description: "Release template",
 			scope: "project",
-			filePath: `${release}:.raildesign/prompts/release.md`,
+			filePath: `${release}:.designrail/prompts/release.md`,
 		},
 	]);
 	const chosen = (await handleRequest(
@@ -1020,7 +1020,7 @@ test("base branch previews read committed templates and admitted skills without 
 		CTX,
 	)) as Template;
 	expect(chosen).toMatchObject({
-		filePath: `${release}:.raildesign/prompts/release.md`,
+		filePath: `${release}:.designrail/prompts/release.md`,
 		content: "---\ndescription: Release template\n---\nRelease body",
 	});
 	expect(
@@ -1060,7 +1060,7 @@ test("base branch previews read committed templates and admitted skills without 
 test.skipIf(process.platform === "win32")(
 	"base branch preview omits symlink and oversized resource blobs",
 	async () => {
-		const templateDir = join(repo, ".raildesign", "prompts");
+		const templateDir = join(repo, ".designrail", "prompts");
 		mkdirSync(templateDir, { recursive: true });
 		writeFileSync(join(repo, "not-a-template.md"), "Outside the prompt root");
 		symlinkSync("../../not-a-template.md", join(templateDir, "link.md"));
@@ -1158,7 +1158,7 @@ test("background workspace creation imports the staged file before the first SDK
 		if (!handoff?.sessionId) throw new Error("workspace kickoff did not open a session");
 		expect(handoff.kickoffError).toBeUndefined();
 		const record = readSessionRecord(handoff.sessionId);
-		const attachmentPath = `.raildesign/context/attachments/${attachmentId}/spec-begin.txt`;
+		const attachmentPath = `.designrail/context/attachments/${attachmentId}/spec-begin.txt`;
 		expect(record?.workspaceId).toBe(workspace.id);
 		expect(record?.messages.find((message) => message.role === "user")?.content).toBe(
 			`Read this\n\nAttached files:\n- ${attachmentPath}`,
@@ -1483,7 +1483,7 @@ test("workspace mutation handlers reject the Default before any side effect", as
 });
 
 test("user file mutations keep the artifact index honest", async () => {
-	const context = join(repo, ".raildesign", "context");
+	const context = join(repo, ".designrail", "context");
 	mkdirSync(join(context, "mockups"), { recursive: true });
 	writeFileSync(join(context, "a.md"), "a");
 	writeFileSync(join(context, "b.md"), "b");
@@ -1508,38 +1508,38 @@ test("user file mutations keep the artifact index honest", async () => {
 			.map((artifact) => `${artifact.state} ${artifact.path}`)
 			.sort();
 	expect(await list()).toEqual([
-		"live .raildesign/context/a.md",
-		"live .raildesign/context/b.md",
-		"live .raildesign/context/c.md",
+		"live .designrail/context/a.md",
+		"live .designrail/context/b.md",
+		"live .designrail/context/c.md",
 	]);
 
-	await handleRequest("fs.delete", { workspaceId: "wa", path: ".raildesign/context/a.md" }, CTX);
+	await handleRequest("fs.delete", { workspaceId: "wa", path: ".designrail/context/a.md" }, CTX);
 	expect(
 		await handleRequest(
 			"fs.rename",
-			{ workspaceId: "wa", path: ".raildesign/context/b.md", name: "renamed.md" },
+			{ workspaceId: "wa", path: ".designrail/context/b.md", name: "renamed.md" },
 			CTX,
 		),
-	).toEqual({ path: ".raildesign/context/renamed.md" });
+	).toEqual({ path: ".designrail/context/renamed.md" });
 	expect(
 		await handleRequest(
 			"fs.move",
 			{
 				sourceWorkspaceId: "wa",
-				sourcePath: ".raildesign/context/c.md",
+				sourcePath: ".designrail/context/c.md",
 				destinationWorkspaceId: "wa",
 				destinationDirectory: ".",
 			},
 			CTX,
 		),
 	).toEqual({ path: "c.md" });
-	expect(await list()).toEqual(["live .raildesign/context/renamed.md"]);
+	expect(await list()).toEqual(["live .designrail/context/renamed.md"]);
 
 	rmSync(join(context, "renamed.md"));
-	expect(await list()).toEqual(["deleted .raildesign/context/renamed.md"]);
+	expect(await list()).toEqual(["deleted .designrail/context/renamed.md"]);
 	await handleRequest(
 		"artifacts.restore",
-		{ workspaceId: "wa", path: ".raildesign/context/renamed.md" },
+		{ workspaceId: "wa", path: ".designrail/context/renamed.md" },
 		CTX,
 	);
 	expect(readFileSync(join(context, "renamed.md"), "utf8")).toBe("b");
@@ -1547,7 +1547,7 @@ test("user file mutations keep the artifact index honest", async () => {
 	await list();
 	await handleRequest(
 		"artifacts.discard",
-		{ workspaceId: "wa", path: ".raildesign/context/renamed.md" },
+		{ workspaceId: "wa", path: ".designrail/context/renamed.md" },
 		CTX,
 	);
 	expect(await list()).toEqual([]);
@@ -1560,7 +1560,7 @@ test("a paste into the artifacts folder seeds it first when it does not exist ye
 		join(dataDir, "workspaces.json"),
 		JSON.stringify([{ id: "wa", projectId: "p1", name: "a", worktreePath: repo, createdAt: 1 }]),
 	);
-	expect(existsSync(join(repo, ".raildesign"))).toBe(false);
+	expect(existsSync(join(repo, ".designrail"))).toBe(false);
 	expect(
 		await handleRequest(
 			"fs.copy",
@@ -1568,13 +1568,13 @@ test("a paste into the artifacts folder seeds it first when it does not exist ye
 				sourceWorkspaceId: "wa",
 				sourcePath: "notes.md",
 				destinationWorkspaceId: "wa",
-				destinationDirectory: ".raildesign/context",
+				destinationDirectory: ".designrail/context",
 			},
 			CTX,
 		),
-	).toEqual({ path: ".raildesign/context/notes.md" });
-	expect(readFileSync(join(repo, ".raildesign", "context", ".gitignore"), "utf8")).toBe("*\n");
-	rmSync(join(repo, ".raildesign"), { recursive: true });
+	).toEqual({ path: ".designrail/context/notes.md" });
+	expect(readFileSync(join(repo, ".designrail", "context", ".gitignore"), "utf8")).toBe("*\n");
+	rmSync(join(repo, ".designrail"), { recursive: true });
 	expect(
 		await handleRequest(
 			"fs.move",
@@ -1582,14 +1582,14 @@ test("a paste into the artifacts folder seeds it first when it does not exist ye
 				sourceWorkspaceId: "wa",
 				sourcePath: "todo.md",
 				destinationWorkspaceId: "wa",
-				destinationDirectory: ".raildesign/context",
+				destinationDirectory: ".designrail/context",
 			},
 			CTX,
 		),
-	).toEqual({ path: ".raildesign/context/todo.md" });
-	expect(readFileSync(join(repo, ".raildesign", "context", ".gitignore"), "utf8")).toBe("*\n");
+	).toEqual({ path: ".designrail/context/todo.md" });
+	expect(readFileSync(join(repo, ".designrail", "context", ".gitignore"), "utf8")).toBe("*\n");
 	expect(gitText(repo, "status", "--porcelain", "--untracked-files=all")).not.toContain(
-		".raildesign",
+		".designrail",
 	);
 });
 

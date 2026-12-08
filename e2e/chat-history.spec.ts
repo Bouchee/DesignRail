@@ -27,14 +27,14 @@ function setMtime(path: string, ms: number): void {
 }
 
 function seedOpenTodo(sessionId: string, title: string): void {
-	const contextDir = join(repoCwd(), ".raildesign", "context");
+	const contextDir = join(repoCwd(), ".designrail", "context");
 	mkdirSync(contextDir, { recursive: true });
 	writeFileSync(join(contextDir, ".gitignore"), "*\n");
 	new TodoStore(repoCwd(), sessionId).add({ title });
 }
 
 test.afterEach(() => {
-	rmSync(join(E2E_FIXTURE_REPO, ".raildesign"), { recursive: true, force: true });
+	rmSync(join(E2E_FIXTURE_REPO, ".designrail"), { recursive: true, force: true });
 });
 
 test("a disk chat with unfinished work auto-opens; a finished one stays in local history", async ({

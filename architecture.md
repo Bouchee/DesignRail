@@ -64,7 +64,7 @@ native actions and physical assets. Agent, Git and PTY behavior lives in shared 
    `.git`, original text and the current run grant before edits. Keep subprocess timeout/output bounds.
    Stop revokes the grant before aborting the model and owned process tree. Old callbacks cannot write
    or launch tools after revocation. Approval decisions bind session/run/interaction/revision.
-8. **Host-owned records.** DesignRail starts with new records under `~/.raildesign`. Model history and
+8. **Host-owned records.** DesignRail starts with new records under `~/.designrail`. Model history and
    full display transcript have distinct purposes. Persist important tool/interaction states before
    side effects. Interrupted or unknown effects never replay automatically. Do not read or migrate
    upstream app data, pi sessions, credentials or plugins.
@@ -81,7 +81,7 @@ native actions and physical assets. Agent, Git and PTY behavior lives in shared 
     documented public seams. Changing the execution kernel does not justify moving renderer or Git
     business logic into the desktop shell.
 13. **Independent product identity.** Product name is DesignRail; identifier is
-    `io.github.bouchee.raildesign`; CLI executable is `DesignRail`; default data is `~/.raildesign`.
+    `io.github.bouchee.designrail`; CLI executable is `DesignRail`; default data is `~/.designrail`.
     Install metadata/cache and icons are independent of official ThinkRail. The fork is
     `https://github.com/Bouchee/DesignRail`; desktop updates use its
     `releases/download/desktop-updates` channel only. Release signing uses fork-maintainer identities.

@@ -588,7 +588,7 @@ The gate lives in the store (`onboardingWizard`: pending → shown | hidden) so 
 prompts while it is undecided. Finishing or skipping writes `onboardingDismissed: true`, so a returning user — even one who later removes
 every project and provider — gets the regular Welcome; a failed write still closes the wizard locally.
 
-Beneath it, **`ProjectTrustNotice`** is the presence-gated pre-workspace trust surface. `useProjectTrustSummary` reads `project.trustSummary` to name alias skills, application resource kinds, and repository MCP entries. The shared `chat/projectTrust` derivation evaluates `Project.trusted` (alias content plus acknowledgement) separately from `Project.resourceTrust` (`granted` or `untrusted` for application resources). `.agents` and `.raildesign` content uses the application resource gate; external project aliases use the alias gate. `trustGrantParams` includes `resources: true` only when the notice names application resources or MCP entries. Newly discovered aliases still require acknowledgement; either held grant offers a revoke action.
+Beneath it, **`ProjectTrustNotice`** is the presence-gated pre-workspace trust surface. `useProjectTrustSummary` reads `project.trustSummary` to name alias skills, application resource kinds, and repository MCP entries. The shared `chat/projectTrust` derivation evaluates `Project.trusted` (alias content plus acknowledgement) separately from `Project.resourceTrust` (`granted` or `untrusted` for application resources). `.agents` and `.designrail` content uses the application resource gate; external project aliases use the alias gate. `trustGrantParams` includes `resources: true` only when the notice names application resources or MCP entries. Newly discovered aliases still require acknowledgement; either held grant offers a revoke action.
 
 Trust permits reading the kinds shown in the notice. It does not itself execute settings or extensions, load model tools, or promise an idle conversation reload. Repository MCP entries need their individual approval, and testing or connecting a stdio server starts a host process. Revocation removes both read grants and stops the project's MCP servers. Skills management remains reachable before a workspace exists through New Workspace and inside chats through the shared Skills button. The complete catalog/group/skill/acknowledgement controls retain real host routes. Idle session reload calls the owned SDK host route, validates current resources and marks the Skill baseline only after success.
 
@@ -1047,7 +1047,7 @@ a project picker, the prompt hero, and the reused
   used that same workspace-scoped call for its Global group too, a shadowed global template would vanish
   from view entirely with no way to find, edit, or delete it
   (`data-testid="template-row"`: name + description, and — project rows only — an
-  **Open as file** action that opens `.raildesign/prompts/<name>.md` through the exact same `openTabs.ts`
+  **Open as file** action that opens `.designrail/prompts/<name>.md` through the exact same `openTabs.ts`
   `openFileInTab` the file tree uses — at the **`keep`** intent, since a deliberate "open in editor" must
   not land in a preview slot a later click would silently replace — then closes Settings, and an
   **Edit** action; a global template has
@@ -1066,7 +1066,7 @@ a project picker, the prompt hero, and the reused
   starter templates (review/explain/tests/commit/rename) are defined in `TemplatesSettings.tsx`. The composer's `/` menu
   carries the discoverability half (`chat/SPEC.md`: a `slash-templates-empty` footer nudge deep-linking
   here when no template exists anywhere), since this offer is otherwise two clicks deep in a dialog. The
-  project group's empty state is a plain, icon-less notice naming the project's `.raildesign/prompts/` — the offer is
+  project group's empty state is a plain, icon-less notice naming the project's `.designrail/prompts/` — the offer is
   Global-only, since it only ever seeds global files. No server change. **`NotificationsSettings`** is the single master on/off control
   for out-of-app attention notifications (default on), persisting `{ notificationsEnabled }` through
   `settings.update`. While enabled it also surfaces the live browser permission via the
@@ -1977,7 +1977,7 @@ own section. The kebab menu (`plan-menu`, a
   reads a published file in the center, Escape returns to its Outputs row, and a pointer click previews
   without taking focus from the row. A new open from Files uses the Files return path.
   List, Tree and Smart show two sections, newest first: **Artifacts**
-  (files under `.raildesign/context/`; a two-line row: the name, then the folder inside the artifacts
+  (files under `.designrail/context/`; a two-line row: the name, then the folder inside the artifacts
   folder — or `Task spec · <status>` joined from the spec snapshot by path — and a chip naming the writing
   chat that opens it; no relative age, since the order already says what is newest — the exact change time
   is the row's hover title) and **Other agent files · ignored** (one row per ignored output, a folder lazily
@@ -2050,7 +2050,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   **consumed** (`clearSpecRequest`) once handled: like the Changes link, it opens a center tab, so
   replaying it on a remount or a graph refetch would yank the user's tab back mid-edit. Two intents, two
   effects: a spec chip must never land in the git-derived Changes view, which structurally cannot show a
-  gitignored `.raildesign/context/` scratch spec — the empty-Changes bug that motivated the split.
+  gitignored `.designrail/context/` scratch spec — the empty-Changes bug that motivated the split.
   Both intents carry **exactly one path**: a round that wrote several artifacts resolves the ambiguity in the
   chat (the chip expands into a list there — see chat/SPEC.md), so no panel ever has to mark a *set*. That is
   deliberate — a second, round-scoped marking vocabulary over these workspace-scoped trees would reintroduce

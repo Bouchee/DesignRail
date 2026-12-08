@@ -205,8 +205,8 @@ describe("resolveUninstallTargets", () => {
 		home: "/home/u",
 		env: {} as Record<string, string | undefined>,
 		execPath: "/usr/bin/bun",
-		dataDir: "/home/u/.raildesign",
-		stagingRoot: "/home/u/.cache/raildesign",
+		dataDir: "/home/u/.designrail",
+		stagingRoot: "/home/u/.cache/designrail",
 	};
 
 	test("uses the recorded prefix, and the installers' default without one", () => {
@@ -268,9 +268,9 @@ describe("resolveUninstallTargets", () => {
 	});
 
 	test.each([
-		["/c/tools/raildesign", "C:\\tools\\raildesign\\bin\\DesignRail.exe"],
-		["/cygdrive/d/tools/raildesign", "D:\\tools\\raildesign\\bin\\DesignRail.exe"],
-		["//nas/share/raildesign", "\\\\nas\\share\\raildesign\\bin\\DesignRail.exe"],
+		["/c/tools/designrail", "C:\\tools\\designrail\\bin\\DesignRail.exe"],
+		["/cygdrive/d/tools/designrail", "D:\\tools\\designrail\\bin\\DesignRail.exe"],
+		["//nas/share/designrail", "\\\\nas\\share\\designrail\\bin\\DesignRail.exe"],
 	])("normalizes a legacy Windows metadata prefix %s", (prefix, expectedBinary) => {
 		const targets = resolveUninstallTargets({
 			...base,
@@ -324,7 +324,7 @@ describe("resolveUninstallTargets", () => {
 			"/home/u/.zshrc",
 			"/home/u/.config/zsh/.zshrc",
 		]);
-		expect(targets.fishFile).toBe("/home/u/.config/fish/conf.d/raildesign.fish");
+		expect(targets.fishFile).toBe("/home/u/.config/fish/conf.d/designrail.fish");
 	});
 
 	test("a $ZDOTDIR of $HOME doesn't double-list .zshrc", () => {

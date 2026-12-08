@@ -99,7 +99,7 @@ const trustedProject = () => ({
 });
 
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-requirements-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-requirements-"));
 	cwd = join(root, "worktree");
 	mkdirSync(cwd);
 	previous = Object.fromEntries(Object.keys(settings).map((name) => [name, process.env[name]]));
@@ -193,7 +193,7 @@ test("requirements decisions accept exact authenticated replies and explicit tar
 
 test("a project Skill cannot register the executable tool", async () => {
 	install(
-		join(cwd, ".raildesign", "skills"),
+		join(cwd, ".designrail", "skills"),
 		"requirements-workflow-host",
 		"requirements_runner.py",
 		runner,

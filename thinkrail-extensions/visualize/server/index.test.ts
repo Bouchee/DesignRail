@@ -23,9 +23,9 @@ const session: SdkToolServices = {
 			checked.push({ path, cwd });
 			if (path === "missing.html") throw new Error("no such file");
 		},
-		scratchDir: ".raildesign/context/mockups/",
-		artifactsDir: ".raildesign/context/",
-		createArtifact: async (name) => `.raildesign/context/visualize/${name}`,
+		scratchDir: ".designrail/context/mockups/",
+		artifactsDir: ".designrail/context/",
+		createArtifact: async (name) => `.designrail/context/visualize/${name}`,
 	},
 };
 
@@ -72,7 +72,7 @@ describe("visualize server half", () => {
 		expect(res.details).toEqual({
 			type: "diagram",
 			mermaid: "flowchart LR\n A[Start] --> B[Done]",
-			savedPath: expect.stringMatching(/^\.raildesign\/context\/visualize\/.+-diagram\.md$/),
+			savedPath: expect.stringMatching(/^\.designrail\/context\/visualize\/.+-diagram\.md$/),
 		});
 		expect(Object.getOwnPropertyDescriptor(globalThis, "window")).toEqual(windowDescriptor);
 		expect(Object.getOwnPropertyDescriptor(globalThis, "document")).toEqual(documentDescriptor);
@@ -142,10 +142,10 @@ describe("visualize server half", () => {
 		const run = (params: unknown) =>
 			tool.execute("id", params, undefined, undefined, { cwd: "/workspace" });
 		await expect(
-			run({ type: "file", path: ".raildesign/context/mockups/after.html", before: "before.html" }),
+			run({ type: "file", path: ".designrail/context/mockups/after.html", before: "before.html" }),
 		).resolves.toBeDefined();
 		expect(checked).toEqual([
-			{ path: ".raildesign/context/mockups/after.html", cwd: "/workspace" },
+			{ path: ".designrail/context/mockups/after.html", cwd: "/workspace" },
 			{ path: "before.html", cwd: "/workspace" },
 		]);
 		await expect(run({ type: "file", path: "missing.html" })).rejects.toThrow(
@@ -154,7 +154,7 @@ describe("visualize server half", () => {
 	});
 
 	test("points the mockup guideline at the gitignored scratch directory", () => {
-		expect(loadTool().description).toContain("`.raildesign/context/mockups/`");
+		expect(loadTool().description).toContain("`.designrail/context/mockups/`");
 	});
 });
 

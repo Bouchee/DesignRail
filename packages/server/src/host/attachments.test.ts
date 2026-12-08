@@ -167,7 +167,7 @@ test("attachment requests leave neither excess data nor partial files behind", a
 });
 
 test("a workspace cannot redirect its attachment directory through a symlink", async () => {
-	mkdirSync(join(cwd, ".raildesign", "context"), { recursive: true });
+	mkdirSync(join(cwd, ".designrail", "context"), { recursive: true });
 	symlinkSync(other, join(cwd, WORKSPACE_ATTACHMENTS_DIR), "junction");
 	const response = await serve("no-leak.txt", "workspace", { body: "private input" });
 	expect(response.ok).toBe(false);

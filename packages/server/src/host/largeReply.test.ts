@@ -21,7 +21,7 @@ const saved = {
 	data: process.env.THINKRAIL_DATA_DIR,
 	ceiling: process.env.GIT_CEILING_DIRECTORIES,
 };
-const root = realpathSync.native(mkdtempSync(join(tmpdir(), "raildesign-large-reply-")));
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "designrail-large-reply-")));
 let server: RunningServer;
 
 beforeAll(async () => {

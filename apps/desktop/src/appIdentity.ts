@@ -1,4 +1,4 @@
-export const desktopIdentifier = "io.github.bouchee.raildesign";
+export const desktopIdentifier = "io.github.bouchee.designrail";
 
 export function desktopAppUserModelId(channel: string): string {
 	if (channel === "stable") return desktopIdentifier;

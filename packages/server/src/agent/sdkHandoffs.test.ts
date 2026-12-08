@@ -68,7 +68,7 @@ function personalGraph(
 }
 beforeEach(() => {
 	environment = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
-	directory = mkdtempSync(join(tmpdir(), "raildesign-sdk-handoffs-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-sdk-handoffs-"));
 	cwd = join(directory, "worktree");
 	data = join(directory, "data");
 	mkdirSync(cwd);
@@ -344,9 +344,9 @@ test("definition drift and revoked project trust fail before any model request",
 	saveProjects([
 		{ id: "project", name: "P", path: cwd, slug: "p", lastOpened: 1, resourceTrust: "granted" },
 	]);
-	write(join(cwd, ".raildesign", "agents", "local.md"), agentFile("local", "LOCAL", "read"));
+	write(join(cwd, ".designrail", "agents", "local.md"), agentFile("local", "LOCAL", "read"));
 	write(
-		join(cwd, ".raildesign", "handoffs.json"),
+		join(cwd, ".designrail", "handoffs.json"),
 		JSON.stringify({
 			version: 1,
 			rootTargets: ["local"],

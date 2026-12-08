@@ -103,7 +103,7 @@ const originalEnvironment = {
 };
 
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-agent-test-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-agent-test-"));
 	worktree = join(root, "worktree");
 	mkdirSync(worktree);
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");

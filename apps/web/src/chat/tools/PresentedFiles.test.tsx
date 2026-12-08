@@ -3,10 +3,10 @@ import type { ToolRenderProps } from "@thinkrail/extension-api/web";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PresentedFiles, readPresentedFiles } from "./PresentedFiles";
 
-const report = ".raildesign/context/工程 报告.md";
+const report = ".designrail/context/工程 报告.md";
 
 test("only canonical paths from result details become publication cards", () => {
-	const spaced = ".raildesign/context/ report.md ";
+	const spaced = ".designrail/context/ report.md ";
 	expect(
 		readPresentedFiles({
 			details: {
@@ -15,7 +15,7 @@ test("only canonical paths from result details become publication cards", () => 
 					report,
 					"../secret",
 					"/tmp/out",
-					".raildesign/context/../other",
+					".designrail/context/../other",
 					spaced,
 					false,
 				],

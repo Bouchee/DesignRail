@@ -140,7 +140,7 @@ function rootsFor(cwd: string, options: SkillLoadOptions): SkillRoot[] {
 	return [
 		{
 			path: join(options.applicationDir ?? dataDir(), "skills"),
-			source: "raildesign",
+			source: "designrail",
 			scope: "user",
 			group: "application",
 			resource: false,
@@ -154,7 +154,7 @@ function rootsFor(cwd: string, options: SkillLoadOptions): SkillRoot[] {
 		},
 		{
 			path: join(projectCwd, NATIVE_PROJECT_SKILL_ROOTS.application),
-			source: "raildesign",
+			source: "designrail",
 			scope: "project",
 			group: "application",
 			resource: true,

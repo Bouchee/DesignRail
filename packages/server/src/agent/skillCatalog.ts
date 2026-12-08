@@ -18,7 +18,7 @@ const SEARCH_DEFAULT_LIMIT = 8;
 const SEARCH_MAX_LIMIT = 20;
 const DISTINCTIVE_SHARE = 0.05;
 const HINT_LIMIT = 3;
-export const SKILL_HINT_CUSTOM_TYPE = "raildesign/skill-hint";
+export const SKILL_HINT_CUSTOM_TYPE = "designrail/skill-hint";
 const FOREIGN_SOURCES: ReadonlySet<string> = new Set<CompatibilitySkillProvider>([
 	"claude",
 	"codex",

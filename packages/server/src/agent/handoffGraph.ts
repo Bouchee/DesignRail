@@ -151,7 +151,7 @@ export function loadHandoffGraph(options: {
 }): HandoffGraphSnapshot | undefined {
 	const sources: HandoffGraphSnapshot["source"][] = [
 		...(options.projectTrusted
-			? [{ scope: "project" as const, path: join(options.cwd, ".raildesign", "handoffs.json") }]
+			? [{ scope: "project" as const, path: join(options.cwd, ".designrail", "handoffs.json") }]
 			: []),
 		{ scope: "personal", path: join(options.agentDir, "handoffs.json") },
 	];

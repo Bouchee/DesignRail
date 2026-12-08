@@ -5,9 +5,9 @@ import { selectArtifactsTick, supportsArtifacts } from "./selectors";
 
 const snapshot = (firstSeenAt: number): WorkspaceArtifactsSnapshot => ({
 	workspaceId: "w1",
-	dir: ".raildesign/context",
+	dir: ".designrail/context",
 	artifacts: [
-		{ path: ".raildesign/context/a.md", state: "live", size: 1, changedAt: 1, firstSeenAt },
+		{ path: ".designrail/context/a.md", state: "live", size: 1, changedAt: 1, firstSeenAt },
 	],
 	outputs: null,
 });

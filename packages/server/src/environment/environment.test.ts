@@ -6,7 +6,7 @@ import { applyHostEnvironment, hostEnvironmentStatus, updateHostEnvironment } fr
 
 const originalDataDir = process.env.THINKRAIL_DATA_DIR;
 const TEST_VARS = ["TR_ENV_A", "TR_ENV_B", "tr_env_b"];
-const LAUNCH_KEYS = Symbol.for("raildesign.shellEnv.launchKeys");
+const LAUNCH_KEYS = Symbol.for("designrail.shellEnv.launchKeys");
 const processState = globalThis as Record<symbol, unknown>;
 let originalLaunchKeys: unknown;
 let dataDir: string;

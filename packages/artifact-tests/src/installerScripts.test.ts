@@ -17,7 +17,7 @@ const repositoryRoot = resolve(import.meta.dir, "../../..");
 const shellInstaller = join(repositoryRoot, "install.sh");
 const powershellInstaller = join(repositoryRoot, "install.ps1");
 const roots: string[] = [];
-const binaryBody = "controlled raildesign artifact\n";
+const binaryBody = "controlled designrail artifact\n";
 const binaryHash = createHash("sha256").update(binaryBody).digest("hex");
 const powershell = Bun.which("powershell.exe") ?? Bun.which("pwsh");
 const POWERSHELL_TEST_TIMEOUT_MS = 30_000;
@@ -44,7 +44,7 @@ function shellPath(path: string): string {
 }
 
 function makeFixture(): Fixture {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-installer-test-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-installer-test-"));
 	roots.push(root);
 	const home = join(root, "home");
 	const prefix = join(root, "prefix");
@@ -184,7 +184,7 @@ function runPowerShellInstaller(
 	channel: string,
 	version: string,
 	tag = "v1.2.3",
-	prefix = "C:/isolated/raildesign",
+	prefix = "C:/isolated/designrail",
 	downloadFixture = false,
 ): ScriptResult {
 	if (!powershell) throw new Error("PowerShell is unavailable");
@@ -328,11 +328,11 @@ describe.skipIf(process.platform !== "win32" || !powershell)("install.ps1 valida
 				script,
 				[
 					definition,
-					"$dir = 'C:\\Users\\me\\.raildesign\\bin'",
-					"Write-Output (Test-DesignRailOnPath -Dir $dir -PathEntries @('C:/Users/me/.raildesign/bin'))",
-					"Write-Output (Test-DesignRailOnPath -Dir $dir -PathEntries @('c:/users/ME/.raildesign/bin/'))",
-					"Write-Output (Test-DesignRailOnPath -Dir $dir -PathEntries @('C:\\Users\\me\\.raildesign\\bin\\'))",
-					"Write-Output (Test-DesignRailOnPath -Dir 'C:/Users/me/.raildesign/bin' -PathEntries @('C:\\Users\\me\\.raildesign\\bin'))",
+					"$dir = 'C:\\Users\\me\\.designrail\\bin'",
+					"Write-Output (Test-DesignRailOnPath -Dir $dir -PathEntries @('C:/Users/me/.designrail/bin'))",
+					"Write-Output (Test-DesignRailOnPath -Dir $dir -PathEntries @('c:/users/ME/.designrail/bin/'))",
+					"Write-Output (Test-DesignRailOnPath -Dir $dir -PathEntries @('C:\\Users\\me\\.designrail\\bin\\'))",
+					"Write-Output (Test-DesignRailOnPath -Dir 'C:/Users/me/.designrail/bin' -PathEntries @('C:\\Users\\me\\.designrail\\bin'))",
 					"Write-Output (Test-DesignRailOnPath -Dir $dir -PathEntries @('C:/Other/bin'))",
 				].join("\n"),
 			);
@@ -423,7 +423,7 @@ describe.skipIf(process.platform !== "win32" || !powershell)("install.ps1 valida
 		"replaces DesignRail metadata on reinstall and keeps unrelated profile files",
 		() => {
 			const fixture = makeFixture();
-			const config = join(fixture.home, ".config", "raildesign");
+			const config = join(fixture.home, ".config", "designrail");
 			mkdirSync(config, { recursive: true });
 			const sentinel = join(config, "unrelated.txt");
 			const meta = join(config, "install.json");
@@ -503,11 +503,11 @@ describe("install.sh controlled installation", () => {
 			expect(requests[0]).toContain(`/releases/download/${tag}/${assetName}`);
 			expect(requests[1]).toContain(`/releases/download/${tag}/SHA256SUMS`);
 			const metadata = JSON.parse(
-				readFileSync(join(fixture.home, ".config", "raildesign", "install.json"), "utf8"),
+				readFileSync(join(fixture.home, ".config", "designrail", "install.json"), "utf8"),
 			);
 			expect(metadata).toMatchObject({ channel, version, tag, path_entry_added: false });
 			expect(
-				readdirSync(join(fixture.home, ".config", "raildesign")).filter((name) =>
+				readdirSync(join(fixture.home, ".config", "designrail")).filter((name) =>
 					name.includes(".tmp."),
 				),
 			).toEqual([]);
@@ -557,25 +557,25 @@ describe("install.sh controlled installation", () => {
 				FAKE_ASSET_NAME: "DesignRail-windows-x64.exe",
 				USERPROFILE: "C:/isolated/profile",
 				FAKE_USERPROFILE_POSIX: shellPath(profile),
-				FAKE_NATIVE_PREFIX: "C:/Users/José+dev@example/raildesign",
+				FAKE_NATIVE_PREFIX: "C:/Users/José+dev@example/designrail",
 			},
 		);
 		expect(result.exitCode).toBe(0);
 		expect(existsSync(join(prefix, "bin", "DesignRail.exe"))).toBe(true);
 		const metadata = JSON.parse(
-			readFileSync(join(profile, ".config", "raildesign", "install.json"), "utf8"),
+			readFileSync(join(profile, ".config", "designrail", "install.json"), "utf8"),
 		);
 		expect(metadata).toMatchObject({
-			prefix: "C:/Users/José+dev@example/raildesign",
+			prefix: "C:/Users/José+dev@example/designrail",
 			path_entry_added: false,
 		});
-		expect(existsSync(join(fixture.home, ".config", "raildesign", "install.json"))).toBe(false);
+		expect(existsSync(join(fixture.home, ".config", "designrail", "install.json"))).toBe(false);
 	});
 
 	test.each([
-		"# >>> raildesign PATH >>>\nexport PATH=broken\n",
-		"# <<< raildesign PATH <<<\nexport KEEP=1\n",
-		"# >>> raildesign PATH >>>\n# >>> raildesign PATH >>>\n# <<< raildesign PATH <<<\n# <<< raildesign PATH <<<\n",
+		"# >>> designrail PATH >>>\nexport PATH=broken\n",
+		"# <<< designrail PATH <<<\nexport KEEP=1\n",
+		"# >>> designrail PATH >>>\n# >>> designrail PATH >>>\n# <<< designrail PATH <<<\n# <<< designrail PATH <<<\n",
 	])("preserves malformed shell profile markers byte-for-byte", (profileBody) => {
 		const fixture = makeFixture();
 		const rcFile = join(fixture.home, ".bashrc");
@@ -615,7 +615,7 @@ exit 88
 		expect(result.exitCode).not.toBe(0);
 		expect(result.stderr).toContain("previous executable was left unchanged");
 		expect(readFileSync(destination, "utf8")).toBe("old binary\n");
-		expect(readdirSync(binDir).filter((name) => name.startsWith(".raildesign.new."))).toEqual([]);
-		expect(existsSync(join(fixture.home, ".config", "raildesign", "install.json"))).toBe(false);
+		expect(readdirSync(binDir).filter((name) => name.startsWith(".designrail.new."))).toEqual([]);
+		expect(existsSync(join(fixture.home, ".config", "designrail", "install.json"))).toBe(false);
 	});
 });

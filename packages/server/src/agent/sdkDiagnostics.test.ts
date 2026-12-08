@@ -47,7 +47,7 @@ import {
 } from "./sdkSessionManager";
 import { listSessionRecords, readSessionRecord } from "./sessionStore";
 
-if (process.env.RAILDESIGN_DIAGNOSTICS_CASES === "1") {
+if (process.env.DESIGNRAIL_DIAGNOSTICS_CASES === "1") {
 	const KEY = "configured-diagnostic-key-0123456789";
 	const SHORT_KEY = "p4ss";
 	const TOKEN = "ghp_abcdefghijklmnopqrstuv";
@@ -82,7 +82,7 @@ if (process.env.RAILDESIGN_DIAGNOSTICS_CASES === "1") {
 		modelResponse([functionCall(name, JSON.stringify(args), { callId })]);
 	beforeEach(() => {
 		environment = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
-		root = mkdtempSync(join(tmpdir(), "raildesign-diagnostics-"));
+		root = mkdtempSync(join(tmpdir(), "designrail-diagnostics-"));
 		cwd = join(root, "worktree");
 		data = join(root, "data");
 		mkdirSync(cwd);
@@ -837,7 +837,7 @@ if (process.env.RAILDESIGN_DIAGNOSTICS_CASES === "1") {
 } else {
 	test("SDK diagnostics stay isolated from process-wide host logging initialization", () => {
 		const child = Bun.spawnSync([process.execPath, "test", import.meta.path], {
-			env: { ...process.env, RAILDESIGN_DIAGNOSTICS_CASES: "1" },
+			env: { ...process.env, DESIGNRAIL_DIAGNOSTICS_CASES: "1" },
 			stdin: "ignore",
 			stdout: "pipe",
 			stderr: "pipe",

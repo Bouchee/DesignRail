@@ -240,7 +240,7 @@ function Install-DesignRail {
 
     $binDir = Join-Path $prefix 'bin'
     $dest = Join-Path $binDir 'DesignRail.exe'
-    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('raildesign-install-' + [System.IO.Path]::GetRandomFileName())
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('designrail-install-' + [System.IO.Path]::GetRandomFileName())
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
     try {
         $assetPath = Join-Path $tmp $assetName
@@ -278,9 +278,9 @@ function Install-DesignRail {
         Remove-Item -Recurse -Force -Path $tmp -ErrorAction SilentlyContinue
     }
 
-    # Same file + shape install.sh writes; `DesignRail update` reads it (homedir()\.config\raildesign).
+    # Same file + shape install.sh writes; `DesignRail update` reads it (homedir()\.config\designrail).
     # Written *after* the PATH section below, because it records whether that section added the entry.
-    $configDir = Join-Path $env:USERPROFILE '.config\raildesign'
+    $configDir = Join-Path $env:USERPROFILE '.config\designrail'
     $metaFile = Join-Path $configDir 'install.json'
     $previousMeta = $null
     try {

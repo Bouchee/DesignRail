@@ -63,7 +63,7 @@ export function telemetryProbeEnvironment(
 }
 
 export async function runTelemetryProbe(adapter: ArtifactHostAdapter): Promise<void> {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-no-telemetry-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-no-telemetry-"));
 	const collector = startTelemetryCollector();
 	let host: RunningArtifactHost | undefined;
 	try {

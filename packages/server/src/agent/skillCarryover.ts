@@ -11,7 +11,7 @@ function safeBody(skill: Skill): string | undefined {
 	}
 }
 
-export const SKILL_CARRYOVER_CUSTOM_TYPE = "raildesign/skill-carryover";
+export const SKILL_CARRYOVER_CUSTOM_TYPE = "designrail/skill-carryover";
 const SKILL_CARRYOVER_SKILL_TOKENS = 5_000;
 const SKILL_CARRYOVER_TOTAL_TOKENS = 25_000;
 const SKILL_CARRYOVER_WINDOW_SHARE = 0.1;

@@ -90,7 +90,7 @@ async function reapLostGroup(group: number) {
 }
 
 export function createSelectionExecution(python: string, cwd: string) {
-	const root = mkdtempSync(join(realpathSync(tmpdir()), "raildesign-selection-"));
+	const root = mkdtempSync(join(realpathSync(tmpdir()), "designrail-selection-"));
 	const supervisor = join(root, "supervisor.py");
 	writeFileSync(supervisor, selectionSupervisor, { mode: 0o600, flag: "wx" });
 	const environment = {

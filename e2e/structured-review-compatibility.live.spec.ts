@@ -11,8 +11,8 @@ test("selected Plan review schema completes nonstream then stream @agent", async
 	expect(testInfo.project.retries).toBe(0);
 	expect(isLiveAgentE2e()).toBe(true);
 	assertLivePlaywrightRunner(process.env, process.argv);
-	const ledgerPath = process.env.RAILDESIGN_STRUCTURED_REVIEW_LEDGER;
-	const freezePath = process.env.RAILDESIGN_STRUCTURED_REVIEW_FREEZE;
+	const ledgerPath = process.env.DESIGNRAIL_STRUCTURED_REVIEW_LEDGER;
+	const freezePath = process.env.DESIGNRAIL_STRUCTURED_REVIEW_FREEZE;
 	if (!ledgerPath || !freezePath)
 		throw new Error("Supply the approved request ledger and frozen source manifest");
 	const previous = process.env.THINKRAIL_DATA_DIR;

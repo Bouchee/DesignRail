@@ -268,12 +268,12 @@ function attendedChat() {
 
 test("Mention waits as one guarded paste/focus request, preserving its target until normal consumption", () => {
 	attendedChat();
-	mentionArtifact("w", ".raildesign/context/plan.md");
+	mentionArtifact("w", ".designrail/context/plan.md");
 	expect(useAppStore.getState().composerFocusRequest).toMatchObject({
 		workspaceId: "w",
 		sessionId: "s",
 		dismissHistory: true,
-		pasteText: "@.raildesign/context/plan.md ",
+		pasteText: "@.designrail/context/plan.md ",
 	});
 	expect(selectComposerFocusRequested(useAppStore.getState(), "w", "s")).toBe(true);
 	useAppStore.getState().clearComposerFocusRequest();
@@ -283,7 +283,7 @@ test("Mention waits as one guarded paste/focus request, preserving its target un
 for (const event of ["pointerdown", "keydown", "blur"])
 	test(`a cold Mention cancelled by ${event} leaves no late paste or focus payload`, () => {
 		attendedChat();
-		mentionArtifact("w", ".raildesign/context/plan.md");
+		mentionArtifact("w", ".designrail/context/plan.md");
 		gesture(event);
 		expect(useAppStore.getState().composerFocusRequest).toBeNull();
 		expect(selectComposerFocusRequested(useAppStore.getState(), "w", "s")).toBe(false);

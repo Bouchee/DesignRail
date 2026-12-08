@@ -31,7 +31,7 @@ function createCliHostUpdate(
 		build,
 		baked,
 		installedVersion,
-		{ platform: "linux", execPath: "/opt/raildesign/bin/DesignRail" },
+		{ platform: "linux", execPath: "/opt/designrail/bin/DesignRail" },
 		fetchImpl,
 		childRunner,
 	);
@@ -165,7 +165,7 @@ describe("createCliHostUpdate", () => {
 			settled = true;
 		});
 		await Promise.resolve();
-		expect(command).toEqual(["/opt/raildesign/bin/DesignRail", "update"]);
+		expect(command).toEqual(["/opt/designrail/bin/DesignRail", "update"]);
 		expect(settled).toBe(false);
 
 		finish(0);
@@ -399,7 +399,7 @@ describe("resolveUpdatePlan", () => {
 	});
 
 	test("targets an installed prefix containing Unicode and safe punctuation", () => {
-		const prefix = "/home/José+dev@example/raildesign";
+		const prefix = "/home/José+dev@example/designrail";
 		const plan = resolveUpdatePlan({
 			build: "binary",
 			platform: "linux",
@@ -440,7 +440,7 @@ describe("resolveUpdatePlan", () => {
 	});
 
 	test.each([
-		["/opt/manual/raildesign", { prefix: "/home/u/.local", channel: "nightly" }],
+		["/opt/manual/designrail", { prefix: "/home/u/.local", channel: "nightly" }],
 		["/downloads/DesignRail-linux-x64", {}],
 		["/opt/unsafe;prefix/bin/DesignRail", {}],
 	])("fails closed for the manual binary %s", (execPath, installMeta) => {
@@ -587,13 +587,13 @@ describe("resolveWindowsUpdatePlan", () => {
 		const plan = resolveWindowsUpdatePlan({
 			build: "binary",
 			platform: "win32",
-			execPath: "\\\\nas\\share\\raildesign\\bin\\DesignRail.exe",
+			execPath: "\\\\nas\\share\\designrail\\bin\\DesignRail.exe",
 			args: { version: "latest" },
-			installMeta: { prefix: "//nas/share/raildesign", channel: "nightly" },
+			installMeta: { prefix: "//nas/share/designrail", channel: "nightly" },
 			baked: "stable",
 			home,
 		});
-		expect(plan.prefix).toBe("//nas/share/raildesign");
+		expect(plan.prefix).toBe("//nas/share/designrail");
 		expect(plan.channel).toBe("nightly");
 	});
 
@@ -702,13 +702,13 @@ describe("resolveWindowsPrefix", () => {
 
 	test("keeps a custom prefix, including a UNC path", () => {
 		expect(resolveWindowsPrefix("D:\\tools", home)).toBe("D:/tools");
-		expect(resolveWindowsPrefix("\\\\nas\\share\\raildesign", home)).toBe("//nas/share/raildesign");
+		expect(resolveWindowsPrefix("\\\\nas\\share\\designrail", home)).toBe("//nas/share/designrail");
 		expect(resolveWindowsPrefix("C:\\R&D\\tools", home)).toBe("C:/R&D/tools");
 	});
 
 	test("refuses a prefix that isn't rooted or can't be safely quoted", () => {
 		for (const bad of [
-			"tools\\raildesign",
+			"tools\\designrail",
 			"/home/u/.local",
 			'D:\\a" && del /f /q C:\\Windows\\System32 && set "X=',
 			"D:\\%APPDATA%\\x",

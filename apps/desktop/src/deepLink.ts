@@ -61,7 +61,7 @@ export function parseDesignRailDeepLink(raw: string): NativeOpenFileRequest | nu
 	} catch {
 		return null;
 	}
-	if (url.protocol !== "raildesign:" || url.host !== "open" || url.username || url.password) {
+	if (url.protocol !== "designrail:" || url.host !== "open" || url.username || url.password) {
 		return null;
 	}
 	if ((url.pathname !== "" && url.pathname !== "/") || url.hash !== "") return null;

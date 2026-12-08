@@ -37,7 +37,7 @@ function fixture(globalConfig: unknown, projectConfig?: unknown) {
 	const agentDir = join(dir, "agent");
 	const cwd = join(dir, "project");
 	mkdirSync(agentDir, { recursive: true });
-	mkdirSync(join(cwd, ".raildesign"), { recursive: true });
+	mkdirSync(join(cwd, ".designrail"), { recursive: true });
 	if (globalConfig !== undefined) {
 		writeFileSync(
 			join(agentDir, "mcp.json"),
@@ -46,7 +46,7 @@ function fixture(globalConfig: unknown, projectConfig?: unknown) {
 	}
 	if (projectConfig !== undefined) {
 		writeFileSync(
-			join(cwd, ".raildesign", "mcp.json"),
+			join(cwd, ".designrail", "mcp.json"),
 			typeof projectConfig === "string" ? projectConfig : JSON.stringify(projectConfig, null, 2),
 		);
 	}
@@ -241,7 +241,7 @@ test("entries keep every named entry as written, including override-only, invali
 	expect(loaded.fileErrors).toEqual([]);
 	expect(loaded.servers.find((s) => s.name === "linear")).toMatchObject({
 		scope: "global",
-		override: join(cwd, ".raildesign", "mcp.json"),
+		override: join(cwd, ".designrail", "mcp.json"),
 	});
 });
 
@@ -250,7 +250,7 @@ test("file-level problems are listed per file, apart from entry errors, and neve
 	const broken = loadMcpConfigFiles({ ...malformed, projectTrusted: true });
 	expect(broken.fileErrors.map((error) => error.path)).toEqual([
 		join(malformed.agentDir, "mcp.json"),
-		join(malformed.cwd, ".raildesign", "mcp.json"),
+		join(malformed.cwd, ".designrail", "mcp.json"),
 	]);
 	expect(broken.fileErrors[1]?.message).toBe('expected an object with an "mcpServers" object');
 	expect(broken.errors).toEqual(
@@ -430,7 +430,7 @@ test("BOM-prefixed files load and edit without losing permissions, indentation o
 });
 
 test("an override entry keeps explicit values instead of dropping defaults", () => {
-	const path = join(root, "override", ".raildesign", "mcp.json");
+	const path = join(root, "override", ".designrail", "mcp.json");
 	updateMcpServerConfig(
 		path,
 		"linear",
@@ -442,28 +442,28 @@ test("an override entry keeps explicit values instead of dropping defaults", () 
 	});
 });
 
-test("project config writes refuse symlinked .raildesign directories and files, and paths outside the worktree", () => {
+test("project config writes refuse symlinked .designrail directories and files, and paths outside the worktree", () => {
 	const worktree = join(root, "containment", "wt");
 	const elsewhere = join(root, "containment", "elsewhere");
 	mkdirSync(join(elsewhere, "pi"), { recursive: true });
 	mkdirSync(worktree, { recursive: true });
-	symlinkSync(join(elsewhere, "pi"), join(worktree, ".raildesign"));
+	symlinkSync(join(elsewhere, "pi"), join(worktree, ".designrail"));
 	expect(() =>
-		assertProjectMcpConfigWritable(worktree, join(worktree, ".raildesign", "mcp.json")),
+		assertProjectMcpConfigWritable(worktree, join(worktree, ".designrail", "mcp.json")),
 	).toThrow(McpConfigPathUnsafeError);
-	rmSync(join(worktree, ".raildesign"));
-	mkdirSync(join(worktree, ".raildesign"));
+	rmSync(join(worktree, ".designrail"));
+	mkdirSync(join(worktree, ".designrail"));
 	writeFileSync(join(elsewhere, "secrets.json"), "{}");
-	symlinkSync(join(elsewhere, "secrets.json"), join(worktree, ".raildesign", "mcp.json"));
+	symlinkSync(join(elsewhere, "secrets.json"), join(worktree, ".designrail", "mcp.json"));
 	expect(() =>
-		assertProjectMcpConfigWritable(worktree, join(worktree, ".raildesign", "mcp.json")),
+		assertProjectMcpConfigWritable(worktree, join(worktree, ".designrail", "mcp.json")),
 	).toThrow(/non-regular/);
 	expect(() => assertProjectMcpConfigWritable(worktree, join(elsewhere, "mcp.json"))).toThrow(
 		/outside the worktree/,
 	);
-	rmSync(join(worktree, ".raildesign", "mcp.json"));
+	rmSync(join(worktree, ".designrail", "mcp.json"));
 	expect(() =>
-		assertProjectMcpConfigWritable(worktree, join(worktree, ".raildesign", "mcp.json")),
+		assertProjectMcpConfigWritable(worktree, join(worktree, ".designrail", "mcp.json")),
 	).not.toThrow();
 });
 
@@ -562,6 +562,6 @@ test("an approved invalid project entry cannot replace the valid effective user 
 		},
 	]);
 	expect(loaded.errors).toEqual([
-		`${join(cwd, ".raildesign", "mcp.json")}: server "docs": enabled must be a boolean`,
+		`${join(cwd, ".designrail", "mcp.json")}: server "docs": enabled must be a boolean`,
 	]);
 });

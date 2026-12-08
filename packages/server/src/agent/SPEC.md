@@ -369,7 +369,7 @@ The SDK replacement keeps the application Skill catalog, source discovery, two d
 and resource-trust gates, per-skill/group/workspace decisions, search ranking and bounded prompt
 listing. Skill metadata/content uses application-owned types and the existing YAML parser; it does not
 load a pi runtime, pi credentials, plugins or session files. Personal application Skills live under
-`<dataDir>/skills`, project resources under `.raildesign`, and external-agent content roots retain their
+`<dataDir>/skills`, project resources under `.designrail`, and external-agent content roots retain their
 existing enable/acknowledgement policy. Skill paths are checked against their declared canonical roots.
 CLI and desktop stage the build-support Skill assets and call `setBundledSkillPaths(skillsDir)` before
 host startup. This selects physical `host` and registry-extension content roots without installing
@@ -648,7 +648,7 @@ Runner and `PersistentSession`. It is distinct from `Agent.asTool` delegation: a
 report to its parent, while an accepted Handoff target answers the next user input itself.
 
 `handoffGraph.ts` owns the declarative graph. Sources are the personal `<dataDir>/handoffs.json` and the
-trusted project `<cwd>/.raildesign/handoffs.json`; a trusted project document replaces the personal one
+trusted project `<cwd>/.designrail/handoffs.json`; a trusted project document replaces the personal one
 as a whole. An absent document supplies no Handoffs. A present malformed document is an error and does
 not fall back to another source. Untrusted project resources never supply a graph or its definitions;
 the project-trust inventory lists the file as `handoffs`. Discovery grants no edge and there is no
@@ -729,7 +729,7 @@ node; a mismatch fails before continuation and completed effects never replay.
 `guardrails.ts` owns one interface: `loadGuardrailPolicy({cwd?,dataDir,projectTrusted,credentials})`
 returns public SDK definitions (`agentInput`, `toolInput`, `toolOutput`), each named after the rule it
 enforces, the host output gate `output: {window, match}`, and `redact(text)` for local diagnostics.
-The redactor reuses the same configured-credential matcher and MCP redaction. It reads `<cwd>/.raildesign/guardrails.json` when the project's resource trust is
+The redactor reuses the same configured-credential matcher and MCP redaction. It reads `<cwd>/.designrail/guardrails.json` when the project's resource trust is
 granted, otherwise `<dataDir>/guardrails.json`; the project file replaces the personal one. An absent
 file adds no rules. A malformed, oversized (64 KiB), invalid-regex, duplicate or reserved-name document
 throws `GuardrailConfigurationError` citing the file, so the run fails before any model request. An

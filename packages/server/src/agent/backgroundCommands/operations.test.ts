@@ -6,7 +6,7 @@ import { join } from "node:path";
 test.skipIf(process.platform === "win32")(
 	"a background command and its descendants die when the host is killed outright",
 	async () => {
-		const directory = mkdtempSync(join(tmpdir(), "raildesign-command-orphan-"));
+		const directory = mkdtempSync(join(tmpdir(), "designrail-command-orphan-"));
 		const effect = join(directory, "effect");
 		try {
 			const host = Bun.spawn(

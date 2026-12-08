@@ -173,8 +173,8 @@ test("the start prompt shares template completion and slot behavior without live
 	page,
 }) => {
 	const { repo } = seedRemoteProject("workspace-kickoff-template");
-	const templateFile = join(repo, ".raildesign", "prompts", "workspace-kickoff.md");
-	mkdirSync(join(repo, ".raildesign", "prompts"), { recursive: true });
+	const templateFile = join(repo, ".designrail", "prompts", "workspace-kickoff.md");
+	mkdirSync(join(repo, ".designrail", "prompts"), { recursive: true });
 	writeFileSync(
 		templateFile,
 		`---
@@ -184,7 +184,7 @@ argument-hint: "[topic] [check]"
 Prepare $1 and verify \${2:-tests}.
 `,
 	);
-	git(repo, "add", ".raildesign/prompts");
+	git(repo, "add", ".designrail/prompts");
 	git(repo, "commit", "-m", "Commit the kickoff template to the base branch");
 	git(repo, "push", "origin", "main");
 
@@ -231,7 +231,7 @@ test("new worktree previews its selected branch and discards late catalogs and t
 	page,
 }) => {
 	const { repo } = seedRemoteProject("workspace-ref-resources");
-	const promptDir = join(repo, ".raildesign", "prompts");
+	const promptDir = join(repo, ".designrail", "prompts");
 	const template = join(promptDir, "ref-check.md");
 	mkdirSync(promptDir, { recursive: true });
 	writeFileSync(template, "---\ndescription: Main template\n---\nMain body\n");

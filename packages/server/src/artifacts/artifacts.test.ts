@@ -39,7 +39,7 @@ import {
 } from "./artifacts";
 import { collapseIgnoredEntries } from "./outputs";
 
-const CONTEXT = ".raildesign/context";
+const CONTEXT = ".designrail/context";
 const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 let dataDir: string;
 let root: string;
@@ -99,7 +99,7 @@ test("classifies artifact paths: the scaffold and the TODO state are not artifac
 	expect(isArtifactPath(`${CONTEXT}/.gitignore`)).toBe(false);
 	expect(isArtifactPath(`${CONTEXT}/todos/s1.json`)).toBe(false);
 	expect(isArtifactPath("src/index.ts")).toBe(false);
-	expect(touchesArtifacts(".raildesign")).toBe(true);
+	expect(touchesArtifacts(".designrail")).toBe(true);
 	expect(touchesArtifacts(CONTEXT)).toBe(true);
 	expect(touchesArtifacts("src")).toBe(false);
 });
@@ -298,7 +298,7 @@ test("ignored entries collapse under a listed folder and skip dependency folders
 			".husky/_/pre-commit",
 			"docs/notes.md",
 			"packages/a/node_modules/",
-			".raildesign/context/a.md",
+			".designrail/context/a.md",
 			"coverage/",
 		]),
 	]).toEqual([
@@ -443,7 +443,7 @@ test("a writer hint ends with its tool call, so a failed edit never names a late
 test("restoring after the whole artifacts folder was cleaned recreates its self-ignoring .gitignore", async () => {
 	write(`${CONTEXT}/report.md`, "report");
 	reconcileArtifacts("w1");
-	rmSync(join(root, ".raildesign"), { recursive: true });
+	rmSync(join(root, ".designrail"), { recursive: true });
 	expect((await listArtifacts("w1")).artifacts[0]?.state).toBe("deleted");
 	restoreArtifact("w1", `${CONTEXT}/report.md`);
 	expect(readFileSync(join(root, CONTEXT, ".gitignore"), "utf8")).toBe("*\n");
@@ -1062,7 +1062,7 @@ test("paths linked in the run's last reply become results, not those of earlier 
 	});
 	await observeArtifactSessionEvent("w1", "s1", {
 		type: "assistant_message",
-		text: "Done: [the report](reports/r.json) and `.raildesign/context/data.csv`.",
+		text: "Done: [the report](reports/r.json) and `.designrail/context/data.csv`.",
 	});
 	await observeArtifactSessionEvent("w1", "s1", { type: "agent_settled" });
 	await observeArtifactSessionEvent("w1", "s2", { type: "agent_start" });

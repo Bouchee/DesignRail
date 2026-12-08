@@ -14,11 +14,11 @@ let repo: string;
 const savedData = process.env.THINKRAIL_DATA_DIR;
 const ctx = { clientKey: "settings-owner" };
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-preserved-config-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-preserved-config-"));
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");
 	repo = join(root, "repo");
 	for (const [path, name] of [
-		[".raildesign/skills/local", "preserved-local"],
+		[".designrail/skills/local", "preserved-local"],
 		[".claude/skills/alias", "preserved-alias"],
 	] as const) {
 		mkdirSync(join(repo, path), { recursive: true });

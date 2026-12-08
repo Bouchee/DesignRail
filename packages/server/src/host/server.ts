@@ -848,7 +848,7 @@ async function createOwnedServer(options: CreateServerOptions): Promise<RunningS
 		if (shuttingDown) return;
 		if (
 			payload.truncated ||
-			payload.paths.some((path) => path === ".raildesign/mcp.json" || path === ".raildesign")
+			payload.paths.some((path) => path === ".designrail/mcp.json" || path === ".designrail")
 		) {
 			void reloadLiveSessions([payload.workspaceId]).catch((error) =>
 				log.warn("MCP config reload failed", error),

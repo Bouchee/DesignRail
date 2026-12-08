@@ -96,7 +96,7 @@ interface Rule {
 function readRules(options: { cwd?: string; dataDir: string; projectTrusted: boolean }): Rule[] {
 	const paths = [
 		...(options.cwd && options.projectTrusted
-			? [join(options.cwd, ".raildesign", "guardrails.json")]
+			? [join(options.cwd, ".designrail", "guardrails.json")]
 			: []),
 		join(options.dataDir, "guardrails.json"),
 	];

@@ -554,7 +554,7 @@ test("only mockup paths get the Interactive candidate, ranked above the static p
 	const unregister = [
 		registerResourceRenderer(codeRenderer),
 		registerResourceRenderer(htmlRenderer),
-		registerResourceRenderer(interactiveHtmlRenderer([".raildesign/context/mockups/*.html"])),
+		registerResourceRenderer(interactiveHtmlRenderer([".designrail/context/mockups/*.html"])),
 	];
 	try {
 		const ids = (path: string) =>
@@ -563,14 +563,14 @@ test("only mockup paths get the Interactive candidate, ranked above the static p
 				"view",
 				{ mobile: false },
 			).map((renderer) => renderer.id);
-		expect(ids(".raildesign/context/mockups/nav/a.html")).toEqual([
+		expect(ids(".designrail/context/mockups/nav/a.html")).toEqual([
 			"thinkrail/html-interactive",
 			"thinkrail/html",
 			"thinkrail/code",
 		]);
 		expect(ids("src/index.html")).toEqual(["thinkrail/html", "thinkrail/code"]);
-		expect(ids(".raildesign/context/report.html")).toEqual(["thinkrail/html", "thinkrail/code"]);
-		expect(isInteractiveHtmlPath(".raildesign/context/mockups/a.html")).toBe(true);
+		expect(ids(".designrail/context/report.html")).toEqual(["thinkrail/html", "thinkrail/code"]);
+		expect(isInteractiveHtmlPath(".designrail/context/mockups/a.html")).toBe(true);
 		expect(isInteractiveHtmlPath("docs/mockups/a.html")).toBe(false);
 		expect(currentTranslator()(interactiveHtmlRenderer([]).labelKey)).toBe("Interactive");
 	} finally {

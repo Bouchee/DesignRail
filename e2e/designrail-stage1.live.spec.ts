@@ -118,7 +118,7 @@ test(
 					),
 				),
 			});
-			await page.screenshot({ path: testInfo.outputPath("raildesign-stage1.png") });
+			await page.screenshot({ path: testInfo.outputPath("designrail-stage1.png") });
 		} finally {
 			wire.close();
 		}

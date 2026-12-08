@@ -348,7 +348,7 @@ test("Artifacts is its own tree: arrows walk it, F2 renames, Delete asks before 
 }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	const context = join(workspace.worktreePath, ".raildesign", "context");
+	const context = join(workspace.worktreePath, ".designrail", "context");
 	mkdirSync(context, { recursive: true });
 	for (const [index, name] of ["older.md", "newer.md"].entries()) {
 		writeFileSync(join(context, name), `${name}\n`);

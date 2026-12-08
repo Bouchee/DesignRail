@@ -3,7 +3,7 @@
 	"globalPassThroughEnv": [
 		"THINKRAIL_*",
 		"PI_CODING_AGENT_DIR",
-		"RAILDESIGN_*",
+		"DESIGNRAIL_*",
 		"OPENAI_BASE_URL",
 		"OPENAI_MODEL",
 		"OPENAI_API_KEY"

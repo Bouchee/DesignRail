@@ -446,21 +446,21 @@ posix(
 	},
 );
 
-test("createWorkspace seeds a self-ignoring .raildesign/context scratch dir kept out of git", async () => {
+test("createWorkspace seeds a self-ignoring .designrail/context scratch dir kept out of git", async () => {
 	const ws = await createWorkspace("p1");
-	const gitignore = join(ws.worktreePath, ".raildesign", "context", ".gitignore");
+	const gitignore = join(ws.worktreePath, ".designrail", "context", ".gitignore");
 	expect(existsSync(gitignore)).toBe(true);
 	expect(readFileSync(gitignore, "utf8")).toBe("*\n");
 
-	writeFileSync(join(ws.worktreePath, ".raildesign", "context", "TASK-x.md"), "scratch\n");
-	expect(gitOut(ws.worktreePath, "check-ignore", ".raildesign/context/TASK-x.md")).toBe(
-		".raildesign/context/TASK-x.md",
+	writeFileSync(join(ws.worktreePath, ".designrail", "context", "TASK-x.md"), "scratch\n");
+	expect(gitOut(ws.worktreePath, "check-ignore", ".designrail/context/TASK-x.md")).toBe(
+		".designrail/context/TASK-x.md",
 	);
-	expect(gitOut(ws.worktreePath, "status", "--porcelain")).not.toContain(".raildesign");
+	expect(gitOut(ws.worktreePath, "status", "--porcelain")).not.toContain(".designrail");
 });
 
 test("ensureWorkspaceScratchDir never clobbers an existing .gitignore (the Default workspace is the user's repo)", async () => {
-	const contextDir = join(repo, ".raildesign", "context");
+	const contextDir = join(repo, ".designrail", "context");
 	mkdirSync(contextDir, { recursive: true });
 	const gitignore = join(contextDir, ".gitignore");
 	writeFileSync(gitignore, "# mine\n!keep.md\n");
@@ -1191,14 +1191,14 @@ test.skipIf(!canSymlink)(
 		const outside = join(dataDir, "outside");
 		mkdirSync(outside);
 
-		symlinkSync(outside, join(repo, ".raildesign"));
+		symlinkSync(outside, join(repo, ".designrail"));
 		expect(() => ensureWorkspaceScratchDir(def)).toThrow("not a real directory");
 		expect(existsSync(join(outside, "context"))).toBe(false);
-		rmSync(join(repo, ".raildesign"));
+		rmSync(join(repo, ".designrail"));
 
-		mkdirSync(join(repo, ".raildesign", "context"), { recursive: true });
+		mkdirSync(join(repo, ".designrail", "context"), { recursive: true });
 		const planted = join(outside, "planted");
-		symlinkSync(planted, join(repo, ".raildesign", "context", ".gitignore"));
+		symlinkSync(planted, join(repo, ".designrail", "context", ".gitignore"));
 		expect(() => ensureWorkspaceScratchDir(def)).not.toThrow();
 		expect(existsSync(planted)).toBe(false);
 	},
@@ -1233,12 +1233,12 @@ test("ensuring the Default emits created once; listing never writes into the pro
 	await listWorkspaces("p1");
 	expect(events.map((e) => e.kind)).toEqual(["created"]);
 
-	expect(existsSync(join(repo, ".raildesign"))).toBe(false);
+	expect(existsSync(join(repo, ".designrail"))).toBe(false);
 	const def = (await listWorkspaces("p1"))[0];
 	if (!def) throw new Error("expected the ensured Default workspace");
 	ensureWorkspaceScratchDir(def);
-	expect(readFileSync(join(repo, ".raildesign", "context", ".gitignore"), "utf8")).toBe("*\n");
-	expect(gitOut(repo, "status", "--porcelain")).not.toContain(".raildesign");
+	expect(readFileSync(join(repo, ".designrail", "context", ".gitignore"), "utf8")).toBe("*\n");
+	expect(gitOut(repo, "status", "--porcelain")).not.toContain(".designrail");
 });
 
 test("a diff-range execution failure omits only that workspace's badge", async () => {

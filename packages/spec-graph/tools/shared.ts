@@ -52,7 +52,7 @@ export async function textResult<T>(
 	let fullOutputPath: string | undefined;
 	let notice: string;
 	try {
-		const directory = await mkdtemp(join(tmpdir(), "raildesign-spec-output-"));
+		const directory = await mkdtemp(join(tmpdir(), "designrail-spec-output-"));
 		const path = join(directory, "output.txt");
 		await writeFile(path, text, { mode: 0o600 });
 		fullOutputPath = path;

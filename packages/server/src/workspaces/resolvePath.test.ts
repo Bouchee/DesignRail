@@ -316,12 +316,12 @@ test.skipIf(process.platform !== "win32")(
 	async () => {
 		const repo = join(base, "repo");
 		register([{ id: "p1", path: repo }], [project("p1", repo)]);
-		const foreign = "\\\\foreign-raildesign-fixture\\share\\a.ts";
+		const foreign = "\\\\foreign-designrail-fixture\\share\\a.ts";
 		const original = filesystem.realpath;
 		const io = spyOn(filesystem, "realpath").mockImplementation((async (
 			...args: Parameters<typeof original>
 		) => {
-			if (String(args[0]).startsWith("\\\\foreign-raildesign-fixture"))
+			if (String(args[0]).startsWith("\\\\foreign-designrail-fixture"))
 				throw new Error("Unexpected foreign target I/O");
 			return original(...args);
 		}) as typeof original);
@@ -329,7 +329,7 @@ test.skipIf(process.platform !== "win32")(
 			expect(await resolveWorkspacePath(foreign)).toBeNull();
 			expect(io.mock.calls.length).toBeGreaterThan(0);
 			expect(
-				io.mock.calls.some(([path]) => String(path).startsWith("\\\\foreign-raildesign-fixture")),
+				io.mock.calls.some(([path]) => String(path).startsWith("\\\\foreign-designrail-fixture")),
 			).toBe(false);
 		} finally {
 			io.mockRestore();

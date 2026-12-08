@@ -23,7 +23,7 @@ import {
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
-const CONTEXT = ".raildesign/context";
+const CONTEXT = ".designrail/context";
 
 type View = "outputs" | "smart" | "list" | "tree";
 

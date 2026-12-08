@@ -24,9 +24,9 @@ describe("artifactTools", () => {
 		expect(
 			visualize?.presented?.(
 				{ type: "diagram", mermaid: "graph TD" },
-				{ type: "diagram", savedPath: ".raildesign/context/visualize/x.md" },
+				{ type: "diagram", savedPath: ".designrail/context/visualize/x.md" },
 			),
-		).toEqual([".raildesign/context/visualize/x.md"]);
+		).toEqual([".designrail/context/visualize/x.md"]);
 		expect(visualize?.presented?.(null, null)).toEqual([]);
 	});
 

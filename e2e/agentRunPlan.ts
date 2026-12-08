@@ -2,7 +2,7 @@ import { stripAmbientModelCredentials } from "./ambientCredentials";
 import { isLiveAgentE2e, LIVE_AGENT_E2E_ENV } from "./fixtures/sdkAgent";
 import { PLAYWRIGHT_CONFIG } from "./processRunner";
 
-export const LIVE_PLAYWRIGHT_RUNNER_AUTH_ENV = "RAILDESIGN_E2E_LIVE_RUNNER_AUTHORIZED";
+export const LIVE_PLAYWRIGHT_RUNNER_AUTH_ENV = "DESIGNRAIL_E2E_LIVE_RUNNER_AUTHORIZED";
 export const WEB_BUILD_READY_ENV = "THINKRAIL_E2E_WEB_BUILD_READY";
 
 export interface AgentRunPlan {

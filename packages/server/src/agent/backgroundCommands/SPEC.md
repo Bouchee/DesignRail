@@ -24,7 +24,7 @@ This module contains no Pi extension or configuration reader.
 The subprocess owner supplies supervised execution and process-tree termination.
 The service owns each command's timeout and AbortController.
 Environment construction excludes model keys and secret variables.
-Current session markers use the `RAILDESIGN_` prefix.
+Current session markers use the `DESIGNRAIL_` prefix.
 Do not read Pi settings or add Pi paths to `PATH`.
 
 ## Resource behavior

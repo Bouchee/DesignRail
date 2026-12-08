@@ -52,7 +52,7 @@ for (const [mode, title] of Object.entries(restartCases)) {
 			const startHost = () => {
 				const log = openSync(E2E_RESTART_HOST_LOG, "a", 0o600);
 				try {
-					const preload = process.env.RAILDESIGN_SANDBOX_LIVE_PREFLIGHT;
+					const preload = process.env.DESIGNRAIL_SANDBOX_LIVE_PREFLIGHT;
 					const args = preload
 						? ["--preload", preload, "packages/server/src/dev.ts"]
 						: ["packages/server/src/dev.ts"];

@@ -22,7 +22,7 @@ let worktree: string;
 let server: RunningServer | undefined;
 const savedData = process.env.THINKRAIL_DATA_DIR;
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-mcp-lifecycle-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-mcp-lifecycle-"));
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");
 	worktree = join(root, "repo");
 	mkdirSync(worktree);

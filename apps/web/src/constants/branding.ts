@@ -1,5 +1,5 @@
 export const PRODUCT_NAME = "DesignRail";
-export const APP_SLUG = "raildesign";
+export const APP_SLUG = "designrail";
 export const REPO_URL = "https://github.com/Bouchee/DesignRail";
 export const STORAGE_PREFIX = `${APP_SLUG}-`;
 export const DND_FILE_MIME = `application/x-${APP_SLUG}-file`;

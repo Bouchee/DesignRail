@@ -32,7 +32,7 @@ describe("isProjectSkillPath", () => {
 			".github/skills/x.md",
 			".gemini/skills",
 			".agents/skills/z",
-			".raildesign/skills/y.md",
+			".designrail/skills/y.md",
 			".claude\\skills\\windows\\SKILL.md",
 		]) {
 			expect(isProjectSkillPath(path)).toBe(true);
@@ -42,7 +42,7 @@ describe("isProjectSkillPath", () => {
 			".claude/settings.json",
 			".claudeskills/x",
 			"src/claude/skills/x",
-			"nested/.raildesign/skills/y.md",
+			"nested/.designrail/skills/y.md",
 			"skills/x",
 		]) {
 			expect(isProjectSkillPath(path)).toBe(false);
@@ -54,7 +54,7 @@ describe("mayHoldProjectSkills", () => {
 	it("matches a project skill directory and the folder above it, but not dot-folders inside it", () => {
 		for (const path of [
 			".claude",
-			".raildesign",
+			".designrail",
 			".agents/skills",
 			".github/skills/review",
 			".github/skills/review/scripts",
@@ -67,11 +67,11 @@ describe("mayHoldProjectSkills", () => {
 			".claudex",
 			"src",
 			"skills",
-			"nested/.raildesign",
-			"nested/.raildesign/skills",
+			"nested/.designrail",
+			"nested/.designrail/skills",
 			".claude/skills/.cache",
 			".claude/skills/review/.venv",
-			".raildesign\\skills\\review\\.venv\\lib",
+			".designrail\\skills\\review\\.venv\\lib",
 		]) {
 			expect(mayHoldProjectSkills(path)).toBe(false);
 		}

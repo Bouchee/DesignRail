@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { shellEnvironment } from "./shell-context";
 
 test("command environments exclude model keys, secrets and stale session markers", () => {
-	const root = mkdtempSync(join(tmpdir(), "raildesign-background-env-"));
+	const root = mkdtempSync(join(tmpdir(), "designrail-background-env-"));
 	const names = [
 		"THINKRAIL_DATA_DIR",
 		"BG_PRIVATE_VALUE",
 		"BACKGROUND_API_KEY",
 		"PI_SESSION_ID",
-		"RAILDESIGN_SESSION_ID",
+		"DESIGNRAIL_SESSION_ID",
 	] as const;
 	const previous = names.map((name) => process.env[name]);
 	try {
@@ -19,7 +19,7 @@ test("command environments exclude model keys, secrets and stale session markers
 		process.env.BG_PRIVATE_VALUE = "model-key-sentinel";
 		process.env.BACKGROUND_API_KEY = "secret-sentinel";
 		process.env.PI_SESSION_ID = "old-pi-session";
-		process.env.RAILDESIGN_SESSION_ID = "old-session";
+		process.env.DESIGNRAIL_SESSION_ID = "old-session";
 		writeFileSync(
 			join(root, "models.json"),
 			JSON.stringify({
@@ -48,10 +48,10 @@ test("command environments exclude model keys, secrets and stale session markers
 		expect(environment.BG_PRIVATE_VALUE).toBeUndefined();
 		expect(environment.BACKGROUND_API_KEY).toBeUndefined();
 		expect(environment.PI_SESSION_ID).toBeUndefined();
-		expect(environment.RAILDESIGN_SESSION_ID).toBe("current");
+		expect(environment.DESIGNRAIL_SESSION_ID).toBe("current");
 		expect(
 			shellEnvironment("hidden", { cwd: root, exposeSessionEnvironment: false })
-				.RAILDESIGN_SESSION_ID,
+				.DESIGNRAIL_SESSION_ID,
 		).toBeUndefined();
 	} finally {
 		names.forEach((name, index) => {

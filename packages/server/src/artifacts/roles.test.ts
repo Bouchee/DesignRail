@@ -36,13 +36,13 @@ test("without a signal, working folders, scripts and data are working files and 
 test("a reply's paths come from links, code spans and plain words, cleaned of punctuation", () => {
 	const text = [
 		"Opened [the gallery](gallery/analyzers/index.html) and the report",
-		"`.raildesign/context/reports/Анализ сессий агентов.md`.",
-		"Files are in .raildesign/context/: pr-body.md, (TASK-x.md)",
+		"`.designrail/context/reports/Анализ сессий агентов.md`.",
+		"Files are in .designrail/context/: pr-body.md, (TASK-x.md)",
 		"See [notes](research_notes/%D0%90.md#top) and @mockups/a.html, ./b.md!",
 	].join("\n");
 	const candidates = replyPathCandidates(text);
 	expect(candidates).toContain("gallery/analyzers/index.html");
-	expect(candidates).toContain(".raildesign/context/reports/Анализ сессий агентов.md");
+	expect(candidates).toContain(".designrail/context/reports/Анализ сессий агентов.md");
 	expect(candidates).toContain("pr-body.md");
 	expect(candidates).toContain("TASK-x.md");
 	expect(candidates).toContain("research_notes/А.md");

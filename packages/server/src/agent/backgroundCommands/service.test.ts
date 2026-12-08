@@ -9,7 +9,7 @@ let directory: string;
 let previous: string | undefined;
 beforeEach(() => {
 	previous = process.env.THINKRAIL_DATA_DIR;
-	directory = mkdtempSync(join(tmpdir(), "raildesign-background-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-background-"));
 	process.env.THINKRAIL_DATA_DIR = directory;
 });
 afterEach(() => {
@@ -378,10 +378,10 @@ test("context, shell settings, timeout and session identity are captured indepen
 	expect(executor.call().command).toBe("export SETTING=one\ncommand1");
 	expect(executor.call().cwd).toBe("/first");
 	expect(executor.call().options.timeout).toBe(2);
-	expect(executor.call().options.env?.RAILDESIGN_SESSION_FILE).toBe("/first.jsonl");
+	expect(executor.call().options.env?.DESIGNRAIL_SESSION_FILE).toBe("/first.jsonl");
 	expect(executor.call(1).command).toBe("export SETTING=two\ncommand2");
 	expect(executor.call(1).options.timeout).toBeUndefined();
-	expect(executor.call(1).options.env?.RAILDESIGN_SESSION_ID).toBe("immutable");
+	expect(executor.call(1).options.env?.DESIGNRAIL_SESSION_ID).toBe("immutable");
 	expect(first.snapshot.sessionId).toBe("immutable");
 	expect(second.snapshot.sessionId).toBe("immutable");
 	for (const call of executor.calls) call.resolve({ exitCode: 0 });

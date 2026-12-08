@@ -11,9 +11,9 @@ also be edited within the worktree.
 
 ## Where servers are configured
 
-- **User level** — `mcp.json` in DesignRail's data directory, normally `~/.raildesign/mcp.json`:
+- **User level** — `mcp.json` in DesignRail's data directory, normally `~/.designrail/mcp.json`:
   available in every project. A custom `THINKRAIL_DATA_DIR` changes this directory.
-- **This repository** — `.raildesign/mcp.json` in the worktree, tracked in git. A server defined here does not
+- **This repository** — `.designrail/mcp.json` in the worktree, tracked in git. A server defined here does not
   run until the user approves it in Settings, and any later change to its entry needs approval again.
   It only loads when the user trusts the project.
 
@@ -33,7 +33,7 @@ Both files use this format:
   `!command` (the command's output, for example `!gh auth token`), or let the user sign in.
 - `exposure`: `deferred` (the default here — load the server's tools with `tool_search` first),
   `direct` (a few always-useful tools), or `hidden`. `codemode` is treated as `deferred`.
-- Prefer Settings for personal servers; only put a server in `.raildesign/mcp.json` when the user
+- Prefer Settings for personal servers; only put a server in `.designrail/mcp.json` when the user
   wants it shared with the repository.
 
 ## GitHub

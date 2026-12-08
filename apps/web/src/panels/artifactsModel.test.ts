@@ -18,10 +18,10 @@ import {
 
 const snapshot: WorkspaceArtifactsSnapshot = {
 	workspaceId: "w1",
-	dir: ".raildesign/context",
+	dir: ".designrail/context",
 	artifacts: [
 		{
-			path: ".raildesign/context/mockups/a.html",
+			path: ".designrail/context/mockups/a.html",
 			state: "live",
 			size: 1,
 			changedAt: 30,
@@ -29,14 +29,14 @@ const snapshot: WorkspaceArtifactsSnapshot = {
 			sessionId: "s1",
 		},
 		{
-			path: ".raildesign/context/TASK-x.md",
+			path: ".designrail/context/TASK-x.md",
 			state: "deleted",
 			size: 1,
 			changedAt: 20,
 			firstSeenAt: 10,
 			sessionId: "s2",
 		},
-		{ path: ".raildesign/context/notes.md", state: "live", size: 1, changedAt: 5, firstSeenAt: 5 },
+		{ path: ".designrail/context/notes.md", state: "live", size: 1, changedAt: 5, firstSeenAt: 5 },
 	],
 	outputs: [
 		{
@@ -67,7 +67,7 @@ test("rows carry the name, the folder inside the artifacts folder and a task-spe
 		sessionId: null,
 		highlightSince: 25,
 		showIgnored: true,
-		specs: [spec(".raildesign/context/TASK-x.md", "done")],
+		specs: [spec(".designrail/context/TASK-x.md", "done")],
 	});
 	expect(
 		rows.artifacts.map(({ name, folder, taskSpecStatus, fresh }) => ({
@@ -182,9 +182,9 @@ function treeOf(
 ): ArtifactTreeNode[] {
 	const tree: WorkspaceArtifactsSnapshot = {
 		workspaceId: "w1",
-		dir: ".raildesign/context",
+		dir: ".designrail/context",
 		artifacts: paths.map(([path, flags = {}]) => ({
-			path: `.raildesign/context/${path}`,
+			path: `.designrail/context/${path}`,
 			state: flags.deleted ? "deleted" : "live",
 			size: 1,
 			changedAt: 1,
@@ -252,13 +252,13 @@ test("a folder keeps every folder of its chain and the file rows keep worktree p
 	const [folder] = treeOf([["a/b/c/d.md"]]);
 	if (folder?.kind !== "dir") throw new Error("expected a folder");
 	expect(folder.name).toBe("a/b/c");
-	expect(folder.path).toBe(".raildesign/context/a/b/c");
+	expect(folder.path).toBe(".designrail/context/a/b/c");
 	expect(folder.paths).toEqual([
-		".raildesign/context/a",
-		".raildesign/context/a/b",
-		".raildesign/context/a/b/c",
+		".designrail/context/a",
+		".designrail/context/a/b",
+		".designrail/context/a/b/c",
 	]);
-	expect(folder.children[0]?.path).toBe(".raildesign/context/a/b/c/d.md");
+	expect(folder.children[0]?.path).toBe(".designrail/context/a/b/c/d.md");
 });
 
 test("the chat filter reshapes the tree to that chat's folders", () => {
@@ -291,7 +291,7 @@ test("a folder reads as deleted only when nothing in it lives, whichever chat wr
 });
 
 test("a mention is the composer's own @path form", () => {
-	expect(mentionText(".raildesign/context/a.md")).toBe("@.raildesign/context/a.md ");
+	expect(mentionText(".designrail/context/a.md")).toBe("@.designrail/context/a.md ");
 });
 
 test("a row's change time reads as a localized date and time", () => {
@@ -305,9 +305,9 @@ function smartOf(
 ) {
 	const snapshot: WorkspaceArtifactsSnapshot = {
 		workspaceId: "w1",
-		dir: ".raildesign/context",
+		dir: ".designrail/context",
 		artifacts: paths.map(([path, role, flags = {}]) => ({
-			path: `.raildesign/context/${path}`,
+			path: `.designrail/context/${path}`,
 			state: "live",
 			size: 1,
 			changedAt: flags.at ?? 1,
@@ -374,8 +374,8 @@ test("smart groups gather results by folder, newest first, with their working fi
 	]);
 	expect(view.results).toBe(6);
 	expect(view.unattached.map((row) => row.artifact.path)).toEqual([
-		".raildesign/context/mockups/features/_png/a.png",
-		".raildesign/context/scratch/loose.png",
+		".designrail/context/mockups/features/_png/a.png",
+		".designrail/context/scratch/loose.png",
 	]);
 });
 

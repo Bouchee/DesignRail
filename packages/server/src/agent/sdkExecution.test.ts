@@ -61,7 +61,7 @@ const envNames = [
 let environment: Record<string, string | undefined>;
 beforeEach(() => {
 	environment = Object.fromEntries(envNames.map((name) => [name, process.env[name]]));
-	directory = mkdtempSync(join(tmpdir(), "raildesign-sdk-execution-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-sdk-execution-"));
 	cwd = join(directory, "worktree");
 	mkdirSync(cwd);
 	process.env.THINKRAIL_DATA_DIR = join(directory, "data");
@@ -115,7 +115,7 @@ const agentCall = (background = false, role = "worker") =>
 function grantProjectWorker() {
 	const project = { id: "project", name: "P", path: cwd, slug: "p", lastOpened: 1 };
 	saveProjects([{ ...project, resourceTrust: "granted" }]);
-	const roles = join(cwd, ".raildesign", "agents");
+	const roles = join(cwd, ".designrail", "agents");
 	mkdirSync(roles, { recursive: true });
 	writeFileSync(
 		join(roles, "project-worker.md"),

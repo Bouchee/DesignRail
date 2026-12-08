@@ -340,7 +340,7 @@ binding does.
 
 ## Keybindings file
 
-- **Export** (`keybindingsFile(list, title)`): `{ "format": "raildesign-keybindings", "version": 1,
+- **Export** (`keybindingsFile(list, title)`): `{ "format": "designrail-keybindings", "version": 1,
   "bindings": [...] }`, one entry per list row in its order. A command: `{ command, title (English),
   source: "thinkrail" | <extension>, chords, defaults, changed }` with grammar strings (all of its
   chords on this platform, lost and display-only ones included; a typed default as its display form). A

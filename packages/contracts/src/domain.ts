@@ -77,15 +77,15 @@ export interface Project {
 	/** Skill groups switched on for this project although `AppConfig.otherAgentSkills` leaves them off. */
 	enabledGroups?: string[];
 	/**
-	 * Execution trust for the project's `.raildesign/` resources, separate from alias-skill `trusted`.
+	 * Execution trust for the project's `.designrail/` resources, separate from alias-skill `trusted`.
 	 * Missing trust is untrusted. Never enables MCP servers by itself.
 	 */
 	resourceTrust?: "granted" | "untrusted";
 	/** Approved repo-defined MCP entries: server name → fingerprint of the original project-file entry. */
 	mcpApprovals?: Record<string, string>;
-	/** Per-project enablement/exposure of user-level MCP servers (never written to `.raildesign/mcp.json`). */
+	/** Per-project enablement/exposure of user-level MCP servers (never written to `.designrail/mcp.json`). */
 	mcpOverrides?: Record<string, McpProjectOverride>;
-	/** "Always allow" MCP tools per server name (never written to `.raildesign/mcp.json`). */
+	/** "Always allow" MCP tools per server name (never written to `.designrail/mcp.json`). */
 	mcpToolGrants?: Record<string, McpToolGrant>;
 }
 
@@ -122,7 +122,7 @@ export type ProjectResourceKind =
 
 /**
  * What a project's trust grant would load, for the trust notice; alias skill names show only after trust.
- * `mcpServers` counts the entries of the project's `.raildesign/mcp.json`, each approved separately.
+ * `mcpServers` counts the entries of the project's `.designrail/mcp.json`, each approved separately.
  */
 export interface ProjectTrustSummary {
 	aliasSkills: string[];
@@ -377,7 +377,7 @@ export interface WorkspaceIgnoredOutput {
 }
 
 /** Where agents write HTML mockups; a browser UI runs their scripts (sandboxed, no network). */
-export const WORKSPACE_MOCKUP_DIR = ".raildesign/context/mockups";
+export const WORKSPACE_MOCKUP_DIR = ".designrail/context/mockups";
 
 /** The host route that serves a workspace file for a browser tab (sandboxed, see the host spec). */
 export const WORKSPACE_VIEW_ROUTE = "/view/";

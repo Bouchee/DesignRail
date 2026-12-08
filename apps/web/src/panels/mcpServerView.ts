@@ -254,7 +254,7 @@ export function mcpSettingWrite(
 			params: { workspaceId, name: summary.name, ...change },
 		};
 	}
-	if (!projectEntry) throw new Error(`Read "${summary.name}" from .raildesign/mcp.json first.`);
+	if (!projectEntry) throw new Error(`Read "${summary.name}" from .designrail/mcp.json first.`);
 	return {
 		method: "mcp.update",
 		params: mcpEntryUpdate(

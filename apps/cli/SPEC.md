@@ -11,7 +11,7 @@ references: [module-artifact-tests]
 
 ## DesignRail identity and execution
 
-DesignRail uses `io.github.bouchee.raildesign`, new state under `~/.raildesign`, the `DesignRail`
+DesignRail uses `io.github.bouchee.designrail`, new state under `~/.designrail`, the `DesignRail`
 CLI, and updates from `https://github.com/Bouchee/DesignRail/releases/download/desktop-updates`.
 The SDK execution path belongs to the shared host. Launchers contain native startup and packaging only.
 No JetBrains service, PostHog key, attribution or survey integration ships in development builds.
@@ -36,8 +36,8 @@ directory. `THINKRAIL_PORT`, `THINKRAIL_HOST`, `THINKRAIL_STATIC_DIR` and `THINK
 the developer configuration namespace. Telemetry flags and callbacks are removed.
 
 `update` and `uninstall` are exit-only subcommands; neither boots the host or re-creates staged assets.
-CLI install records are under `~/.config/raildesign`, caches under the OS cache root's `DesignRail`,
-and user application state under `~/.raildesign`. They never touch official ThinkRail installations.
+CLI install records are under `~/.config/designrail`, caches under the OS cache root's `DesignRail`,
+and user application state under `~/.designrail`. They never touch official ThinkRail installations.
 
 ## Update advisory
 
@@ -64,7 +64,7 @@ installer** for the binary's channel — `install.sh` on macOS/Linux, `install.p
 installer stays the single source of the download → checksum → replace → PATH logic. For an installed binary,
 the running `<prefix>/bin` layout is authoritative; an explicit channel flag wins, then metadata from that same
 installation, then its baked channel. A source invocation without a running binary layout may use
-`~/.config/raildesign/install.json` and falls back to `stable` / `~/.local`.
+`~/.config/designrail/install.json` and falls back to `stable` / `~/.local`.
 
 - **Unix:** `curl` the script, feed it to `bash -s -- --channel … --prefix … [--version …]`.
 - **Windows:** fetch `install.ps1`, write it to a temp `.ps1`, and run it through the first available
@@ -116,7 +116,7 @@ worktrees and any uncommitted work in them. pi's own state (`~/.pi`) is never to
   `~/.local` default) **plus `process.execPath` when it is itself a `DesignRail` binary** — that covers a
   custom prefix whose `install.json` is gone. Nothing else is ever deleted, whatever the metadata says.
 - **The PATH edit, per platform seam:** on Unix the installer's block is *self-identifying*
-  (`# >>> raildesign PATH >>>` … `# <<< raildesign PATH <<<`), so `stripRcPathBlock` removes it from every
+  (`# >>> designrail PATH >>>` … `# <<< designrail PATH <<<`), so `stripRcPathBlock` removes it from every
   candidate rc file that carries it (bash/zsh/`$ZDOTDIR`/`.profile`, and the fish `conf.d` file is
   deleted when nothing but the block was in it) — and refuses to touch a file whose block has no end
   marker rather than truncating it. On Windows the registry entry is *opaque* (nothing marks it as ours),

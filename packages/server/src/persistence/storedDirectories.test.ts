@@ -85,10 +85,10 @@ test("a relative THINKRAIL_DATA_DIR still names one absolute data directory", ()
 
 test("unset and blank data-directory overrides use the DesignRail default", () => {
 	delete process.env.THINKRAIL_DATA_DIR;
-	expect(dataDir()).toBe(resolve(homedir(), ".raildesign"));
+	expect(dataDir()).toBe(resolve(homedir(), ".designrail"));
 	for (const blank of ["", " \t\n"]) {
 		process.env.THINKRAIL_DATA_DIR = blank;
-		expect(dataDir()).toBe(resolve(homedir(), ".raildesign"));
+		expect(dataDir()).toBe(resolve(homedir(), ".designrail"));
 	}
 });
 

@@ -9,7 +9,7 @@ const resolved = (overrides: Overrides) =>
 const list = (overrides: Overrides) =>
 	keybindingList({ desktop: false, keybindings: resolved(overrides), extensions: [] });
 
-const file = (bindings: unknown[]) => ({ format: "raildesign-keybindings", version: 1, bindings });
+const file = (bindings: unknown[]) => ({ format: "designrail-keybindings", version: 1, bindings });
 
 const actsOn = (overrides: Overrides, scope: string, code: string) =>
 	matchLocal(resolved(overrides), [scope], {

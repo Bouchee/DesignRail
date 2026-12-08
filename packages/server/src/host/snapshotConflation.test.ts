@@ -18,7 +18,7 @@ const saved = {
 	data: process.env.THINKRAIL_DATA_DIR,
 	ceiling: process.env.GIT_CEILING_DIRECTORIES,
 };
-const root = realpathSync.native(mkdtempSync(join(tmpdir(), "raildesign-conflation-")));
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "designrail-conflation-")));
 const realSend = socketSend.sendOrQuarantine;
 const sockets = new Map<string, socketSend.OutboundSocket>();
 const sendSpy = spyOn(socketSend, "sendOrQuarantine").mockImplementation((ws, ...rest) => {

@@ -10,7 +10,7 @@ tags: [host]
 
 ## DesignRail identity and execution
 
-DesignRail uses `io.github.bouchee.raildesign`, new state under `~/.raildesign`, the `DesignRail`
+DesignRail uses `io.github.bouchee.designrail`, new state under `~/.designrail`, the `DesignRail`
 CLI, and updates from `https://github.com/Bouchee/DesignRail/releases/download/desktop-updates`.
 The SDK execution path belongs to the shared host. Launchers contain native startup and packaging only.
 No JetBrains service, PostHog key, attribution or survey integration ships in development builds.
@@ -185,13 +185,13 @@ untouched by this utility.
   caller trade patience for speed.
 - **/paths** — the worktree-relative path conventions DesignRail owns, named once so current and future
   consumers agree (today: `workspaces` *creates* the scratch dir and git *ignores* it):
-  `WORKSPACE_INTERNAL_DIR` (`.raildesign` — the repo-local host-managed dir, today holding the ephemeral
+  `WORKSPACE_INTERNAL_DIR` (`.designrail` — the repo-local host-managed dir, today holding the ephemeral
   scratch, the intended home for future host files like a cached spec index; **not** hidden from the file
   tree), `WORKSPACE_CONTEXT_DIR` (its `context/` scratch dir for temp docs), and `WORKSPACE_TODOS_DIR`
   (`context/todos/` — the chat TODO plans, one JSON per session, so they're ephemeral with the rest of
   the scratch). The engine-independent `@thinkrail/todos/core` uses Node built-ins only,
   so it keeps a local mirror of the todos path; this module is the host-side source of truth. Distinct
-  from the *home* state dir `~/.raildesign` (server `persistence`). (The `.gitignore` *body* the host seeds
+  from the *home* state dir `~/.designrail` (server `persistence`). (The `.gitignore` *body* the host seeds
   into the scratch dir — a lone `*` — is a one-off inlined at that call site, not a path, so it lives
   there, not here.)
 ## Get right (shellEnv)

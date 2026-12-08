@@ -90,7 +90,7 @@ test(
 				trusted: true,
 				resources: true,
 			});
-			const skill = join(workspace.worktreePath, ".raildesign/skills/stage3-proof");
+			const skill = join(workspace.worktreePath, ".designrail/skills/stage3-proof");
 			mkdirSync(skill, { recursive: true });
 			writeFileSync(
 				join(skill, "SKILL.md"),
@@ -196,7 +196,7 @@ test(
 				trusted: true,
 				resources: true,
 			});
-			const skill = join(workspace.worktreePath, ".raildesign/skills/stage3-chain");
+			const skill = join(workspace.worktreePath, ".designrail/skills/stage3-chain");
 			mkdirSync(skill, { recursive: true });
 			writeFileSync(
 				join(skill, "SKILL.md"),
@@ -488,9 +488,9 @@ test(
 		const workspace = await openWorkspaceChat(page);
 		const wire = await E2eWire.connect();
 		const sessionId = await parentSession(wire, workspace);
-		const configuration = process.env.RAILDESIGN_DEEPSEEK_E2E_CONFIG;
+		const configuration = process.env.DESIGNRAIL_DEEPSEEK_E2E_CONFIG;
 		if (!configuration)
-			throw new Error("Set RAILDESIGN_DEEPSEEK_E2E_CONFIG for the Stage 3 web acceptance test");
+			throw new Error("Set DESIGNRAIL_DEEPSEEK_E2E_CONFIG for the Stage 3 web acceptance test");
 		if ((statSync(configuration).mode & 0o077) !== 0)
 			throw new Error("The web acceptance configuration must be owner-only");
 		const config: unknown = JSON.parse(readFileSync(configuration, "utf8"));
@@ -565,7 +565,7 @@ test(
 				"export const stage3Value = 3;\n",
 				"feat: export stage3Value",
 			);
-			const directory = join(workspace.worktreePath, ".raildesign/context/todos");
+			const directory = join(workspace.worktreePath, ".designrail/context/todos");
 			mkdirSync(directory, { recursive: true });
 			const now = new Date().toISOString();
 			writeFileSync(

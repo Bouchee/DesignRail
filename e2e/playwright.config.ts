@@ -35,7 +35,7 @@ const bunExecutable = resolveBunExecutable();
 const hostPath = hermeticE2ePath(E2E_FAKE_BIN_DIR);
 if (executableOnPath(hostPath, "pi")) throw new Error("e2e host PATH must not contain pi");
 const requirementsAdmission =
-	liveMode && process.env.RAILDESIGN_REQUIREMENTS_LEDGER
+	liveMode && process.env.DESIGNRAIL_REQUIREMENTS_LEDGER
 		? " --preload ./e2e/fixtures/requirementsAdmission.ts"
 		: "";
 const hostStart = `${JSON.stringify(bunExecutable)}${requirementsAdmission} packages/server/src/dev.ts`;

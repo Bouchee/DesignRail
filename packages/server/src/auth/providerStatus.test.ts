@@ -10,14 +10,14 @@ const keys = [
 	"OPENAI_BASE_URL",
 	"OPENAI_MODEL",
 	"OPENAI_API_KEY",
-	"RAILDESIGN_TEST_KEY",
+	"DESIGNRAIL_TEST_KEY",
 ] as const;
 let previous: (string | undefined)[];
 let directory: string;
 beforeEach(() => {
 	previous = keys.map((key) => process.env[key]);
 	for (const key of keys) delete process.env[key];
-	directory = mkdtempSync(join(tmpdir(), "raildesign-auth-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-auth-"));
 	process.env.THINKRAIL_DATA_DIR = directory;
 });
 afterEach(() => {
@@ -61,7 +61,7 @@ test("an unresolved key variable remains unconfigured", async () => {
 	await saveCustomEndpoint({
 		name: "Unset key",
 		baseUrl: "https://opencode.ai/inference/go/openai/v1",
-		apiKey: "$RAILDESIGN_TEST_KEY",
+		apiKey: "$DESIGNRAIL_TEST_KEY",
 		models: [
 			{
 				id: "deepseek-v4.1-flash",
@@ -74,7 +74,7 @@ test("an unresolved key variable remains unconfigured", async () => {
 		],
 	});
 	expect((await getProviderStatus()).providers[0]?.configured).toBe(false);
-	process.env.RAILDESIGN_TEST_KEY = "protected-key";
+	process.env.DESIGNRAIL_TEST_KEY = "protected-key";
 	expect((await getProviderStatus()).providers[0]?.configured).toBe(true);
 });
 

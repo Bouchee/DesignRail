@@ -18,7 +18,7 @@ let worktree: string;
 const saved = { data: process.env.THINKRAIL_DATA_DIR, path: process.env.PATH };
 
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-search-test-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-search-test-"));
 	worktree = join(root, "worktree");
 	mkdirSync(worktree);
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");

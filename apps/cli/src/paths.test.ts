@@ -11,21 +11,21 @@ import {
 } from "./paths";
 
 test("installMetaFile is where both installers write install.json", () => {
-	expect(installMetaFile("/home/u")).toBe(join("/home/u", ".config", "raildesign", "install.json"));
-	expect(installConfigDir("/home/u")).toBe(join("/home/u", ".config", "raildesign"));
+	expect(installMetaFile("/home/u")).toBe(join("/home/u", ".config", "designrail", "install.json"));
+	expect(installConfigDir("/home/u")).toBe(join("/home/u", ".config", "designrail"));
 });
 
 test("normalizes native and legacy Windows install prefixes", () => {
-	expect(normalizeWindowsInstallPrefix("C:\\tools\\raildesign")).toBe("C:/tools/raildesign");
-	expect(normalizeWindowsInstallPrefix("/c/tools/raildesign")).toBe("C:/tools/raildesign");
-	expect(normalizeWindowsInstallPrefix("/cygdrive/c/tools/raildesign")).toBe("C:/tools/raildesign");
-	expect(normalizeWindowsInstallPrefix("//nas/share/raildesign")).toBe("//nas/share/raildesign");
+	expect(normalizeWindowsInstallPrefix("C:\\tools\\designrail")).toBe("C:/tools/designrail");
+	expect(normalizeWindowsInstallPrefix("/c/tools/designrail")).toBe("C:/tools/designrail");
+	expect(normalizeWindowsInstallPrefix("/cygdrive/c/tools/designrail")).toBe("C:/tools/designrail");
+	expect(normalizeWindowsInstallPrefix("//nas/share/designrail")).toBe("//nas/share/designrail");
 	expect(normalizeWindowsInstallPrefix("/home/u/.local")).toBeUndefined();
-	expect(sameWindowsPath("c:/TOOLS/raildesign/", "C:\\tools\\raildesign")).toBe(true);
+	expect(sameWindowsPath("c:/TOOLS/designrail/", "C:\\tools\\designrail")).toBe(true);
 });
 
 test("readInstallMeta reads the installers' file and degrades to {} on anything else", () => {
-	const home = mkdtempSync(join(tmpdir(), "raildesign-paths-"));
+	const home = mkdtempSync(join(tmpdir(), "designrail-paths-"));
 	try {
 		expect(readInstallMeta(home)).toEqual({});
 

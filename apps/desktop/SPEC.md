@@ -11,7 +11,7 @@ references: [submodule-web-navigation, module-artifact-tests, module-ci-release,
 
 ## DesignRail identity and execution
 
-DesignRail uses `io.github.bouchee.raildesign`, new state under `~/.raildesign`, the `DesignRail`
+DesignRail uses `io.github.bouchee.designrail`, new state under `~/.designrail`, the `DesignRail`
 CLI, and updates from `https://github.com/Bouchee/DesignRail/releases/download/desktop-updates`.
 The SDK execution path belongs to the shared host. Launchers contain native startup and packaging only.
 No JetBrains service, PostHog key, attribution or survey integration ships in development builds.
@@ -343,11 +343,11 @@ popups. Payload types are derived from SDK event factories, not copied into loca
 can be a raw URL, a popup object, or serialized navigation JSON; bounded decoding retains only a string
 URL and the HTTP/HTTPS/mailto allowlist, which the preload routing reuses.
 
-**Deep links.** The packaged macOS app declares `raildesign://` through `app.urlSchemes` in
+**Deep links.** The packaged macOS app declares `designrail://` through `app.urlSchemes` in
 `CFBundleURLTypes`. The SDK documents `/Applications` placement for scheme registration; explicit
 `open -a <app path>` URL delivery also works for an isolated built copy. Electrobun 2.0.5 has no Windows or Linux scheme
 registration, so there the scheme is not registered and such a link does nothing. `deepLink.ts` accepts
-exactly `raildesign://open?file=<absolute path>&line=<1-based>&column=<optional>` (`line` defaults to 1,
+exactly `designrail://open?file=<absolute path>&line=<1-based>&column=<optional>` (`line` defaults to 1,
 positions are whole numbers up to 2,000,000, unknown parameters are ignored). Values decode like
 `decodeURIComponent`, not form encoding, so an unencoded LocatorJS template keeps `+page.svelte`'s `+`. Any
 other scheme, host, port, user info, path or fragment, a duplicated parameter, a relative path, a `..`
@@ -523,7 +523,7 @@ and shows them as two taskbar buttons (blackboardsh/electrobun#514). The desktop
 itself:
 
 - **Process ID.** The first thing startup does, before any window, is set an explicit per-channel ID
-  based on the desktop bundle identifier. Stable uses `io.github.bouchee.raildesign`.
+  based on the desktop bundle identifier. Stable uses `io.github.bouchee.designrail`.
   Nightly appends `.nightly` and dev appends `.dev`.
 - **Shortcut IDs.** Once the main window first reaches `dom-ready` and readiness is reported, the desktop
   writes the same ID onto every shortcut whose target is this install's `bin\launcher.exe`:

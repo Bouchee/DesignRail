@@ -40,7 +40,7 @@ const savedEnvironment = Object.fromEntries(
 let root: string;
 let worktree: string;
 beforeEach(() => {
-	root = mkdtempSync(join(tmpdir(), "raildesign-recovery-audit-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-recovery-audit-"));
 	worktree = join(root, "worktree");
 	mkdirSync(worktree);
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");

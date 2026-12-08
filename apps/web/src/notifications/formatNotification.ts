@@ -31,7 +31,7 @@ export interface NotificationSpec {
 
 const BODY_MAX = 100;
 const APP_NAME = "DesignRail";
-const AGGREGATE_TAG = "raildesign-attention";
+const AGGREGATE_TAG = "designrail-attention";
 
 export function reasonLabel(reason: AttentionReason): string {
 	if (reason.kind === "needs-input") return t("notifications.reason.needsInput");

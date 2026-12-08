@@ -26,7 +26,7 @@ let directory: string;
 beforeEach(() => {
 	environment = keys.map((key) => process.env[key]);
 	for (const key of keys) delete process.env[key];
-	directory = mkdtempSync(join(tmpdir(), "raildesign-model-config-"));
+	directory = mkdtempSync(join(tmpdir(), "designrail-model-config-"));
 	process.env.THINKRAIL_DATA_DIR = directory;
 });
 afterEach(() => {

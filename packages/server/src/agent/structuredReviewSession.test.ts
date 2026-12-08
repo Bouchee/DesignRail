@@ -66,7 +66,7 @@ const envNames = [
 let environment: (string | undefined)[], root: string, cwd: string;
 beforeEach(() => {
 	environment = envNames.map((key) => process.env[key]);
-	root = mkdtempSync(join(tmpdir(), "raildesign-typed-review-"));
+	root = mkdtempSync(join(tmpdir(), "designrail-typed-review-"));
 	cwd = join(root, "worktree");
 	mkdirSync(cwd);
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");

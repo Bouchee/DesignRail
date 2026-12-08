@@ -14,7 +14,7 @@ Durable host state—projects, workspaces, cross-frontend app config, terminal c
 ## Boundary
 
 - **Owns:** the app state root (`dataDir()`); project/workspace/config load-save operations and fieldwise validation over `DEFAULT_CONFIG` while preserving unknown top-level extension fields (explicitly retired `disabledPackages` is removed, never normalized or forwarded); versioned atomic `session-lifecycle.json` (latest observed settled completion + explicit-cancel run id), `session-receipts.json` (first-install baseline complete + session→handled completion id) and `turns.json` (per-workspace agent-run change sets, owned by `turns`); the structural load/save of `environment.json` (`loadHostEnvironment` / `saveHostEnvironment`, atomic, mode `0600`, semantics owned by [[submodule-server-environment]]). The non-rotating install UUID never crosses the wire.
-- **State location:** `THINKRAIL_DATA_DIR` can override the default `~/.raildesign`. An unset or
+- **State location:** `THINKRAIL_DATA_DIR` can override the default `~/.designrail`. An unset or
   whitespace-only value selects the default. Nonblank paths retain their spaces. Bare `~` and the
   `~/` prefix expand to the home directory, including `~\` on Windows. Other paths resolve to an
   absolute path against the host's working directory. This keeps Git and filesystem operations pointed
