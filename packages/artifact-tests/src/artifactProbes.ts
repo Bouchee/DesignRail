@@ -91,6 +91,7 @@ export async function runArtifactHostProbes(adapter: ArtifactHostAdapter): Promi
 	writeFileSync(join(projectDir, "seed.txt"), "artifact seed\n");
 	for (const args of [
 		["init", "--quiet"],
+		["config", "core.autocrlf", "false"],
 		["add", "seed.txt"],
 		[
 			"-c",
