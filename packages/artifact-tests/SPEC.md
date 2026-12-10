@@ -18,10 +18,10 @@ Windows smoke also reads the compiled executable's resources to verify the icon 
 
 ## Boundary
 
-- **Public surface:** `reapProcess`, `within`.
+- **Public surface:** `binaryArtifactPath`, `reapProcess`, `within`.
 - **Allowed dependencies:** the CLI's artifact name, contracts, server history fixtures, and shared release
   identity and teardown helpers. The harness reads executable resources through `resedit`.
 - **Isolation:** no application internals, model credentials or real-user state. Browser E2E owns browser
-  orchestration and may import the process cleanup and deadline helpers.
+  orchestration and may import the binary locator, process cleanup and deadline helpers.
 - **Install verification:** preserve checksum, path validation, atomic replacement, existing-binary
   retention and malformed-profile checks for `install.sh` and `install.ps1`.

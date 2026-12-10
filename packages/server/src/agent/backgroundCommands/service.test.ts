@@ -36,7 +36,9 @@ test("a real command acknowledges running, streams output, and settles successfu
 		getContext: () => ({ cwd: process.cwd() }),
 	});
 	try {
-		const command = service.start({ command: "printf tracer; sleep 0.1; printf done" });
+		const command = service.start({
+			command: `bun -e "process.stdout.write('tracer'); setTimeout(() => process.stdout.write('done'), 100)"`,
+		});
 		expect(command.snapshot.status).toBe("running");
 		expect(service.find(command.id)).toBe(command);
 		await waitFor(() => command.output?.text.includes("tracer") === true);
@@ -320,9 +322,14 @@ test("real executor handles stderr, nonzero exits, launch failure and timeout", 
 		getContext: () => ({ cwd: process.cwd() }),
 	});
 	try {
-		const failed = service.start({ command: "printf out; printf err >&2; exit 9" });
-		const exited143 = service.start({ command: "exit 143" });
-		const timedOut = service.start({ command: "sleep 30", timeout: 0.03 });
+		const failed = service.start({
+			command: `bun -e "process.stdout.write('out'); process.stderr.write('err'); process.exit(9)"`,
+		});
+		const exited143 = service.start({ command: `bun -e "process.exit(143)"` });
+		const timedOut = service.start({
+			command: `bun -e "setTimeout(() => {}, 30000)"`,
+			timeout: 0.03,
+		});
 		await waitFor(() =>
 			[failed, exited143, timedOut].every((c) => c.snapshot.finishedAt !== undefined),
 		);
