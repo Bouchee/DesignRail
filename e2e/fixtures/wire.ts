@@ -1,3 +1,4 @@
+import { test } from "@playwright/test";
 import {
 	PROTOCOL_VERSION,
 	type WsMethodName,
@@ -5,7 +6,6 @@ import {
 	type WsRequest,
 	type WsResult,
 } from "@thinkrail/contracts";
-import { E2E_PORT } from "./paths";
 
 export class E2eWireTransientError extends Error {}
 
@@ -33,7 +33,13 @@ export class E2eWire {
 		this.socket = socket;
 	}
 
-	static async connect(port = E2E_PORT, timeoutMs = 10_000): Promise<E2eWire> {
+	static async connect(port?: number, timeoutMs = 10_000): Promise<E2eWire> {
+		if (port === undefined) {
+			const { baseURL } = test.info().project.use;
+			if (!baseURL) throw new Error("The fixture wire needs the project's host baseURL");
+			const hostUrl = new URL(baseURL);
+			port = Number(hostUrl.port) || (hostUrl.protocol === "https:" ? 443 : 80);
+		}
 		const socket = new WebSocket(`ws://localhost:${port}/ws?protocol=${PROTOCOL_VERSION}`);
 		await new Promise<void>((resolve, reject) => {
 			const timer = setTimeout(() => {
