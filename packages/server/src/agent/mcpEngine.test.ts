@@ -181,6 +181,10 @@ test.skipIf(process.platform === "win32")(
 		const pid = Number(readFileSync(pidFile, "utf8"));
 		expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
 		await connection.close();
-		expect(() => process.kill(pid, 0)).toThrow();
+		// A terminated child can still have an entry until its parent reaps it.
+		const state = Bun.spawnSync(["ps", "-p", String(pid), "-o", "state="]);
+		expect([0, 1]).toContain(state.exitCode);
+		expect(state.stderr.toString().trim()).toBe("");
+		expect(state.stdout.toString().trim()).toMatch(/^(?:Z.*)?$/);
 	},
 );
