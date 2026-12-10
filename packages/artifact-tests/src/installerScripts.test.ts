@@ -192,7 +192,8 @@ function runPowerShellInstaller(
 	const networkLog = join(fixture.root, "powershell-network.log");
 	writeFileSync(
 		wrapper,
-		`function global:Invoke-RestMethod {
+		`Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility') -ErrorAction Stop
+function global:Invoke-RestMethod {
     Add-Content -LiteralPath $env:FAKE_NETWORK_LOG -Value "api"
     return [pscustomobject]@{ tag_name = $env:FAKE_TAG }
 }
