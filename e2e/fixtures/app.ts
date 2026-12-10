@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import type { Workspace } from "@thinkrail/contracts";
 import { removeTree } from "@thinkrail/shared/removeTree";
 import { git, gitQuiet, gitText } from "./git";
@@ -154,11 +154,7 @@ export function loadPersistedWorkspaces(): Workspace[] {
 }
 
 async function disposeHostResources(): Promise<void> {
-	const { baseURL } = test.info().project.use;
-	if (!baseURL) throw new Error("The fixture reset needs the project's host baseURL");
-	const hostUrl = new URL(baseURL);
-	const port = Number(hostUrl.port) || (hostUrl.protocol === "https:" ? 443 : 80);
-	const wire = await E2eWire.connect(port);
+	const wire = await E2eWire.connect();
 	try {
 		await disposeFixtureResources(E2E_DATA_DIR, wire);
 	} finally {

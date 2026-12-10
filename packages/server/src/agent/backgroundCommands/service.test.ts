@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BackgroundCommandCompletion, createBackgroundCommands } from "./index";
@@ -31,15 +31,24 @@ function fixture() {
 }
 
 test("a real command acknowledges running, streams output, and settles successfully", async () => {
+	writeFileSync(
+		join(directory, "stream.ts"),
+		"process.stdout.write('tracer'); await Bun.sleep(100); process.stdout.write('done');",
+	);
 	const service = createBackgroundCommands({
 		sessionId: "tracer-session",
-		getContext: () => ({ cwd: process.cwd() }),
+		getContext: () => ({ cwd: directory }),
 	});
 	try {
-		const command = service.start({ command: "printf tracer; sleep 0.1; printf done" });
+		const command = service.start({ command: "bun stream.ts" });
 		expect(command.snapshot.status).toBe("running");
 		expect(service.find(command.id)).toBe(command);
-		await waitFor(() => command.output?.text.includes("tracer") === true);
+		await waitFor(
+			() =>
+				command.output?.text.includes("tracer") === true ||
+				command.snapshot.finishedAt !== undefined,
+		);
+		expect(command.output?.text).toContain("tracer");
 		await waitFor(() => command.snapshot.status === "completed");
 		expect(command.snapshot.exitCode).toBe(0);
 		expect(command.output?.text).toBe("tracerdone");
@@ -315,20 +324,26 @@ test("each completion binding has independent ownership even when the callback o
 });
 
 test("real executor handles stderr, nonzero exits, launch failure and timeout", async () => {
+	writeFileSync(
+		join(directory, "fail.ts"),
+		"process.stdout.write('out'); process.stderr.write('err'); process.exit(9);",
+	);
+	writeFileSync(join(directory, "exit.ts"), "process.exit(143);");
+	writeFileSync(join(directory, "wait.ts"), "await Bun.sleep(30_000);");
 	const service = createBackgroundCommands({
 		sessionId: "real-errors",
-		getContext: () => ({ cwd: process.cwd() }),
+		getContext: () => ({ cwd: directory }),
 	});
 	try {
-		const failed = service.start({ command: "printf out; printf err >&2; exit 9" });
-		const exited143 = service.start({ command: "exit 143" });
-		const timedOut = service.start({ command: "sleep 30", timeout: 0.03 });
+		const failed = service.start({ command: "bun fail.ts" });
+		const exited143 = service.start({ command: "bun exit.ts" });
+		const timedOut = service.start({ command: "bun wait.ts", timeout: 0.03 });
 		await waitFor(() =>
 			[failed, exited143, timedOut].every((c) => c.snapshot.finishedAt !== undefined),
 		);
-		expect(failed.snapshot).toMatchObject({ status: "error", exitCode: 9 });
 		expect(failed.output?.text).toContain("out");
 		expect(failed.output?.text).toContain("err");
+		expect(failed.snapshot).toMatchObject({ status: "error", exitCode: 9 });
 		expect(exited143.snapshot).toMatchObject({ status: "error", exitCode: 143 });
 		expect(timedOut.snapshot.status).toBe("error");
 		expect(timedOut.snapshot.errorMessage).toMatch(/timeout|timed out/);

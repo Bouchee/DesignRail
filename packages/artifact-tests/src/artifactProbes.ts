@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PROTOCOL_VERSION } from "@thinkrail/contracts";
@@ -91,6 +91,7 @@ export async function runArtifactHostProbes(adapter: ArtifactHostAdapter): Promi
 	writeFileSync(join(projectDir, "seed.txt"), "artifact seed\n");
 	for (const args of [
 		["init", "--quiet"],
+		["config", "core.autocrlf", "false"],
 		["add", "seed.txt"],
 		[
 			"-c",
@@ -218,6 +219,11 @@ export async function runArtifactHostProbes(adapter: ArtifactHostAdapter): Promi
 		socket = undefined;
 		await host.stop();
 		host = undefined;
+		const lock = join(data, "host.lock");
+		await pollUntil(
+			() => Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? 0) > 10_000,
+			{ timeoutMs: 15_000, what: "host lock to release or become stale" },
+		);
 		host = await adapter.launch(env, "restart");
 		socket = await within(connectRpc(host.origin), 10000, "restart WebSocket");
 		const restored = (await call("session.getMessages", {
