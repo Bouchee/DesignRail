@@ -270,7 +270,7 @@ returns `{summary,messages,eventSeq}`. `resolveExtUi(response)` applies an owned
 matching watermark. Approval replies contain `{id,sessionId,runId,toolCallId,revision,value}`. SDK history and
 transcript are separate fields in the atomic version-2 session record. The verified stage-1 target is
 OpenCode Go `/inference/go/openai/v1` with `deepseek-v4.1-flash`: text and ordinary tools, reasoning off,
-a published context budget of 1,000,000 tokens and unavailable price. The [provider model catalog](https://models.opencode.ai/providers/opencode-go/) identifies that context window for the selected Go model (checked 2026-11-12); near-limit service acceptance is not claimed. `maxTokens` is a request budget, capped at 8192.
+a published context budget of 1,000,000 tokens and unavailable price. The [provider model catalog](https://models.opencode.ai/providers/opencode-go/) identifies that context window for the selected Go model (checked 2026-11-12); near-limit service acceptance is not claimed. Chat and summary requests cap `maxTokens` at 8192. Independent scheme review has its own budget.
 
 ### Validation & Error Matrix
 
@@ -447,7 +447,10 @@ The SDK review installation at `<data>/design-review-distribution` contains four
 the trusted design-agent release (`design-review/{agents-sdk.mjs,core.mjs,review.mjs,review-prompt.txt}`)
 and its `distribution/active-skills.json`. The host commits the user's confirmed presentation first.
 When the generation run settles, the host calls the distribution's `design-review/agents-sdk.mjs` entry with the
-configured model, SDK settings and cancellation signal. It supplies the public task, the report
+configured model, SDK settings and cancellation signal. Each independent review request allows up to
+32768 output tokens, subject to a lower explicit endpoint limit. The distribution sets low reasoning
+effort and sends the complete report in one initial request. Chat and summary budgets stay unchanged.
+The host supplies the public task, the report
 and the exact evidence bound to the submission. The report includes the shared design basis and
 each candidate’s engineering fields, including its complete structure, operating sequence and
 verification limits. The shared entry owns the review rules and its document size limits.

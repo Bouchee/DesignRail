@@ -14,8 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import type { AgentInputItem } from "@openai/agents";
+import type { AgentInputItem, ModelRequest } from "@openai/agents";
 import {
 	assistantMessage,
 	functionCall,
@@ -23,10 +22,16 @@ import {
 	ScriptedModel,
 	type ScriptedModelInput,
 } from "@openai/agents/testing";
+import { z } from "zod";
 import { saveProjects, saveWorkspaces } from "../persistence";
 import { formatDesignReviewReport } from "./designReviewInput";
 import { configureAgentModelFactory } from "./modelConfiguration";
-import { requestedCandidateCount, schemeUserIntent } from "./schemeTools";
+import {
+	parseWithExactNumbers,
+	requestedCandidateCount,
+	schemeReview,
+	schemeUserIntent,
+} from "./schemeTools";
 import {
 	abortSession,
 	createSession,
@@ -121,6 +126,22 @@ function output(items: string | AgentInputItem[], name: string) {
 		typeof first === "string" ? first : first && "text" in first ? first.text : undefined;
 	if (typeof text !== "string") throw new Error(`Missing text for ${name}`);
 	return JSON.parse(text);
+}
+
+function submittedDocument(binding: Parameters<typeof schemeReview>[0]) {
+	const review = schemeReview(binding);
+	if (!review) throw new Error("Missing submitted version.");
+	const raw = readFileSync(join(cwd, review.pairRef.path), "utf8");
+	return z.object({ document: z.record(z.string(), z.unknown()) }).parse(parseWithExactNumbers(raw))
+		.document;
+}
+
+function expectFullReview(request: ModelRequest, report: string) {
+	const message = Array.isArray(request.input) ? request.input[0] : undefined;
+	if (message?.type !== "message" || typeof message.content !== "string")
+		throw new Error("Expected a serialized review request.");
+	expect(JSON.parse(message.content).subject.answer).toBe(report);
+	expect(request.modelSettings).toMatchObject({ maxTokens: 32768, reasoning: { effort: "low" } });
 }
 
 function toolError(record: Awaited<ReturnType<typeof turn>>, name: string) {
@@ -622,32 +643,26 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			expect(message).toContain("未完成");
 			if (independent === "revise") expect(message).toContain("重启时评审尚未完成");
 			expect(message).not.toContain("delivery.md");
-			const { segments } = await import(
-				pathToFileURL(join(reviewRoot, "design-review/core.mjs")).href
-			);
 			const submittedReport = formatDesignReviewReport(
 				pair.document,
 				current.check_report,
-				pair.document,
+				submittedDocument(reviewed.scheme),
 			);
-			const parts: string[] = segments(submittedReport);
 			const retry = new ScriptedModel([
 				call("scheme_retry_review"),
-				...parts.map(() =>
-					modelResponder(({ request }) => {
-						const content = JSON.stringify(request.input);
-						expect(content).toContain(newName);
-						expect(content).toContain(limitId);
-						expect(content).toContain("checker");
-						expect(request.tools.map(({ name }) => name)).toContain("submit_review");
-						return call("submit_review", {
-							status: independent,
-							summary:
-								independent === "revise" ? "导向端位移超限。" : "The requirement was checked.",
-							findings: independent === "revise" ? [finding] : [],
-						});
-					}),
-				),
+				modelResponder(({ request }) => {
+					expectFullReview(request, submittedReport);
+					const content = JSON.stringify(request.input);
+					expect(content).toContain(newName);
+					expect(content).toContain(limitId);
+					expect(content).toContain("checker");
+					expect(request.tools.map(({ name }) => name)).toContain("submit_review");
+					return call("submit_review", {
+						status: independent,
+						summary: independent === "revise" ? "导向端位移超限。" : "The requirement was checked.",
+						findings: independent === "revise" ? [finding] : [],
+					});
+				}),
 			]);
 			configureAgentModelFactory(() => retry);
 			await promptSession(owner, "请重试当前方案的独立评审");
@@ -1273,21 +1288,21 @@ test.skipIf(!dist || process.platform === "win32")(
 			revision: selected.receipt.revision,
 			independent_review: { status: "interrupted", report_available: false },
 		});
-		const { segments } = await import(
-			pathToFileURL(join(reviewRoot, "design-review/core.mjs")).href
-		);
-		const reviewParts: string[] = segments(
-			formatDesignReviewReport(review.document, shown.check_report, review.document),
+		const submittedReport = formatDesignReviewReport(
+			review.document,
+			shown.check_report,
+			submittedDocument(record.scheme),
 		);
 		const retryReview = new ScriptedModel([
 			call("scheme_retry_review"),
-			...reviewParts.map(() =>
-				call("submit_review", {
+			modelResponder(({ request }) => {
+				expectFullReview(request, submittedReport);
+				return call("submit_review", {
 					status: "pass",
 					summary: "Review verified across selection purpose switch.",
 					findings: [],
-				}),
-			),
+				});
+			}),
 		]);
 		configureAgentModelFactory(() => retryReview);
 		await promptSession(owner, "请重试当前方案的独立评审");

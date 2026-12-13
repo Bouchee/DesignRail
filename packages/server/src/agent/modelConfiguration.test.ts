@@ -91,6 +91,22 @@ test("saved capability knobs cannot advertise unverified context, reasoning or i
 	if (process.platform !== "win32") expect(statSync(modelsPath()).mode & 0o777).toBe(0o600);
 });
 
+test.each([
+	[null, 8192, 32768],
+	[512, 512, 512],
+	[65536, 8192, 32768],
+] as const)("chat and review budgets respect endpoint limit %s", async (limit, chat, review) => {
+	const endpoint = draft();
+	const first = endpoint.models[0];
+	if (!first) throw new Error("Missing fixture model");
+	first.maxTokens = limit;
+	await saveCustomEndpoint(endpoint);
+	const [model] = await listAvailableModels();
+	if (!model) throw new Error("No verified model");
+	expect(modelOutputBudget(model)).toBe(chat);
+	expect(modelOutputBudget(model, 32768)).toBe(review);
+});
+
 test("explicit MCP provider authorization uses owned credentials without exposing them in listings", async () => {
 	const [saved] = await saveCustomEndpoint(draft());
 	if (!saved) throw new Error("No endpoint");

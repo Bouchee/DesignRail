@@ -2831,16 +2831,9 @@ async function finishDesignReview(entry: Entry, run: ActiveRun, model: WireModel
 		const input = await prepare(signal);
 		await input.verifyCurrent(signal);
 		checkCurrent();
-		const thinkingLevel = entry.store.record.thinkingLevel;
 		const result = await runDesignReview(distributionRoot, {
 			model: createConfiguredModel(model, entry.store.record.sessionId),
-			modelSettings: {
-				...responsesClientSettings,
-				maxTokens: modelOutputBudget(model),
-				...(model.reasoning && thinkingLevel !== "off"
-					? { reasoning: { effort: thinkingLevel } }
-					: {}),
-			},
+			modelSettings: { ...responsesClientSettings, maxTokens: modelOutputBudget(model, 32768) },
 			signal,
 			publicTask: input.publicTask,
 			report: input.report,
