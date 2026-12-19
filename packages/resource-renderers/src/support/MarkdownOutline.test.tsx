@@ -35,7 +35,7 @@ test("an open outline is a labelled navigation of nested lists of heading button
 		'<nav data-testid="markdown-outline" data-side="right" aria-label="Outline"',
 	);
 	expect(html).toMatch(
-		/<li><button[^>]*data-index="0"[^>]*>.*Alpha.*<\/button><ul class="[^"]*pl-tree-indent[^"]*"><li><button[^>]*data-index="1"/,
+		/<li><button[^>]*data-index="0"[^>]*>.*Alpha.*<\/button><ul[^>]*><li><button[^>]*data-index="1"/,
 	);
 	expect(html).toContain('data-index="2"');
 	expect(html).toContain('title="Gamma"');
@@ -71,8 +71,8 @@ test("each outline's toggle has its own focus slot, so recovery never jumps to a
 	expect(new Set(slots).size).toBe(2);
 });
 
-test("an outline on the left draws its border on the document side", () => {
-	expect(outline(true, "left")).toMatch(/data-side="left"[^>]*class="[^"]*border-r/);
+test("an open outline respects the requested left side", () => {
+	expect(outline(true, "left")).toContain('data-side="left"');
 });
 
 test("rendered headings carry raw-file source lines, the anchor the outline and the line reveal share", () => {

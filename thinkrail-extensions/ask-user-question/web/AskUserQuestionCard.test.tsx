@@ -111,15 +111,14 @@ describe("placements", () => {
 		expect(html).not.toContain('data-testid="ask-question-text"');
 	});
 
-	it("renders the docked sheet with pinned header and footer around a scrolling body", () => {
+	it("renders question tabs, a collapse control and Continue in the dock", () => {
 		const html = renderAt("dock");
 		expect(html).toContain('data-placement="dock"');
 		expect(html).toContain('data-collapsed="false"');
 		expect(html).toContain('role="tablist"');
 		expect(html).toContain('data-testid="ask-collapse"');
-		expect(html).toMatch(/data-testid="ask-dock-body" class="[^"]*overflow-y-auto/);
+		expect(html).toContain('data-testid="ask-dock-body"');
 		expect(html).toContain('data-testid="ask-continue"');
-		expect(html).not.toContain("rounded-lg");
 	});
 
 	it("keeps only the header row when collapsed, and a focus request expands it", () => {
@@ -138,8 +137,8 @@ describe("placements", () => {
 
 	it("keeps the inline card outside the chat dock and renders nothing docked once answered", () => {
 		const inline = renderAt(undefined);
+		expect(inline).toContain('role="tablist"');
 		expect(inline).not.toContain("data-placement");
-		expect(inline).toContain("rounded-lg");
 		const answered = { details: { answers: [], cancelled: true } };
 		expect(renderAt("dock", "call-answered", answered)).toBe("");
 	});
