@@ -472,6 +472,7 @@
 	"chat.turn.continuation.startedNoMessage": "工作区和对话已创建，但交接内容未能送达。",
 	"chat.turn.continuation.summarizing": "智能体正在编写交接摘要…",
 	"chat.turn.continuation.title": "在工作区中继续 — {{project}}",
+	"chat.turn.continuation.unconfirmed": "工作区和对话已创建，交接内容的送达状态待核实。",
 	"chat.turn.handoff.open": "打开原始对话",
 	"chat.turn.handoff.sourceGone": "原始对话已删除。",
 	"chat.turn.handoff.title": "从无项目的对话继续",

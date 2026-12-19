@@ -626,7 +626,7 @@ test("listBranches with no remote returns local branches and falls back to the r
 	const { local, remote, defaultBranch } = await listBranches("p1");
 	expect(local.sort()).toEqual(["feature/x", "main"]);
 	expect(remote).toEqual([]);
-	expect(defaultBranch).toBe("main");
+	expect(defaultBranch).toBe("refs/heads/main");
 });
 
 test("tryCurrentBranch distinguishes a detached checkout from an invalid workspace root", async () => {
@@ -650,7 +650,7 @@ test("listBranches surfaces origin branches and the origin default", async () =>
 	expect(remote).toContain("origin/main");
 	expect(remote).not.toContain("origin/HEAD");
 	expect(remote).not.toContain("origin");
-	expect(defaultBranch).toBe("origin/main");
+	expect(defaultBranch).toBe("refs/remotes/origin/main");
 });
 
 test("the origin/main default survives a local branch with the same shorthand", async () => {
@@ -663,7 +663,7 @@ test("the origin/main default survives a local branch with the same shorthand", 
 
 	const branches = await listBranches("p1");
 	expect(branches.remote).toContain("origin/main");
-	expect(branches.defaultBranch).toBe("origin/main");
+	expect(branches.defaultBranch).toBe("refs/remotes/origin/main");
 });
 
 function addSecondRemote(): void {
@@ -696,10 +696,10 @@ test("listBranches lists every remote's branches, each remote's HEAD symref drop
 test("another remote's HEAD is the default when origin has none, over the origin/main guess", async () => {
 	addSecondRemote();
 
-	expect((await listBranches("p1")).defaultBranch).toBe("upstream/trunk");
+	expect((await listBranches("p1")).defaultBranch).toBe("refs/remotes/upstream/trunk");
 
 	git(repo, "remote", "set-head", "origin", "main");
-	expect((await listBranches("p1")).defaultBranch).toBe("origin/main");
+	expect((await listBranches("p1")).defaultBranch).toBe("refs/remotes/origin/main");
 });
 
 test("only a remote HEAD symref can become the non-origin default", async () => {
@@ -707,7 +707,7 @@ test("only a remote HEAD symref can become the non-origin default", async () => 
 	git(repo, "update-ref", "refs/remotes/aaa/topic", "HEAD");
 	git(repo, "symbolic-ref", "refs/remotes/aaa/alias", "refs/remotes/aaa/topic");
 
-	expect((await listBranches("p1")).defaultBranch).toBe("upstream/trunk");
+	expect((await listBranches("p1")).defaultBranch).toBe("refs/remotes/upstream/trunk");
 });
 
 test("a remote HEAD still answers once its target is gone, so create can report the failed fetch", async () => {
@@ -715,7 +715,7 @@ test("a remote HEAD still answers once its target is gone, so create can report 
 	git(repo, "remote", "set-head", "origin", "main");
 	git(repo, "update-ref", "-d", "refs/remotes/origin/main");
 
-	expect((await listBranches("p1")).defaultBranch).toBe("origin/main");
+	expect((await listBranches("p1")).defaultBranch).toBe("refs/remotes/origin/main");
 });
 
 test("prefetch fetches from the remote the ref names, and refuses a remote-shaped local branch", async () => {
@@ -748,7 +748,11 @@ test("prefetch honors a legal remote name containing a slash", async () => {
 	git(repo, "push", "team/upstream", "main:trunk");
 	git(repo, "update-ref", "-d", "refs/remotes/team/upstream/trunk");
 
-	expect(await prefetchBranch("p1", "team/upstream/trunk")).toEqual({
+	expect(await prefetchBranch("p1", "refs/heads/team/upstream/trunk")).toEqual({
+		ok: false,
+		moved: false,
+	});
+	expect(await prefetchBranch("p1", "refs/remotes/team/upstream/trunk")).toEqual({
 		ok: true,
 		moved: true,
 	});

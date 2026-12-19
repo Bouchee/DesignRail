@@ -270,8 +270,7 @@ The target receives a custom handoff message rather than a fabricated user turn.
 `continuedTo` link preserves successful status across restart; unfinished operations become unknown
 and require a fresh user gesture. Stop or a settled source without a summary fails the operation.
 The host broadcasts phases, clears held operations during teardown, and retains no Pi execution path.
-The durable link is committed before target input admission, so a delivery failure reports a created
-destination rather than inviting a duplicate creation. A pre-link cancellation removes a newly created
+The host saves the destination link before target input admission and records delivery on that link before publishing the started phase. Recovery reads that receipt. If the receipt is missing, recovery checks the target session for the same operation's handoff. An unavailable target leaves delivery unconfirmed. A status read never resends a summary. A pre-link cancellation removes a newly created
 unused session; it preserves an already-published workspace that another client may have edited and
 reports that Retry reuses it. The shared chat-start helper performs the same unused-session cleanup
 when a creation claim is revoked, without replacing the original failure if cleanup fails.

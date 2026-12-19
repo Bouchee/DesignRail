@@ -11,14 +11,24 @@ import {
 	providerFromRemoteUrl,
 } from "../branch-review";
 import {
+	baseRef,
 	compareQuickPullUrl,
 	ghPrFlow,
 	isPushAuthFailure,
+	onBaseBranch,
 	openPr,
 	type PrCommandRunner,
 	pushGitEnv,
 } from "./pr";
 import { renderPrBody } from "./prBody";
+
+test("PR targets retain a local branch named like a remote branch", () => {
+	expect(baseRef("refs/heads/origin/main")).toBe("origin/main");
+	expect(baseRef("refs/remotes/origin/main")).toBe("main");
+	const ws = { worktreePath: "/unused", baseBranch: "refs/heads/origin/main" };
+	expect(onBaseBranch({ ...ws, branch: "main" })).toBe(false);
+	expect(onBaseBranch({ ...ws, branch: "origin/main" })).toBe(true);
+});
 
 const plan: TodoPlan = {
 	todos: [],
@@ -675,7 +685,7 @@ describe("openPr — push lifecycle and cache invalidation", () => {
 					projectId: "p1",
 					name: "Feature",
 					branch: "feature",
-					baseBranch: "upstream/main",
+					baseBranch: "refs/remotes/upstream/main",
 					worktreePath: repo,
 					createdAt: 1,
 				},

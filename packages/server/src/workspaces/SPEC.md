@@ -31,8 +31,8 @@ conversation); `kind` is the only marker and every git consumer gates on it. `ch
 and chat records: `ensureChatsContainer`, `createChatRecord`, `chatWorkspaces`, `getChatWorkspace`,
 `markChatDeletionPending` (persisted before any destructive step so a crash leaves a visible
 "deletion incomplete" chat, never a half-gone one), `recordChatContinuation` (the durable
-`continuedTo: { projectId, workspaceId, sessionId }[]` link to the workspace a chat's summary went to —
-it survives compaction of the transcript card), `dropChatRecord`, an in-memory chat-id cache for the
+continuation link identifying the operation, project, workspace and session; it records the first message's
+delivery outcome once admission settles and survives compaction of the transcript card), `dropChatRecord`, an in-memory chat-id cache for the
 host's per-event push scoping (`isChatWorkspaceId` / `isChatsContainerId` — only this process writes the
 store), and the refusal helpers (`assertNotChatsContainer`, `assertNotChatWorkspace`) the doors below use.
 The session, the terminal and the teardown are composed in `host` (`host/chats.ts`): a chat owns exactly
@@ -89,7 +89,7 @@ Preparation, checkout, registration and cleanup verify the target against the pi
   must ask about the same ref. **That full name is resolved to one commit OID, and the OID is what
   `worktree add` gets** — checking one ref and checking out another would leave Git's disambiguation to choose
   or reject the wrong object, and the OID is also what failure cleanup compares the new branch against.
-  `baseBranch` still records the user-visible `<remote>/<branch>`. **The message splits on the same distinction**: a fetch that *failed* carries
+  `baseBranch` retains the selected Git ref, so the checkout and subsequent diff use the same namespace. **The message splits on the same distinction**: a fetch that *failed* carries
   git's stderr, while a fetch that *succeeded* without landing the ref names the refspec instead — its
   stderr is a progress log (`* branch release -> FETCH_HEAD`), so pasting it after "Could not fetch"
   showed the user a successful fetch as the reason a fetch failed. It is the step that knows *why*
@@ -244,7 +244,7 @@ Preparation, checkout, registration and cleanup verify the target against the pi
   `createWorkspace`'s `baseRef` — validate the ref's *shape* through the `git` module's `assertSafeRef`
   before it can reach a git argument (an option-shaped branch is reachable from any untrusted repo; see
   [[submodule-server-git]]). `createWorkspace` validates the **resolved** base *unconditionally*, not just a
-  client-supplied one: with no base picked it comes from `rev-parse --abbrev-ref HEAD`, i.e. from the
+  client-supplied one: with no base picked it comes from `symbolic-ref HEAD` (detached → `HEAD`), i.e. from the
   repository, and an untrusted checkout can have an option-shaped branch checked out (`git branch` refuses such
   a name, `symbolic-ref` does not) — both halves of the same door, closed by one check. **The two base meanings are two
   fields on purpose:** `baseBranch` = where the branch came from (for a user-owned workspace, whose
@@ -282,7 +282,7 @@ Preparation, checkout, registration and cleanup verify the target against the pi
   list time when drifted — **emitting `updated`** so every client's rail converges instead of one tab
   staying stale after a terminal `git checkout` (`renameWorkspace` uses the same channel for the same
   fields; the store's merge triggers no re-list, so there's no feedback loop): `branch` = the
-  folder's current HEAD (`symbolic-ref --short`, unborn-safe; detached → literal `HEAD`), `baseBranch`
+  folder's current HEAD (`symbolic-ref HEAD` with the local namespace stripped, unborn-safe; detached → literal `HEAD`), `baseBranch`
   = the repo's default branch via `git`'s `resolveDefaultBranch` (unborn-safe — its last fallback is
   `currentBranch`, so the literal `"HEAD"` never persists) — so Default's Changes measure like
   any workspace, degenerating to uncommitted work when the folder sits on the default branch itself.

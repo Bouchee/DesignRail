@@ -242,7 +242,7 @@ test("new worktree previews its selected branch and discards late catalogs and t
 	git(repo, "add", "-A");
 	git(repo, "commit", "-m", "Main branch template");
 	git(repo, "push", "origin", "main");
-	git(repo, "switch", "-c", "release");
+	git(repo, "switch", "-c", "origin/main");
 	writeFileSync(template, "---\ndescription: Release template\n---\nRelease body\n");
 	const skill = join(repo, ".agents", "skills", "release-reader");
 	mkdirSync(skill, { recursive: true });
@@ -271,13 +271,13 @@ test("new worktree previews its selected branch and discards late catalogs and t
 				if (
 					holdMainCatalog &&
 					request.method === "template.list" &&
-					request.params?.baseRef === "origin/main"
+					request.params?.baseRef === "refs/remotes/origin/main"
 				)
 					held.set(request.id, mainCatalogs);
 				if (
 					holdReleaseBody &&
 					request.method === "template.get" &&
-					request.params?.baseRef === "release"
+					request.params?.baseRef === "refs/heads/origin/main"
 				)
 					held.set(request.id, releaseBodies);
 			}
@@ -300,9 +300,9 @@ test("new worktree previews its selected branch and discards late catalogs and t
 		const dialog = await openPickedProjectWorkspaceDialog(page, repo);
 		const prompt = dialog.getByTestId("ws-prompt");
 		const branch = dialog.getByTestId("ws-branch-picker");
-		const chooseBase = async (name: string) => {
+		const chooseBase = async (ref: string) => {
 			await branch.click();
-			await page.locator(`[data-testid="branch-option"][data-branch="${name}"]`).click();
+			await page.locator(`[data-testid="branch-option"][data-ref="${ref}"]`).click();
 		};
 		const templateRow = dialog.getByTestId("slash-command").filter({ hasText: "/ref-check" });
 		const skillRow = dialog
@@ -311,7 +311,8 @@ test("new worktree previews its selected branch and discards late catalogs and t
 		await expect(branch).toContainText("origin/main");
 		await prompt.fill("/ref-check");
 		await expect.poll(() => mainCatalogs.length).toBeGreaterThan(0);
-		await chooseBase("release");
+		await chooseBase("refs/heads/origin/main");
+		await expect(branch).toContainText("refs/heads/origin/main");
 		await expect(templateRow).toContainText("Release template");
 		holdMainCatalog = false;
 		for (const send of mainCatalogs.splice(0)) send();
@@ -329,14 +330,14 @@ test("new worktree previews its selected branch and discards late catalogs and t
 		await prompt.fill("/ref-check");
 		await templateRow.click();
 		await expect.poll(() => releaseBodies.length).toBe(1);
-		await chooseBase("main");
+		await chooseBase("refs/remotes/origin/main");
 		await expect(templateRow).toContainText("Main template");
 		for (const send of releaseBodies.splice(0)) send();
 		await expect(prompt).toHaveValue("/ref-check");
 		await templateRow.click();
 		await expect(prompt).toHaveValue("Main body");
 
-		await chooseBase("release");
+		await chooseBase("refs/heads/origin/main");
 		await dialog.getByTestId("ws-target-default").click();
 		await prompt.fill("/ref-check");
 		await expect(templateRow).toContainText("Main template");
@@ -476,6 +477,11 @@ test("the branch picker groups by host-supplied remotes and creates from the sel
 }) => {
 	await openAppFresh(page);
 	const { repo } = seedRemoteProject("all-remotes-picker", true);
+	git(repo, "commit", "--allow-empty", "-m", "Local branch tip");
+	git(repo, "branch", "upstream/trunk");
+	const localRef = "refs/heads/upstream/trunk";
+	const remoteRef = "refs/remotes/upstream/trunk";
+	expect(refOid(repo, localRef)).not.toBe(refOid(repo, remoteRef));
 	const dialog = await openPickedProjectWorkspaceDialog(page, repo);
 	await dialog.getByTestId("ws-branch-picker").click();
 
@@ -487,19 +493,23 @@ test("the branch picker groups by host-supplied remotes and creates from the sel
 	const origin = page.locator('[data-testid="branch-option"][data-branch="origin/main"]');
 	await expect(origin).toContainText("main");
 	await expect(origin).not.toContainText("origin/");
-	const upstream = page.locator('[data-testid="branch-option"][data-branch="upstream/trunk"]');
+	const upstream = page.locator(`[data-ref="${remoteRef}"]`);
 	await expect(upstream).toContainText("trunk");
 	await expect(upstream).not.toContainText("upstream/");
 
 	await page.getByPlaceholder("Search branches…").fill("upstream/trunk");
-	await expect(page.getByTestId("branch-option")).toHaveCount(1);
-	await upstream.click();
-
-	const workspace = await createWorkspaceViaDialog(page);
-	expect(workspace.baseBranch).toBe("upstream/trunk");
-	expect(gitText(workspace.worktreePath, "rev-parse", "HEAD").trim()).toBe(
-		gitText(repo, "rev-parse", "refs/remotes/upstream/trunk").trim(),
-	);
+	await expect(page.getByTestId("branch-option")).toHaveCount(2);
+	for (const ref of [localRef, remoteRef]) {
+		await page.locator(`[data-ref="${ref}"]`).click();
+		await expect(dialog.getByTestId("ws-branch-picker")).toContainText(ref);
+		const workspace = await createWorkspaceViaDialog(page);
+		expect(workspace.baseBranch).toBe(ref);
+		expect(refOid(workspace.worktreePath, "HEAD")).toBe(refOid(repo, ref));
+		if (ref === localRef) {
+			await page.getByTestId("add-workspace").first().click();
+			await dialog.getByTestId("ws-branch-picker").click();
+		}
+	}
 });
 
 test("opening New Workspace prefetches a stale default before create", async ({ page }) => {

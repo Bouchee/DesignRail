@@ -7,6 +7,7 @@ import type {
 	PrPreview,
 	Workspace,
 } from "@thinkrail/contracts";
+import { originBaseBranch, shortBranchRef } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	forgetOpenBranchReview,
@@ -283,16 +284,19 @@ export function gitlabNewMrUrl(
 }
 
 export function baseRef(baseBranch: string): string {
-	return baseBranch.replace(/^origin\//, "");
+	return originBaseBranch(baseBranch);
 }
 
 export function onBaseBranch(
 	ws: Pick<Workspace, "worktreePath" | "branch" | "baseBranch">,
 ): boolean {
-	if (ws.branch === baseRef(ws.baseBranch)) return true;
-	if (!ws.baseBranch.endsWith(`/${ws.branch}`)) return false;
-	const remote = remoteNameOf(ws.baseBranch, listRemotes(ws.worktreePath));
-	return remote !== null && ws.baseBranch === `${remote}/${ws.branch}`;
+	const short = shortBranchRef(ws.baseBranch);
+	if (ws.baseBranch.startsWith("refs/heads/")) return ws.branch === short;
+	if (!ws.baseBranch.startsWith("refs/remotes/") && ws.branch === baseRef(ws.baseBranch))
+		return true;
+	if (!short.endsWith(`/${ws.branch}`)) return false;
+	const remote = remoteNameOf(short, listRemotes(ws.worktreePath)) ?? "origin";
+	return short === `${remote}/${ws.branch}`;
 }
 
 export function compareQuickPullUrl(
@@ -476,12 +480,15 @@ export async function pushBranch(params: {
 
 function prWorkspace(workspaceId: string, expectedBranch: string | undefined) {
 	const ws = refreshedWorkspace(workspaceId, expectedBranch);
-	const baseRemote = remoteNameOf(ws.baseBranch, listRemotes(ws.worktreePath));
+	const local = ws.baseBranch.startsWith("refs/heads/");
+	const short = shortBranchRef(ws.baseBranch);
+	const baseRemote = local ? null : remoteNameOf(short, listRemotes(ws.worktreePath));
 	const unconfiguredTrackingRef =
 		baseRemote === null &&
-		!ws.baseBranch.startsWith("origin/") &&
-		ws.baseBranch.includes("/") &&
-		remoteRefOid(ws.worktreePath, ws.baseBranch) !== null;
+		!local &&
+		!short.startsWith("origin/") &&
+		short.includes("/") &&
+		(ws.baseBranch.startsWith("refs/remotes/") || remoteRefOid(ws.worktreePath, short) !== null);
 	if ((baseRemote !== null && baseRemote !== "origin") || unconfiguredTrackingRef) {
 		throw new Error(
 			`Cannot open a PR from non-origin remote base "${ws.baseBranch}". Open it manually or create a workspace from a local or origin base.`,

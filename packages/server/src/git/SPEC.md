@@ -102,12 +102,9 @@ additions remain visible; the host never rewrites the user's repository or globa
   over full `refs/remotes/…` names. Only refs whose full name ends in `/HEAD` may supply another remote's
   default; arbitrary symbolic aliases are ignored, and the exact full-name check for
   `refs/remotes/origin/main` cannot be confused by a local branch literally named `origin/main`. A dangling
-  non-origin HEAD remains invisible to `for-each-ref` and degrades to the existing guess. Its
-  reach is **creation only**, and `resolveDiffRange` is the named survivor: `diffBaseRef` hands git the
-  `origin/<b>` shorthand recorded in `baseBranch`, so in the very setup create now guards against — a local
-  branch literally named `origin/main` — the worktree is cut from `refs/remotes/origin/main` while the diff
-  is measured against the decoy. Left alone because `diffBase` is separately user-settable and may name any
-  ref, so qualifying it is a change to what a *pinned* base means, not a spelling fix;
+  non-origin HEAD remains invisible to `for-each-ref` and degrades to the existing guess. The catalog default is the full Git ref (or detached `HEAD`). The picker keeps the namespace for
+  prefetch, resource previews, workspace creation and diff selection. Only a remote selection fetches;
+  an explicit local selection can share its entire short name with a tracking ref.
   **`remoteRefOid(repoPath, ref)`** → the oid `refs/remotes/<ref>` resolves to, or `null` — **the one way
   to ask whether a remote-tracking ref is present**, shared by `prefetchBranch` (which compares oids to
   report `moved`) and `workspaces`' create fallback. It
@@ -285,7 +282,7 @@ additions remain visible; the host never rewrites the user's repository or globa
   Default-workspace ensure (its `baseBranch`); its last fallback is `currentBranch`, so an unborn `HEAD`
   resolves to the branch name it will become, never the literal `"HEAD"` (which would persist into a
   user-visible `baseBranch`); **`currentBranch(repoPath)`** — the branch a checkout currently has out
-  (`symbolic-ref --short HEAD`, unborn-safe; detached → literal `HEAD`), consumed by the `workspaces`
+  (`symbolic-ref HEAD` with only the heads namespace stripped, unborn-safe; detached → literal `HEAD`), consumed by the `workspaces`
   module for a user-owned workspace's folder-truth `branch`, with **`tryCurrentBranch`** its fallible form
   (`null` when the path is not a readable worktree root, so a refresh never persists an I/O failure as a
   detach); **`headBranchAt(worktreePath)`** (`head.ts`) — the checked-out branch read from

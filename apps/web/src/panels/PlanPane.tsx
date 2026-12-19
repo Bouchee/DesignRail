@@ -18,6 +18,7 @@ import {
 	RiAddLine as Plus,
 } from "@remixicon/react";
 import type { ReviewComment, TodoGroupItem, TodoItem } from "@thinkrail/contracts";
+import { originBaseBranch, shortBranchRef } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { ResourceScopeProvider } from "@thinkrail/resource-renderers";
 import { Button, buttonVariants, IconButton } from "@thinkrail/ui/button";
@@ -1036,7 +1037,7 @@ export default function PlanPane({
 	const reviewingAny = reviewables.some((t) => t.review?.reviewing === true);
 	const planReady = isPlanReady(data);
 	const sameBranch = Boolean(
-		workspace && workspace.branch === workspace.baseBranch.replace(/^origin\//, ""),
+		workspace && workspace.branch === originBaseBranch(workspace.baseBranch),
 	);
 	const allItems = [...flatItems(data), ...adopted];
 	const commitCount = allItems.reduce((n, t) => n + itemRevisions(t).length, 0);
@@ -1209,7 +1210,7 @@ export default function PlanPane({
 								<span className="flex min-w-0 items-center gap-4">
 									<GitBranch className="size-12 shrink-0" />
 									<span className="truncate">
-										{workspace.baseBranch} ← {workspace.branch}
+										{shortBranchRef(workspace.baseBranch)} ← {workspace.branch}
 									</span>
 								</span>
 								<PlanCommitsMenu

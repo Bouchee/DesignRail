@@ -11,6 +11,7 @@ import {
 	CHAT_HANDOFF_CUSTOM_TYPE,
 	CHAT_HANDOFF_SUMMARY_MAX_LENGTH,
 	CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
+	isChatHandoffMessage,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import {
@@ -20,8 +21,10 @@ import {
 	getSessionWorkspaceId,
 	isHostMessagePending,
 	listSessions,
+	readSessionRecord,
 	sendHostMessageToSession,
 } from "../agent";
+import { logger } from "../log";
 import { listProjects } from "../projects";
 import {
 	chatWorkspaces,
@@ -41,6 +44,7 @@ interface Operation {
 	applying?: Promise<string>;
 }
 
+const log = logger("host");
 const operations = new Map<string, Operation>();
 const bySource = new Map<string, string>();
 const admissions = new Map<string, { projectId: string; done: Promise<{ operationId: string }> }>();
@@ -204,6 +208,25 @@ export async function continuationStatus(operationId: string): Promise<ChatConti
 		const link = chat.continuedTo?.find((candidate) => candidate.operationId === operationId);
 		if (!link) continue;
 		const source = (await listSessions(chat.id, chat.worktreePath))[0];
+		let firstMessage = link.firstMessage;
+		if (!firstMessage) {
+			let target: ReturnType<typeof readSessionRecord> = null;
+			try {
+				target = readSessionRecord(link.sessionId);
+			} catch (error) {
+				log.warn("Could not verify handoff delivery", error);
+			}
+			if (target?.workspaceId === link.workspaceId) {
+				firstMessage = target.messages.some(
+					(message) =>
+						isChatHandoffMessage(message) &&
+						message.details.operationId === operationId &&
+						message.details.sourceWorkspaceId === chat.id,
+				)
+					? "sent"
+					: "failed";
+			}
+		}
 		return {
 			operationId,
 			sourceWorkspaceId: chat.id,
@@ -212,6 +235,7 @@ export async function continuationStatus(operationId: string): Promise<ChatConti
 			workspaceId: link.workspaceId,
 			sessionId: link.sessionId,
 			phase: "started",
+			...(firstMessage ? { firstMessage } : {}),
 		};
 	}
 	throw new CodedError("CONTINUATION_UNKNOWN", "The host no longer knows this continuation.");
@@ -286,12 +310,13 @@ async function runContinuation(
 		...(operation.sourceTitle ? { sourceTitle: operation.sourceTitle } : {}),
 		summary,
 	};
-	recordChatContinuation(sourceWorkspaceId, {
+	const link = {
 		operationId,
 		projectId,
 		workspaceId: workspace.id,
 		sessionId: targetSessionId,
-	});
+	};
+	recordChatContinuation(sourceWorkspaceId, link);
 	let firstMessage: "sent" | "failed" = "sent";
 	try {
 		await sendHostMessageToSession(
@@ -302,6 +327,11 @@ async function runContinuation(
 		);
 	} catch {
 		firstMessage = "failed";
+	}
+	try {
+		recordChatContinuation(sourceWorkspaceId, { ...link, firstMessage });
+	} catch (error) {
+		log.warn("Could not persist the handoff delivery outcome", error);
 	}
 	emit(operation, { phase: "started", firstMessage });
 	const project = openRepository(projectId);

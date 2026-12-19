@@ -21,6 +21,7 @@ import type {
 	ResourceMeta,
 	Workspace,
 } from "@thinkrail/contracts";
+import { shortBranchRef } from "@thinkrail/contracts";
 import {
 	CONTENT_SNIFF_BYTES,
 	classifyBytes,
@@ -248,7 +249,7 @@ export async function listBranches(projectId: string): Promise<BranchList> {
 		local,
 		remote,
 		remoteGroups: groupRemoteRefs(remote, lines(remoteNames.out)),
-		defaultBranch: resolveDefaultBranch(repo),
+		defaultBranch: resolveDefaultBranchRef(repo),
 	};
 }
 
@@ -257,11 +258,14 @@ export function listRemotes(repoPath: string): string[] {
 }
 
 export function resolveDefaultBranch(repoPath: string): string {
+	return shortBranchRef(resolveDefaultBranchRef(repoPath));
+}
+
+function resolveDefaultBranchRef(repoPath: string): string {
 	const originHeadRef = `${REMOTE_REF_PREFIX}origin/HEAD`;
 	const action = "resolve the default branch";
 	const originHead = git(repoPath, ["symbolic-ref", originHeadRef], { action });
-	const originDefault = originHead.ok ? refWithin(originHead.out, REMOTE_REF_PREFIX) : null;
-	if (originDefault) return originDefault;
+	if (originHead.ok && refWithin(originHead.out, REMOTE_REF_PREFIX)) return originHead.out;
 	const rows = lines(
 		git(repoPath, ["for-each-ref", "--format=%(refname)\t%(symref)", "refs/remotes"], { action })
 			.out,
@@ -273,11 +277,10 @@ export function resolveDefaultBranch(repoPath: string): string {
 			ref.endsWith("/HEAD") &&
 			symref?.startsWith(REMOTE_REF_PREFIX),
 	)?.[1];
-	const otherDefault = refWithin(otherHead ?? "", REMOTE_REF_PREFIX);
-	if (otherDefault) return otherDefault;
+	if (otherHead) return otherHead;
 	if (rows.some(([ref, symref]) => ref === `${REMOTE_REF_PREFIX}origin/main` && !symref))
-		return "origin/main";
-	return currentBranch(repoPath);
+		return `${REMOTE_REF_PREFIX}origin/main`;
+	return tryCurrentBranchRef(repoPath) ?? "HEAD";
 }
 
 export function canonicalPath(path: string): string {
@@ -288,7 +291,7 @@ export function canonicalPath(path: string): string {
 	}
 }
 
-const HEAD_BRANCH_ARGS = ["symbolic-ref", "--short", "HEAD"];
+const HEAD_BRANCH_ARGS = ["symbolic-ref", "HEAD"];
 const TOP_LEVEL_ARGS = ["rev-parse", "--show-toplevel"];
 const READ_BRANCH = "read the current branch";
 
@@ -296,10 +299,15 @@ function detachedAtTopLevel(repoPath: string, topLevel: GitResult): "HEAD" | nul
 	return topLevel.ok && canonicalPath(topLevel.out) === canonicalPath(repoPath) ? "HEAD" : null;
 }
 
-export function tryCurrentBranch(repoPath: string): string | null {
+function tryCurrentBranchRef(repoPath: string): string | null {
 	const head = git(repoPath, HEAD_BRANCH_ARGS, { action: READ_BRANCH });
 	if (head.ok && head.out) return head.out;
 	return detachedAtTopLevel(repoPath, git(repoPath, TOP_LEVEL_ARGS, { action: READ_BRANCH }));
+}
+
+export function tryCurrentBranch(repoPath: string): string | null {
+	const ref = tryCurrentBranchRef(repoPath);
+	return ref === null ? null : shortBranchRef(ref);
 }
 
 export function currentBranch(repoPath: string): string {
@@ -308,7 +316,7 @@ export function currentBranch(repoPath: string): string {
 
 async function currentBranchAsync(repoPath: string): Promise<string> {
 	const head = throwOnTimeout(await gitAsync(repoPath, HEAD_BRANCH_ARGS), READ_BRANCH);
-	if (head.ok && head.out) return head.out;
+	if (head.ok && head.out) return shortBranchRef(head.out);
 	const topLevel = throwOnTimeout(await gitAsync(repoPath, TOP_LEVEL_ARGS), READ_BRANCH);
 	return detachedAtTopLevel(repoPath, topLevel) ?? "HEAD";
 }
@@ -340,16 +348,18 @@ export async function prefetchBranch(
 	signal?: AbortSignal,
 ): Promise<{ ok: boolean; moved: boolean }> {
 	const project = loadProjects().find((p) => p.id === projectId);
-	if (!project || !isSafeRef(ref)) return { ok: false, moved: false };
-	const remoteName = remoteNameOf(ref, listRemotes(project.path));
+	const tracking = shortBranchRef(ref);
+	if (!project || ref.startsWith(LOCAL_REF_PREFIX) || !isSafeRef(tracking))
+		return { ok: false, moved: false };
+	const remoteName = remoteNameOf(tracking, listRemotes(project.path));
 	if (!remoteName) return { ok: false, moved: false };
-	const before = await remoteRefOidAsync(project.path, ref);
+	const before = await remoteRefOidAsync(project.path, tracking);
 	const result = await gitAsync(
 		project.path,
-		["fetch", remoteName, "--", ref.slice(`${remoteName}/`.length)],
+		["fetch", remoteName, "--", tracking.slice(`${remoteName}/`.length)],
 		{ network: true, ...(signal ? { signal } : {}) },
 	);
-	const after = await remoteRefOidAsync(project.path, ref);
+	const after = await remoteRefOidAsync(project.path, tracking);
 	const moved = after !== null && after !== before;
 	return { ok: result.ok, moved };
 }

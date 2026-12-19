@@ -479,7 +479,8 @@ treatment.
   unless a caller passes `triggerClassName` for its own pill family (the New-Workspace dialog's
   composer-style pills), so the Changes header's scope and target triggers read as one pair. **Remote is two layers**: one `Remote` parent over a subgroup per
   host-identified remote (`origin`, `upstream`), whose rows show branch names without repeating the remote.
-  The full ref remains every row's selection identity, search value, and `data-branch`; the browser never
+  The full Git ref (`refs/heads/…` or `refs/remotes/…`) is the selection identity, search value and
+  `data-ref`. The picker shows the full selected ref when both lists contain its short name. The browser never
   splits `remote/branch`, because Git permits `/` in a remote name. Unconfigured tracking refs live under
   `Other` and keep their full ref as the row label. `BranchList.remoteGroups` is additive: against an older
   host that omits it, the picker falls back to one flat Remote group of full refs. The grouped path uses

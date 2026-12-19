@@ -746,8 +746,7 @@ export function NewWorkspaceDialog({
 								refreshing={refreshing}
 								container={dialogEl}
 								onSelect={(ref) => {
-									if (!creatingRef.current)
-										selectBase(ref, branches?.remote.includes(ref) === true);
+									if (!creatingRef.current) selectBase(ref, ref.startsWith("refs/remotes/"));
 								}}
 								onRefresh={refreshBranches}
 							/>

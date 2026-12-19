@@ -180,6 +180,7 @@ export interface Workspace {
 }
 
 export interface ChatContinuationLink {
+	firstMessage?: "sent" | "failed";
 	/** The gesture that made the link: a continuation card finds its outcome here after a host restart. */
 	operationId: string;
 	projectId: string;
@@ -964,6 +965,18 @@ export interface ChangeReceipt {
 	trashed?: string;
 }
 
+/** Strip only the Git namespace; a slash can be part of a local branch name. */
+export function shortBranchRef(ref: string): string {
+	return ref.replace(/^refs\/(?:heads|remotes)\//, "");
+}
+
+/** The branch name a PR targets on origin. Local names retain every component. */
+export function originBaseBranch(ref: string): string {
+	return ref.startsWith("refs/heads/")
+		? shortBranchRef(ref)
+		: shortBranchRef(ref).replace(/^origin\//, "");
+}
+
 export interface RemoteBranchGroup {
 	remote: string | null;
 	branches: { ref: string; branch: string }[];
@@ -973,6 +986,7 @@ export interface BranchList {
 	local: string[];
 	remote: string[];
 	remoteGroups?: RemoteBranchGroup[];
+	/** Full branch ref, or HEAD when detached. */
 	defaultBranch: string;
 }
 

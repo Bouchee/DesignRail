@@ -323,10 +323,17 @@ test("createWorkspace checks out the remote-tracking ref, not a local branch of 
 	git(repo, "update-ref", "refs/heads/origin/main", "HEAD");
 	expect(gitOut(repo, "rev-parse", "refs/heads/origin/main")).not.toBe(originSha);
 
-	const ws = await createWorkspace("p1", undefined, "origin/main");
-
-	expect(ws.baseBranch).toBe("origin/main");
-	expect(gitOut(ws.worktreePath, "rev-parse", "HEAD")).toBe(originSha);
+	for (const ref of ["refs/heads/origin/main", "refs/remotes/origin/main"]) {
+		const ws = await createWorkspace("p1", undefined, ref);
+		expect(ws.baseBranch).toBe(ref);
+		expect(gitOut(ws.worktreePath, "rev-parse", "HEAD")).toBe(gitOut(repo, "rev-parse", ref));
+	}
+	git(repo, "switch", "origin/main");
+	const implicit = await createWorkspace("p1");
+	expect(implicit.baseBranch).toBe("refs/heads/origin/main");
+	expect(gitOut(implicit.worktreePath, "rev-parse", "HEAD")).toBe(
+		gitOut(repo, "rev-parse", "refs/heads/origin/main"),
+	);
 });
 
 posix(
@@ -1576,7 +1583,7 @@ test("switching a managed workspace to its base branch is adopted", async () => 
 	git(ws.worktreePath, "switch", "main");
 
 	syncWorkspaceBranch(ws.id);
-	expect(managedRecord(ws.id)).toMatchObject({ branch: "main", baseBranch: "main" });
+	expect(managedRecord(ws.id)).toMatchObject({ branch: "main", baseBranch: "refs/heads/main" });
 });
 
 test("renameWorkspace never moves a branch the user just switched away from", async () => {

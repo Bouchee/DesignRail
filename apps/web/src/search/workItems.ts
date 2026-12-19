@@ -6,6 +6,7 @@ import {
 	RiLoader4Line,
 } from "@remixicon/react";
 import type { BranchReviewState, Workspace } from "@thinkrail/contracts";
+import { shortBranchRef } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import { chatLabel } from "../lib";
@@ -283,7 +284,9 @@ export function buildWorkItems(input: WorkItemsInput): PaletteItem[] {
 				subtitle: projectName,
 				fields: [
 					...(isDefault ? [] : ([[t("search.preview.branch"), workspace.branch]] as const)),
-					...(isDefault ? [] : ([[t("search.preview.from"), workspace.baseBranch]] as const)),
+					...(isDefault
+						? []
+						: ([[t("search.preview.from"), shortBranchRef(workspace.baseBranch)]] as const)),
 					...(review && reviewRef
 						? ([
 								[

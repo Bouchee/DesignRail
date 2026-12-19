@@ -6,6 +6,7 @@ import {
 	RiCloseLine as X,
 } from "@remixicon/react";
 import type { WorkspaceCreation } from "@thinkrail/contracts";
+import { shortBranchRef } from "@thinkrail/contracts";
 import { type Translator, t as translate, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
@@ -284,9 +285,9 @@ export function WorkspaceCreationView({ creation }: { creation: WorkspaceCreatio
 		? t("panels.workspaceCreation.fileCount", {
 				done: creation.progress.done.toLocaleString(),
 				total: creation.progress.total.toLocaleString(),
-				base: creation.baseBranch,
+				base: shortBranchRef(creation.baseBranch),
 			})
-		: t("panels.workspaceCreation.fromBase", { base: creation.baseBranch });
+		: t("panels.workspaceCreation.fromBase", { base: shortBranchRef(creation.baseBranch) });
 	const kickoff =
 		creation.kickoff && (creation.kickoff.text || creation.kickoff.imageCount > 0)
 			? creation.kickoff

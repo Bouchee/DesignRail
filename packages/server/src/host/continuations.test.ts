@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -37,7 +45,14 @@ import {
 	setSessionPublisher,
 	settleSessionsForShutdown,
 } from "../agent";
-import { loadChats, loadConfig, resetChatsStoreForTests, saveConfig } from "../persistence";
+import {
+	loadChats,
+	loadConfig,
+	loadWorkspaces,
+	resetChatsStoreForTests,
+	saveConfig,
+	saveWorkspaces,
+} from "../persistence";
 import { closeProject, openProject } from "../projects";
 import { resetConfigCache } from "../settings";
 import { setTrashImplementationForTests } from "../trash";
@@ -227,11 +242,31 @@ test("SDK summary calls create one workspace, one handoff and one persistent lin
 			projectId: target.id,
 			workspaceId: workspace.id,
 			sessionId: started.sessionId ?? "",
+			firstMessage: "sent",
 		},
 	]);
 	clearContinuations();
-	const { firstMessage: _firstMessage, ...linked } = started;
-	expect(await continuationStatus(operationId)).toEqual(linked);
+	resetChatsStoreForTests();
+	expect(await continuationStatus(operationId)).toEqual(started);
+	const workspaces = loadWorkspaces();
+	const link = workspaces.find((item) => item.id === source.workspace.id)?.continuedTo?.[0];
+	if (!link) throw new Error("Missing destination link");
+	delete link.firstMessage;
+	saveWorkspaces(workspaces);
+	resetChatsStoreForTests();
+	expect(await continuationStatus(operationId)).toEqual(started);
+	link.operationId = "another-operation";
+	saveWorkspaces(workspaces);
+	resetChatsStoreForTests();
+	expect((await continuationStatus(link.operationId)).firstMessage).toBe("failed");
+	link.sessionId = "missing-session";
+	saveWorkspaces(workspaces);
+	resetChatsStoreForTests();
+	const unconfirmed = await continuationStatus(link.operationId);
+	expect(unconfirmed.phase).toBe("started");
+	expect(unconfirmed).not.toHaveProperty("firstMessage");
+	writeFileSync(agent.sessionRecordPath(link.sessionId), "{");
+	expect(await continuationStatus(link.operationId)).toEqual(unconfirmed);
 	await expect(continuationStatus("unknown")).rejects.toMatchObject({
 		code: "CONTINUATION_UNKNOWN",
 	});
@@ -353,8 +388,8 @@ test("Stop fails a queued continuation when the idle source is blocked by a chil
 	const child = new ScriptedModel([
 		modelResponse([
 			functionCall(
-				"bash",
-				{ command: "printf forbidden > forbidden.txt", timeoutMs: 1000 },
+				"apply_patch",
+				{ path: "forbidden.txt", original: null, diff: "+forbidden" },
 				{ callId: "child-approval" },
 			),
 		]),
@@ -375,6 +410,7 @@ test("Stop fails a queued continuation when the idle source is blocked by a chil
 	expect(parent.calls).toHaveLength(2);
 	await abortSession(source.sessionId);
 	expect((await phase(operationId, "failed")).reason).toContain("left the chat's queue");
+	expect(existsSync(join(source.workspace.worktreePath, "forbidden.txt"))).toBe(false);
 	expect(listWorkspaceRecords(target.id)).toHaveLength(0);
 	expect(parent.calls).toHaveLength(2);
 });
@@ -480,8 +516,8 @@ test("a restored approval holds the continuation until the user resolves the ori
 	useModel(source.sessionId, [
 		modelResponse([
 			functionCall(
-				"bash",
-				{ command: "printf once > approved.txt", timeoutMs: 1000 },
+				"apply_patch",
+				{ path: "approved.txt", original: null, diff: "+once" },
 				{ callId: "held-command" },
 			),
 		]),
@@ -491,6 +527,7 @@ test("a restored approval holds the continuation until the user resolves the ori
 	]);
 	const running = promptSession(source.sessionId, "Wait for approval.");
 	await received.promise;
+	expect(existsSync(join(source.workspace.worktreePath, "approved.txt"))).toBe(false);
 	const pending = getSessionState(source.sessionId).needsInput;
 	await removeSession(source.sessionId);
 	await running;
@@ -513,6 +550,9 @@ test("a restored approval holds the continuation until the user resolves the ori
 	});
 	await phase(operationId, "started");
 	expect(readSessionRecord(source.sessionId)?.effects["held-command"]?.status).toBe("completed");
+	expect(readFileSync(join(source.workspace.worktreePath, "approved.txt"), "utf8").trimEnd()).toBe(
+		"once",
+	);
 }, 30_000);
 
 test("a failed destination chat is retried in its existing workspace", async () => {
@@ -539,6 +579,29 @@ test("a failed destination chat is retried in its existing workspace", async () 
 	).toHaveLength(1);
 }, 30_000);
 
+test("an interrupted receipt write recovers delivery from the target without a second handoff", async () => {
+	const target = project();
+	const source = await promptedChat();
+	const original = workspaces.recordChatContinuation;
+	const record = spyOn(workspaces, "recordChatContinuation").mockImplementation((id, link) => {
+		if (link.firstMessage) throw new Error("Receipt write interrupted.");
+		return original(id, link);
+	});
+	restored.push(() => record.mockRestore());
+	useModel(source.sessionId, [modelResponse([summaryCall()]), done()]);
+	const { operationId } = await startContinuation(source.workspace.id, target.id);
+	const started = await phase(operationId, "started");
+	expect(started.firstMessage).toBe("sent");
+	clearContinuations();
+	resetChatsStoreForTests();
+	expect(await continuationStatus(operationId)).toEqual(started);
+	expect(
+		readSessionRecord(started.sessionId ?? "")?.messages.filter(
+			(m) => m.role === "custom" && m.customType === CHAT_HANDOFF_CUSTOM_TYPE,
+		),
+	).toHaveLength(1);
+}, 30_000);
+
 test("a handoff admission failure preserves the created destination and reports delivery failure", async () => {
 	const target = project();
 	const source = await promptedChat();
@@ -556,6 +619,14 @@ test("a handoff admission failure preserves the created destination and reports 
 		loadChats().chats.find((chat) => chat.id === source.workspace.id)?.continuedTo?.[0]
 			?.workspaceId,
 	).toBe(started.workspaceId);
+	expect(readSessionRecord(started.sessionId ?? "")?.messages).toHaveLength(0);
+	clearContinuations();
+	resetChatsStoreForTests();
+	expect(
+		loadChats().chats.find((chat) => chat.id === source.workspace.id)?.continuedTo?.[0]
+			?.firstMessage,
+	).toBe("failed");
+	expect(await continuationStatus(operationId)).toEqual(started);
 	expect(readSessionRecord(started.sessionId ?? "")?.messages).toHaveLength(0);
 }, 30_000);
 

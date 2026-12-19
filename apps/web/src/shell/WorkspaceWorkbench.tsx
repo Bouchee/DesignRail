@@ -3,6 +3,7 @@ import {
 	RiChatNewLine as MessageSquarePlus,
 	RiTerminalBoxLine as SquareTerminal,
 } from "@remixicon/react";
+import { shortBranchRef } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { t, useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
@@ -888,7 +889,9 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 								<>
 									<span className="truncate">{workspace.branch}</span>
 									<span className="shrink-0 text-text-muted">
-										{t("shell.workbench.ready.fromBase", { base: workspace.baseBranch })}
+										{t("shell.workbench.ready.fromBase", {
+											base: shortBranchRef(workspace.baseBranch),
+										})}
 									</span>
 								</>
 							)}

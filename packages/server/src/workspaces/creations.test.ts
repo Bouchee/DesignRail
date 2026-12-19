@@ -579,13 +579,13 @@ posix("in-flight creates reserve names and stay out of the existing-worktree doo
 posix("renaming the base branch mid-create repoints the pending base", async () => {
 	const base = await createWorkspace("p1");
 	hook("sleep 1");
-	const creation = startWorkspaceCreation("p1", { baseRef: base.branch });
+	const creation = startWorkspaceCreation("p1", { baseRef: `refs/heads/${base.branch}` });
 	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
 	renameWorkspace(base.id, "Renamed", { branch: "renamed-base" });
-	expect(listWorkspaceCreations()[0]?.baseBranch).toBe("renamed-base");
+	expect(listWorkspaceCreations()[0]?.baseBranch).toBe("refs/heads/renamed-base");
 
 	const workspace = await awaitWorkspaceCreation(creation.id);
-	expect(workspace.baseBranch).toBe("renamed-base");
+	expect(workspace.baseBranch).toBe("refs/heads/renamed-base");
 });
 
 posix(
