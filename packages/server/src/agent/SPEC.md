@@ -214,7 +214,7 @@ follow-up before writes, retain a generic-child queue positive control and file 
 Wrong: treat every `message_output_item` as terminal, or admit input that fails only during queue drain.
 Correct: bind final correction to an action-free response and reject unsupported input at admission.
 
-Only the configured, verified stage-1 Responses target is offered. API keys are host-side and saved with mode 0600 in the DesignRail data directory. Ordinary FunctionTools are used for files and commands; native provider shell/patch/compact endpoints are not required.
+Configured Responses endpoints expose their selected model IDs. API keys are host-side and saved with mode 0600 in the DesignRail data directory. Ordinary FunctionTools are used for files and commands; native provider shell/patch/compact endpoints are not required.
 
 `localTracing.ts` owns SDK diagnostics through the existing `sdk-trace` host logger; tracing starts
 disabled. Its one processor replaces the SDK exporter and never exports over the network. Enabled
@@ -268,9 +268,12 @@ returns `{summary,messages,eventSeq}`. `resolveExtUi(response)` applies an owned
 
 `session.event` is `{sessionId,runId,seq,event}`; `seq` increases within a session. Snapshots carry the
 matching watermark. Approval replies contain `{id,sessionId,runId,toolCallId,revision,value}`. SDK history and
-transcript are separate fields in the atomic version-2 session record. The verified stage-1 target is
-OpenCode Go `/inference/go/openai/v1` with `deepseek-v4.1-flash`: text and ordinary tools, reasoning off,
-a published context budget of 1,000,000 tokens and unavailable price. The [provider model catalog](https://models.opencode.ai/providers/opencode-go/) identifies that context window for the selected Go model (checked 2026-11-12); near-limit service acceptance is not claimed. Chat and summary requests cap `maxTokens` at 8192. Independent scheme review has its own budget.
+transcript are separate fields in the atomic version-2 session record. Environment and custom servers accept HTTP(S) OpenAI Responses endpoints and nonempty model IDs.
+Model discovery uses optional GET /models. Listing a model does not establish Responses or tool support.
+Manual IDs work without discovery. Loopback servers may omit the API key. Existing credentials stay bound to their saved address.
+Only OpenCode Go receives the Go session header. The known Go Flash context limit is 1,000,000.
+Other models use their configured window or a local default of 128,000 tokens.
+Chat and summary output is capped at 8192 tokens. Independent review has its own budget.
 
 ### Validation & Error Matrix
 

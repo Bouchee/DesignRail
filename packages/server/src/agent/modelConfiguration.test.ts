@@ -46,7 +46,7 @@ function draft(): CustomEndpointDraft {
 		models: [
 			{
 				id: "deepseek-v4.1-flash",
-				contextWindow: 999999,
+				contextWindow: null,
 				maxTokens: 512,
 				reasoning: true,
 				vision: true,
@@ -68,7 +68,7 @@ function offlineFetch(reply: (request: Request) => Response): typeof fetch {
 	});
 }
 
-test("saved capability knobs cannot advertise unverified context, reasoning or images", async () => {
+test("Go defaults apply without advertising reasoning or images", async () => {
 	await saveCustomEndpoint(draft());
 	const model = (await listAvailableModels())[0];
 	if (!model) throw new Error("No verified model");
@@ -119,17 +119,15 @@ test("explicit MCP provider authorization uses owned credentials without exposin
 	expect(JSON.stringify(await listCustomEndpoints())).not.toContain("key-sentinel");
 });
 
-test("unverified endpoint or model cannot replace the working configuration", async () => {
+test("invalid address or blank model cannot replace the working configuration", async () => {
 	await saveCustomEndpoint(draft());
 	const before = readFileSync(modelsPath(), "utf8");
-	await expect(
-		saveCustomEndpoint({ ...draft(), baseUrl: "https://example.invalid/v1" }),
-	).rejects.toThrow("verified Go endpoint");
+	await expect(saveCustomEndpoint({ ...draft(), baseUrl: "file:///tmp/models" })).rejects.toThrow();
 	const model = draft().models[0];
 	if (!model) throw new Error("No model fixture");
 	await expect(
-		saveCustomEndpoint({ ...draft(), models: [{ ...model, id: "unverified-model" }] }),
-	).rejects.toThrow("verified Go endpoint");
+		saveCustomEndpoint({ ...draft(), models: [{ ...model, id: "  " }] }),
+	).rejects.toThrow();
 	expect(readFileSync(modelsPath(), "utf8")).toBe(before);
 });
 
@@ -160,11 +158,49 @@ test("obsolete and corrupt configuration is rejected instead of read or imported
 	}
 });
 
-test("environment configuration cannot offer an unverified model", async () => {
-	process.env.OPENAI_BASE_URL = "https://example.invalid/v1";
-	process.env.OPENAI_MODEL = "unverified-model";
-	process.env.OPENAI_API_KEY = "key-sentinel";
-	expect(await listAvailableModels()).toEqual([]);
+test("Inferera discovery, save and selection use the same endpoint", async () => {
+	const baseUrl = "https://api.inferera.com/v1";
+	const mock = spyOn(globalThis, "fetch").mockImplementation(
+		offlineFetch((request) => {
+			expect(request.url).toBe(`${baseUrl}/models`);
+			return Response.json({ data: [{ id: "other" }, { id: "deepseek-v4.1-flash" }] });
+		}),
+	);
+	try {
+		const result = await probeCustomEndpoint({ baseUrl, apiKey: "key-sentinel" });
+		if (!result.ok) throw new Error(result.reason);
+		expect(result.models.map((m) => m.id)).toEqual(["other", "deepseek-v4.1-flash"]);
+		const [saved] = await saveCustomEndpoint({ ...draft(), baseUrl, models: result.models });
+		if (!saved) throw new Error("Missing saved endpoint");
+		expect((await listAvailableModels()).map((m) => m.id)).toEqual([
+			"other",
+			"deepseek-v4.1-flash",
+		]);
+		await expect(saveCustomEndpoint({ ...draft(), id: saved.id })).rejects.toThrow("new server");
+		expect(await probeCustomEndpoint({ baseUrl: "file:///tmp/models" })).toEqual({
+			ok: false,
+			reason: "invalid-url",
+		});
+		expect(mock).toHaveBeenCalledTimes(1);
+	} finally {
+		mock.mockRestore();
+	}
+});
+
+test("arbitrary Responses hosts support environment and manual IDs without discovery", async () => {
+	process.env.OPENAI_BASE_URL = "https://example.test/v1/responses";
+	process.env.OPENAI_MODEL = "org/model";
+	const [model] = draft().models;
+	if (!model) throw new Error("No fixture");
+	process.env.OPENAI_API_KEY = "environment-key";
+	await saveCustomEndpoint({
+		...draft(),
+		baseUrl: "http://localhost:8080/v1",
+		models: [{ ...model, id: "local-model" }],
+	});
+	const models = await listAvailableModels();
+	expect(models.map((m) => m.id)).toEqual(["local-model", "org/model"]);
+	for (const model of models) expect(createConfiguredModel(model, "session")).toBeDefined();
 });
 
 test("one-shot assistance uses the same SDK model and fails explicitly without configuration", async () => {

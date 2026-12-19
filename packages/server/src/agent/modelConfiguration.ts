@@ -33,15 +33,16 @@ const modelSchema = z.object({
 const endpointSchema = z.object({
 	id: z.string().min(1),
 	name: z.string().trim().min(1),
-	baseUrl: z.string().url(),
+	baseUrl: z.string().refine((url) => parseBaseUrl(url) !== null),
 	apiKey: z.string(),
-	models: z.array(modelSchema).min(1).max(500),
+	models: z.array(modelSchema).min(1),
 });
 const configSchema = z.object({ version: z.literal(1), endpoints: z.array(endpointSchema) });
 type Endpoint = z.infer<typeof endpointSchema>;
-const VERIFIED_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
-const VERIFIED_MODEL = "deepseek-v4.1-flash";
-const VERIFIED_CONTEXT_WINDOW = 1_000_000;
+const GO_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
+function defaultWindow(url: string, id: string): number {
+	return url === GO_BASE_URL && id === "deepseek-v4.1-flash" ? 1_000_000 : 128_000;
+}
 const CLIENT_USER_AGENT = "DesignRail/0.1";
 const MAX_RETRY_DELAY_MS = 16000;
 const transientFailure = retryPolicies.any(
@@ -132,6 +133,10 @@ function keyEnvironmentName(raw: string): string | undefined {
 	return match?.[1] ?? match?.[2];
 }
 
+function localWithoutKey(url: string, key: string): boolean {
+	return !key && ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
+}
+
 function keyOf(raw: string): string {
 	const name = keyEnvironmentName(raw);
 	const value = name ? process.env[name] : raw;
@@ -164,19 +169,20 @@ export function resolveProviderAuthorization(provider: string): string {
 function endpoints(): Endpoint[] {
 	const configured = readConfig().endpoints;
 	const baseUrl = process.env.OPENAI_BASE_URL;
-	const id = process.env.OPENAI_MODEL;
-	if (baseUrl && id && process.env.OPENAI_API_KEY) {
+	const id = process.env.OPENAI_MODEL?.trim();
+	if (baseUrl && id) {
 		const parsed = parseBaseUrl(baseUrl);
 		if (!parsed) throw new Error("OPENAI_BASE_URL must be a valid Responses base URL");
+		if (!process.env.OPENAI_API_KEY && !localWithoutKey(parsed, "")) return configured;
 		configured.push({
 			id: "environment",
 			name: "Configured Responses endpoint",
 			baseUrl: parsed,
-			apiKey: "$OPENAI_API_KEY",
+			apiKey: process.env.OPENAI_API_KEY ? "$OPENAI_API_KEY" : "",
 			models: [
 				{
 					id,
-					contextWindow: VERIFIED_CONTEXT_WINDOW,
+					contextWindow: defaultWindow(parsed, id),
 					maxTokens: null,
 					reasoning: false,
 					vision: false,
@@ -193,7 +199,7 @@ function wireModel(endpoint: Endpoint, model: Endpoint["models"][number]): WireM
 		id: model.id,
 		name: model.id,
 		provider: endpoint.id,
-		contextWindow: VERIFIED_CONTEXT_WINDOW,
+		contextWindow: model.contextWindow ?? defaultWindow(endpoint.baseUrl, model.id),
 		reasoning: false,
 		thinkingLevels: ["off"],
 		input: ["text"],
@@ -201,14 +207,12 @@ function wireModel(endpoint: Endpoint, model: Endpoint["models"][number]): WireM
 	};
 }
 
-function verified(endpoint: Endpoint, model: Endpoint["models"][number]): boolean {
-	return endpoint.baseUrl === VERIFIED_BASE_URL && model.id === VERIFIED_MODEL;
-}
 export function configuredProviderStatuses(): ProviderStatus[] {
 	return endpoints().map((endpoint) => {
 		let configured = false;
 		try {
-			configured = keyOf(endpoint.apiKey).length > 0;
+			configured =
+				localWithoutKey(endpoint.baseUrl, endpoint.apiKey) || keyOf(endpoint.apiKey).length > 0;
 		} catch {}
 		return {
 			id: endpoint.id,
@@ -220,9 +224,7 @@ export function configuredProviderStatuses(): ProviderStatus[] {
 }
 export async function listAvailableModels(): Promise<WireModel[]> {
 	return endpoints().flatMap((endpoint) =>
-		endpoint.models
-			.filter((model) => verified(endpoint, model))
-			.map((model) => wireModel(endpoint, model)),
+		endpoint.models.map((model) => wireModel(endpoint, model)),
 	);
 }
 export const listSettledModels = listAvailableModels;
@@ -256,25 +258,30 @@ export function createConfiguredModel(model: WireModel, sessionId: string): Mode
 		(item) =>
 			item.id === model.provider && item.models.some((candidate) => candidate.id === model.id),
 	);
-	if (
-		!endpoint?.models.some(
-			(candidate) => candidate.id === model.id && verified(endpoint, candidate),
-		)
-	)
-		throw new Error("This endpoint/model has not passed the Responses/tool gate");
+	if (!endpoint) throw new Error("Unknown endpoint or model");
+	const anonymous = localWithoutKey(endpoint.baseUrl, endpoint.apiKey);
 	return new OpenAIResponsesModel(
 		new OpenAI({
-			apiKey: keyOf(endpoint.apiKey),
+			// The SDK requires a nonempty key even when the local server needs no Authorization header.
+			apiKey: anonymous ? "local" : keyOf(endpoint.apiKey),
 			baseURL: endpoint.baseUrl,
 			maxRetries: 0,
-			defaultHeaders: { "User-Agent": CLIENT_USER_AGENT, "x-opencode-session": sessionId },
+			defaultHeaders: {
+				...(anonymous ? { Authorization: null } : {}),
+				"User-Agent": CLIENT_USER_AGENT,
+				...(endpoint.baseUrl === GO_BASE_URL ? { "x-opencode-session": sessionId } : {}),
+			},
 		}),
 		model.id,
 	);
 }
 
 export function modelContextBudget(model: Pick<WireModel, "provider" | "id">): number {
-	return VERIFIED_CONTEXT_WINDOW - modelOutputBudget(model) - 8192;
+	const window =
+		endpoints()
+			.find((e) => e.id === model.provider)
+			?.models.find((m) => m.id === model.id)?.contextWindow ?? 128_000;
+	return Math.max(1, window - modelOutputBudget(model) - 8192);
 }
 
 export function modelOutputBudget(
@@ -302,13 +309,13 @@ export async function saveCustomEndpoint(draft: CustomEndpointDraft): Promise<Cu
 	if (draft.id && !previous) throw new Error("Unknown endpoint");
 	const baseUrl = parseBaseUrl(draft.baseUrl);
 	if (!baseUrl) throw new Error("Invalid Responses base URL");
-	if (baseUrl !== VERIFIED_BASE_URL || draft.models.some((model) => model.id !== VERIFIED_MODEL))
-		throw new Error("Stage 1 supports the verified Go endpoint and deepseek-v4.1-flash model");
+	if (previous && previous.baseUrl !== baseUrl)
+		throw new Error("Add a new server to change providers");
 	const next = endpointSchema.parse({
 		...draft,
 		models: draft.models.map((model) => ({
 			...model,
-			contextWindow: VERIFIED_CONTEXT_WINDOW,
+			contextWindow: model.contextWindow ?? defaultWindow(baseUrl, model.id),
 			reasoning: false,
 			vision: false,
 			tools: true,
@@ -333,7 +340,6 @@ export async function probeCustomEndpoint(
 ): Promise<CustomEndpointProbe> {
 	const baseUrl = parseBaseUrl(request.baseUrl);
 	if (!baseUrl) return { ok: false, reason: "invalid-url" };
-	if (baseUrl !== VERIFIED_BASE_URL) return { ok: false, reason: "not-openai" };
 	const previous = request.endpointId
 		? readConfig().endpoints.find(
 				(endpoint) => endpoint.id === request.endpointId && endpoint.baseUrl === baseUrl,
@@ -341,9 +347,10 @@ export async function probeCustomEndpoint(
 		: undefined;
 	let response: Response;
 	try {
+		const key = request.apiKey ?? previous?.apiKey ?? "";
 		response = await fetch(`${baseUrl}/models`, {
 			headers: {
-				authorization: `Bearer ${keyOf(request.apiKey ?? previous?.apiKey ?? "")}`,
+				...(localWithoutKey(baseUrl, key) ? {} : { authorization: `Bearer ${keyOf(key)}` }),
 				"User-Agent": CLIENT_USER_AGENT,
 			},
 			redirect: "error",
@@ -356,18 +363,16 @@ export async function probeCustomEndpoint(
 		return { ok: false, reason: "unauthorized", status: response.status };
 	if (!response.ok) return { ok: false, reason: "not-openai", status: response.status };
 	const parsed = z
-		.object({ data: z.array(z.object({ id: z.string().min(1) })) })
+		.object({ data: z.array(z.object({ id: z.string().trim().min(1) })) })
 		.safeParse(await response.json().catch(() => null));
 	if (!parsed.success) return { ok: false, reason: "not-openai" };
-	const models = [...new Set(parsed.data.data.map((model) => model.id))]
-		.filter((id) => id === VERIFIED_MODEL)
-		.map((id) => ({
-			id,
-			contextWindow: null,
-			maxTokens: null,
-			reasoning: null,
-			vision: null,
-			tools: null,
-		}));
+	const models = [...new Set(parsed.data.data.map((model) => model.id))].map((id) => ({
+		id,
+		contextWindow: null,
+		maxTokens: null,
+		reasoning: null,
+		vision: null,
+		tools: null,
+	}));
 	return models.length ? { ok: true, baseUrl, models } : { ok: false, reason: "no-models" };
 }
