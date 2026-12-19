@@ -95,13 +95,20 @@ export function creationBranchReserved(projectId: string, branch: string): boole
 	);
 }
 
+export function repointLocalBase(ref: string, from: string, to: string): string {
+	if (ref === `refs/heads/${from}`) return `refs/heads/${to}`;
+	return ref === from ? to : ref;
+}
+
 export function repointCreationBases(projectId: string, from: string, to: string): void {
 	const all = loadWorkspaceCreations();
 	const changed = all.filter(
-		(record) => record.projectId === projectId && record.baseBranch === from,
+		(record) =>
+			record.projectId === projectId &&
+			repointLocalBase(record.baseBranch, from, to) !== record.baseBranch,
 	);
 	if (changed.length === 0) return;
-	for (const record of changed) record.baseBranch = to;
+	for (const record of changed) record.baseBranch = repointLocalBase(record.baseBranch, from, to);
 	saveWorkspaceCreations(all);
 	for (const record of changed) emitCreation({ kind: "changed", creation: creationView(record) });
 }

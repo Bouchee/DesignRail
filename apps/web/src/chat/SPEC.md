@@ -449,7 +449,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   `started` (`followContinuation`, once, through `openWorkspace` — a follow a reconnect overtook is armed
   again and followed on the connection that overtook it), and a failure is told once. A Retry from the
   card (`requestContinuation`) registers the new operation as initiated, so this client follows it like
-  the original gesture.
+  the original gesture. A started destination remains openable when delivery failed or cannot be verified.
+  The card displays the corresponding delivery status after reconnection.
 
 Row/step ids are stable across streaming snapshots (the outer run's first atomic-step id, each thinking
 block's message-anchored index, and each tool's own id — pi appends, never reorders), so fold state survives

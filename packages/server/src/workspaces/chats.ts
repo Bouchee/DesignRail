@@ -183,8 +183,14 @@ export function recordChatContinuation(id: string, link: ChatContinuationLink): 
 		throw new CodedError("NOT_A_CHAT", `Not a chat without a project: ${id}`);
 	}
 	const links = workspace.continuedTo ?? [];
-	if (links.some((candidate) => candidate.workspaceId === link.workspaceId)) return workspace;
-	workspace.continuedTo = [...links, link];
+	const existing = links.find((candidate) => candidate.workspaceId === link.workspaceId);
+	if (existing) {
+		if (existing.operationId !== link.operationId || existing.firstMessage || !link.firstMessage)
+			return workspace;
+		existing.firstMessage = link.firstMessage;
+	} else {
+		workspace.continuedTo = [...links, link];
+	}
 	saveWorkspaces(all);
 	publishers?.workspace({ kind: "updated", workspace });
 	return workspace;

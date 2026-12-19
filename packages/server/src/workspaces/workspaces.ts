@@ -10,6 +10,7 @@ import {
 	type OpenBranchReview,
 	type Project,
 	type SubagentOverride,
+	shortBranchRef,
 	type Workspace,
 } from "@thinkrail/contracts";
 import { seedArtifactsDir } from "@thinkrail/shared/artifactsDir";
@@ -45,7 +46,12 @@ import {
 	isChatsContainer,
 	isChatWorkspace,
 } from "./chats";
-import { creationBranchReserved, creationRecords, repointCreationBases } from "./creationRecords";
+import {
+	creationBranchReserved,
+	creationRecords,
+	repointCreationBases,
+	repointLocalBase,
+} from "./creationRecords";
 import { gitWorktreeEntries } from "./worktreeRegistry";
 
 const log = logger("workspaces");
@@ -304,12 +310,12 @@ export function planManagedWorkspace(
 	let baseBranch: string;
 	if (base) baseBranch = base;
 	else {
-		const head = git(project.path, ["rev-parse", "--abbrev-ref", "HEAD"], {
+		const head = git(project.path, ["symbolic-ref", "HEAD"], {
 			action: "read the current branch",
 		});
 		baseBranch = head.ok ? head.out : "HEAD";
 	}
-	assertSafeRef(baseBranch);
+	assertSafeRef(shortBranchRef(baseBranch));
 	return {
 		project,
 		name: displayName ?? branch,
@@ -654,14 +660,14 @@ export function renameWorkspace(
 	const repointed: Workspace[] = [];
 	if (branchChanged) {
 		for (const w of all) {
-			if (w.projectId !== target.projectId || w.id === target.id) continue;
-			const changed = w.baseBranch === ws.branch || w.diffBase === ws.branch;
-			if (w.baseBranch === ws.branch) w.baseBranch = branch;
-			if (w.diffBase === ws.branch) w.diffBase = branch;
-			if (changed) repointed.push(w);
+			if (w.projectId !== target.projectId) continue;
+			const before = w.baseBranch;
+			const beforeDiff = w.diffBase;
+			w.baseBranch = repointLocalBase(before, ws.branch, branch);
+			if (beforeDiff) w.diffBase = repointLocalBase(beforeDiff, ws.branch, branch);
+			if (w.id !== target.id && (before !== w.baseBranch || beforeDiff !== w.diffBase))
+				repointed.push(w);
 		}
-		if (target.baseBranch === ws.branch) target.baseBranch = branch;
-		if (target.diffBase === ws.branch) target.diffBase = branch;
 	}
 	target.name = displayName;
 	if (branchChanged) delete target.review;
@@ -731,7 +737,7 @@ export function setWorkspaceDiffBase(id: string, ref: string | null): Workspace 
 	assertNotChatWorkspace(ws, "given a diff base");
 	const wanted = ref?.trim();
 	if (ref !== null && !wanted) throw new Error("A diff base must be a ref or null");
-	if (wanted) assertSafeRef(wanted);
+	if (wanted) assertSafeRef(shortBranchRef(wanted));
 	if (!wanted || wanted === ws.baseBranch) delete ws.diffBase;
 	else ws.diffBase = wanted;
 	saveWorkspaces(all);

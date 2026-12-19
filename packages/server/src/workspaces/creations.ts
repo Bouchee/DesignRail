@@ -11,6 +11,7 @@ import type {
 	WorkspaceKickoff,
 	WsErrorCode,
 } from "@thinkrail/contracts";
+import { shortBranchRef } from "@thinkrail/contracts";
 import { CodedError, errorCodeOf } from "@thinkrail/shared/codedError";
 import {
 	git,
@@ -205,24 +206,26 @@ function progressFeed(id: string) {
 }
 
 async function ensureBaseFetched(project: Project, baseBranch: string, signal: AbortSignal) {
+	if (baseBranch.startsWith("refs/heads/")) return baseBranch;
+	const shortRef = shortBranchRef(baseBranch);
 	const remotes = listRemotes(project.path);
-	const remoteName = remoteNameOf(baseBranch, remotes);
-	const baseMissing = () => remoteRefOid(project.path, baseBranch) === null;
+	const remoteName = remoteNameOf(shortRef, remotes);
+	const baseMissing = () => remoteRefOid(project.path, shortRef) === null;
 	if (remoteName && baseMissing()) {
 		const fetched = await gitAsync(
 			project.path,
-			["fetch", remoteName, "--", baseBranch.slice(`${remoteName}/`.length)],
+			["fetch", remoteName, "--", shortRef.slice(`${remoteName}/`.length)],
 			{ network: true, signal },
 		);
 		if (signal.aborted) throw new CreationAborted();
 		if (baseMissing())
 			throw new Error(
 				fetched.ok
-					? `Could not fetch ${baseBranch}: ${remoteName} does not map it into refs/remotes — check remote.${remoteName}.fetch`
-					: `Could not fetch ${baseBranch}: ${fetched.err || "git wrote no error output"}`,
+					? `Could not fetch ${shortRef}: ${remoteName} does not map it into refs/remotes — check remote.${remoteName}.fetch`
+					: `Could not fetch ${shortRef}: ${fetched.err || "git wrote no error output"}`,
 			);
 	}
-	return remoteTrackingRef(baseBranch, remotes) ?? baseBranch;
+	return remoteTrackingRef(shortRef, remotes) ?? baseBranch;
 }
 
 interface CleanupResult {

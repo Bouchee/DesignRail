@@ -313,7 +313,7 @@ export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandbo
 			name: "bash",
 			description: sandbox
 				? "In Sandbox mode, run bare pwd directly or request approval for rm -- <relative-file> to delete one regular worktree file. Other command forms are rejected. Supported commands have a maximum one-second timeout."
-				: "Run a shell command in the assigned worktree without a confirmation prompt. Host permissions and guardrails apply.",
+				: `Run a shell command in the assigned worktree without a confirmation prompt. Host permissions and guardrails apply. Combined stdout and stderr are truncated after ${OUTPUT_LIMIT} bytes. Redirect verbose output to a file for full logs.`,
 			parameters: bash.parameters,
 			inputGuardrails: [bash.guardrail],
 			needsApproval: sandbox
@@ -346,18 +346,14 @@ export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandbo
 					{
 						cwd: grant.cwd,
 						env: toolEnvironment(modelKeys),
-						maxOutputBytes: 32768,
+						maxOutputBytes: OUTPUT_LIMIT,
+						onOutputLimit: "truncate",
 						signal,
 						timeoutMs,
 					},
 				);
 				grant.assertActive();
-				return {
-					...result,
-					isError: !result.ok,
-					out: result.out.slice(0, 32768),
-					err: result.err.slice(0, 32768),
-				};
+				return { ...result, isError: !result.ok };
 			},
 		}),
 		tool({

@@ -447,10 +447,11 @@ for Git diagnostics and reasons the client cannot interpret.
   actually left behind, served by **`workspace.turns`** and pushed on **`turn.changed`**,
   `TURN_CHANGES_PROTOCOL_VERSION` = v80),
   **`GitCommit`** (a commit row of the scope menu's list), and **`BranchList`**: `remote` remains the
-  canonical full-ref string list, while optional host-authored `remoteGroups` carries each configured
+  list of remote-qualified short names (`origin/main`), while optional host-authored `remoteGroups` carries each configured
   remote and its `{ ref, branch }` rows for two-layer presentation. The field is additive so a newer UI
   falls back to full refs against an older host; a `null` remote group preserves tracking refs whose
-  configuration was removed without inventing ownership in the browser. The two meanings of a workspace's base are
+  configuration was removed without inventing ownership in the browser. The catalog default and picker
+  selections carry the complete Git ref. Only detached HEAD uses `HEAD`. The two meanings of a workspace's base are
   **two fields**: `Workspace.baseBranch` is *creation provenance* (the ref the worktree was cut from — what
   the receipt's `branch · from baseBranch` shows; for a **user-owned** workspace, whose provenance isn't
   ThinkRail's to claim, it is the repo default as the *initial* review target and the UI shows no `from`)
@@ -919,7 +920,8 @@ for Git diagnostics and reasons the client cannot interpret.
   **`continuationStatus`** (`{ operationId }` → `ChatContinuation` — the host-owned phases `requested →
   summarizing → creating → started | failed | lost` with the created `workspaceId` / `sessionId` and
   `firstMessage: sent | failed` reported apart; after a restart a linked operation answers `started`
-  from its `continuedTo` link, any other `CONTINUATION_UNKNOWN`; the same shape rides the scoped
+  with the recorded delivery outcome. For a link without a receipt the host checks the matching handoff
+  in the target session. An unavailable target leaves `firstMessage` unset. A missing link returns `CONTINUATION_UNKNOWN`; the same shape rides the scoped
   `chat.continuation` push); the custom messages **`continue-in-workspace-request`** (`ContinueInWorkspaceRequestDetails`,
   the host's card in the source chat) and **`chat-handoff`** (`ChatHandoffDetails`: the clamped summary
   — `CHAT_HANDOFF_SUMMARY_MAX_LENGTH` — plus the source chat, the new chat's first message); and

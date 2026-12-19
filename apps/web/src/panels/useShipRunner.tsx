@@ -4,6 +4,7 @@ import {
 	RiTerminalBoxLine as Terminal,
 } from "@remixicon/react";
 import type { OpenBranchReview, OpenPrResult, PrBodySource, Workspace } from "@thinkrail/contracts";
+import { originBaseBranch } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import {
@@ -356,7 +357,7 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 	};
 
 	const review = options.review ?? null;
-	const base = workspace?.baseBranch.replace(/^origin\//, "") ?? "";
+	const base = originBaseBranch(workspace?.baseBranch ?? "");
 
 	const reviewAction = (
 		id: "ready" | "reopen",

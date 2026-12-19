@@ -7,8 +7,15 @@ import { E2E_DATA_DIR } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
 
-for (const completed of [true, false]) {
-	test(`a stored continuation ${completed ? "restores its completed status after reload" : "reports a lost operation and sends Retry"}`, async ({
+const deliveryText = {
+	sent: "Continued in a new workspace.",
+	failed: "The workspace and chat exist, but the handoff could not be delivered.",
+	unconfirmed: "The workspace and chat were created. Handoff delivery could not be verified.",
+};
+
+for (const firstMessage of ["sent", "failed", "unconfirmed", undefined] as const) {
+	const completed = firstMessage !== undefined;
+	test(`a stored continuation ${completed ? `restores ${firstMessage} delivery after reload` : "reports a lost operation and sends Retry"}`, async ({
 		page,
 	}) => {
 		const retries: { workspaceId: string; projectId: string }[] = [];
@@ -70,7 +77,9 @@ for (const completed of [true, false]) {
 										operationId,
 										projectId: destination.projectId,
 										workspaceId: destination.id,
-										sessionId: target.sessionId,
+										sessionId:
+											firstMessage === "unconfirmed" ? "missing-session" : target.sessionId,
+										...(firstMessage === "unconfirmed" ? {} : { firstMessage }),
 									},
 								],
 							}
@@ -89,8 +98,13 @@ for (const completed of [true, false]) {
 			await expect(card).toHaveAttribute("data-phase", completed ? "started" : "lost");
 			await page.reload();
 			await expect(card).toHaveAttribute("data-phase", completed ? "started" : "lost");
-			if (completed) await expect(card.getByTestId("continuation-open")).toBeVisible();
-			else {
+			if (completed) {
+				await expect(card.getByTestId("continuation-status")).toHaveText(
+					deliveryText[firstMessage],
+				);
+				expect(retries).toHaveLength(0);
+				await expect(card.getByTestId("continuation-open")).toBeVisible();
+			} else {
 				await card.getByTestId("continuation-retry").click();
 				await expect
 					.poll(() => retries)

@@ -1,4 +1,5 @@
 import { RiGitBranchLine as GitBranch, RiLoader4Line as Loader2 } from "@remixicon/react";
+import { shortBranchRef } from "@thinkrail/contracts";
 import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
 import { useT } from "@thinkrail/locales/react";
 import type { ReactNode } from "react";
@@ -55,7 +56,10 @@ export function StartWorkspaceCard({
 	const WorkspaceName = actions?.WorkspaceName;
 	const meta = started
 		? [
-				t("tools.startWorkspace.branchFrom", { branch: started.branch, base: started.baseBranch }),
+				t("tools.startWorkspace.branchFrom", {
+					branch: started.branch,
+					base: shortBranchRef(started.baseBranch),
+				}),
 				started.model ? `${started.model} · ${started.effort}` : null,
 			].filter(Boolean)
 		: [];

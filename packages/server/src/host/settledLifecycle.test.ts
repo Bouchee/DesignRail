@@ -191,6 +191,10 @@ test("a base on a non-origin remote still counts as the base branch", async () =
 	const base = { worktreePath: repo, branch: "main" };
 	expect(onBaseBranch({ ...base, baseBranch: "upstream/main" })).toBe(true);
 	expect(onBaseBranch({ ...base, baseBranch: "fork/main" })).toBe(false);
+	git(repo, "remote", "add", "origin/team", repo);
+	const nested = { ...base, baseBranch: "refs/remotes/origin/team/main" };
+	expect(onBaseBranch(nested)).toBe(true);
+	expect(onBaseBranch({ ...nested, branch: "team/main" })).toBe(false);
 	expect(
 		await findWorkspaceReviewOutcome(row({ ...base, baseBranch: "upstream/main" }), {
 			fresh: true,

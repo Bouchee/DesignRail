@@ -27,8 +27,9 @@ beforeEach(() => {
 		join(dataDir, "workspaces.json"),
 		JSON.stringify([
 			ws("w-base", "p1", { baseBranch: "origin/main" }),
-			ws("w-repointed", "p1", { baseBranch: "main", diffBase: "origin/main" }),
+			ws("w-repointed", "p1", { baseBranch: "main", diffBase: "refs/remotes/origin/main" }),
 			ws("w-away", "p1", { baseBranch: "origin/main", diffBase: "release" }),
+			ws("w-local", "p1", { baseBranch: "refs/heads/origin/main" }),
 			ws("w-other-ref", "p1", {}),
 			ws("w-other-project", "p2", { baseBranch: "origin/main" }),
 		]),
@@ -46,7 +47,7 @@ test("nudges exactly the project's workspaces whose diff base is the moved ref, 
 	const frames: WorkspaceFsChangedPayload[] = [];
 	setFsNudgePublisher((payload) => frames.push(payload));
 
-	nudgeBaseRefWorkspaces("p1", "origin/main");
+	nudgeBaseRefWorkspaces("p1", "refs/remotes/origin/main");
 
 	expect(frames).toEqual([
 		{ workspaceId: "w-base", paths: [], truncated: false, skillChange: "none" },

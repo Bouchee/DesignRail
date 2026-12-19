@@ -18,6 +18,7 @@ import {
 } from "@remixicon/react";
 import {
 	type OpenBranchReview,
+	originBaseBranch,
 	REVIEW_ACTIONS_PROTOCOL_VERSION,
 	type Workspace,
 } from "@thinkrail/contracts";
@@ -223,7 +224,7 @@ function ShipSegments({
 	const model = shipActions(t, {
 		status,
 		review,
-		base: workspace.baseBranch.replace(/^origin\//, ""),
+		base: originBaseBranch(workspace.baseBranch),
 		canSettle: canSettleWorkspace(protocolVersion, workspace),
 		settled,
 		removable: !isDefaultWorkspace(workspace),

@@ -346,8 +346,8 @@ test("approval receipts replay before client hydration after restart without rep
 	const model = useSdkTestModel([
 		modelResponse([
 			functionCall(
-				"bash",
-				{ command: "printf once >> receipt.txt", timeoutMs: 10000 },
+				"apply_patch",
+				{ path: "receipt.txt", original: null, diff: "+once" },
 				{ callId: "durable-effect" },
 			),
 		]),
@@ -373,10 +373,12 @@ test("approval receipts replay before client hydration after restart without rep
 		)) as CreateSessionResult;
 		const prompt = handleRequest(
 			"session.prompt",
-			{ sessionId: created.sessionId, text: "Run the command once", messageId: "receipt-input" },
+			{ sessionId: created.sessionId, text: "Create receipt.txt once", messageId: "receipt-input" },
 			CTX,
 		);
 		const request = await approval;
+		const receipt = join(workspace.worktreePath, "receipt.txt");
+		expect(existsSync(receipt)).toBe(false);
 		if (
 			request.kind !== "confirm" ||
 			!request.runId ||
@@ -400,9 +402,11 @@ test("approval receipts replay before client hydration after restart without rep
 		}
 		expect(getSessionState(created.sessionId).completion?.outcome).toBe("succeeded");
 		await prompt;
+		expect(readFileSync(receipt, "utf8").trimEnd()).toBe("once");
+		writeFileSync(receipt, "edited after approval");
 		disposeAllSessions();
 		expect(await handleRequest("session.extUiReply", { response }, CTX)).toEqual({ ok: true });
-		expect(readFileSync(join(workspace.worktreePath, "receipt.txt"), "utf8")).toBe("once");
+		expect(readFileSync(receipt, "utf8")).toBe("edited after approval");
 		expect(model.calls).toHaveLength(2);
 		await expect(
 			handleRequest("session.extUiReply", { response: { ...response, value: false } }, CTX),
@@ -423,7 +427,7 @@ test("approval receipts replay before client hydration after restart without rep
 		await expect(handleRequest("session.extUiReply", { response }, CTX)).rejects.toThrow(
 			"Unknown workspace",
 		);
-		expect(readFileSync(join(workspace.worktreePath, "receipt.txt"), "utf8")).toBe("once");
+		expect(readFileSync(receipt, "utf8")).toBe("edited after approval");
 		model.assertComplete();
 	} finally {
 		setExtUiPublisher(() => {});
@@ -1078,7 +1082,12 @@ test("base branch previews read committed templates and admitted skills without 
 	git(repo, "update-ref", "refs/heads/origin/release", checkout);
 	writeFileSync(join(templateDir, "release.md"), "Uncommitted template");
 
-	const scope = { projectId: "p1", baseRef: "origin/release" };
+	const scope = { projectId: "p1", baseRef: "refs/remotes/origin/release" };
+	const local = { ...scope, baseRef: "refs/heads/origin/release" };
+	expect(await handleRequest("template.get", { ...local, name: "release" }, CTX)).toMatchObject({
+		content: "Checkout template",
+		filePath: `${checkout}:.designrail/prompts/release.md`,
+	});
 	const templates = (await handleRequest("template.list", scope, CTX)) as {
 		templates: TemplateInfo[];
 	};
@@ -1118,9 +1127,9 @@ test("base branch previews read committed templates and admitted skills without 
 			}),
 		}),
 	);
-	expect(
-		await handleRequest("skill.list", { projectId: "p1", baseRef: "main" }, CTX),
-	).not.toContainEqual(expect.objectContaining({ name: "skill:branch-reader" }));
+	expect(await handleRequest("skill.list", local, CTX)).not.toContainEqual(
+		expect.objectContaining({ name: "skill:branch-reader" }),
+	);
 	await expect(
 		handleRequest("template.list", { ...scope, baseRef: "origin/missing" }, CTX),
 	).rejects.toThrow("Base branch is unavailable");

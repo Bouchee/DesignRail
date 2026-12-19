@@ -526,7 +526,9 @@ function ContinuationRequestCard({ details }: { details: ContinueInWorkspaceRequ
 					: phase === "started"
 						? continuation?.firstMessage === "failed"
 							? t("chat.turn.continuation.startedNoMessage")
-							: t("chat.turn.continuation.started")
+							: continuation?.firstMessage === "sent"
+								? t("chat.turn.continuation.started")
+								: t("chat.turn.continuation.unconfirmed")
 						: phase === "lost"
 							? t("chat.turn.continuation.lost")
 							: t("chat.turn.continuation.failed", { reason: continuation?.reason ?? "" });

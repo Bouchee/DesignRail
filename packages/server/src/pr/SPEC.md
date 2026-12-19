@@ -66,6 +66,8 @@ remote base before the dirty-file read or push**: it pushes and opens against `o
 fail to identify its PR target. A remote-tracking ref that outlived its remote configuration is rejected
 on the same side. The error directs the user to open it manually or create from a local/`origin` base;
 cross-repository fork PR creation is future scope, not guessed from string prefixes.
+A qualified local base retains its entire branch name, including a leading `origin/`.
+A qualified tracking base uses its remote owner for the guard and strips `origin/` for provider calls.
 The next guard rejects when the branch **IS its base** (`onBaseBranch`: the base with `origin/` or any
 configured remote's prefix removed equals `ws.branch`, so `main` on an `upstream/main` base counts; still
 before the origin check or any push): the Default workspace's cwd is the project's own checkout, so

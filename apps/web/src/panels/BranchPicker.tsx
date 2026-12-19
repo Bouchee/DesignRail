@@ -4,7 +4,7 @@ import {
 	RiGitBranchLine as GitBranch,
 	RiRefreshLine as RefreshCw,
 } from "@remixicon/react";
-import type { BranchList } from "@thinkrail/contracts";
+import { type BranchList, shortBranchRef } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import {
@@ -47,22 +47,34 @@ export function BranchPicker({
 	const remote = remoteBranchPresentation(branches);
 	const local = branches?.local ?? [];
 	const defaultBranch = branches?.defaultBranch;
+	const selectedRef =
+		selected.startsWith("refs/") || !branches
+			? selected
+			: branches.remote.includes(selected)
+				? `refs/remotes/${selected}`
+				: `refs/heads/${selected}`;
+	const shortSelected = shortBranchRef(selected);
+	const selectedLabel =
+		local.includes(shortSelected) && branches?.remote.includes(shortSelected)
+			? selectedRef
+			: shortSelected;
 	const localOnly = branches !== null && !failed && !hasRemoteBranches(remote);
 
-	const renderItem = (ref: string, label = ref) => (
+	const renderItem = (ref: string, label = shortBranchRef(ref)) => (
 		<CommandItem
 			key={ref}
 			value={ref}
 			data-testid="branch-option"
-			data-branch={ref}
-			data-active={ref === selected ? true : undefined}
+			data-branch={shortBranchRef(ref)}
+			data-ref={ref}
+			data-active={ref === selectedRef ? true : undefined}
 			onSelect={() => {
 				onSelect(ref);
 				setOpen(false);
 			}}
 		>
 			<span className="flex w-14 shrink-0 justify-center">
-				{ref === selected ? <Check className="size-14 text-primary" /> : null}
+				{ref === selectedRef ? <Check className="size-14 text-primary" /> : null}
 			</span>
 			<GitBranch className="size-14 shrink-0 text-text-muted" />
 			<span className="truncate tr-text-metadata">{label}</span>
@@ -94,7 +106,9 @@ export function BranchPicker({
 						className="min-w-0 max-w-full"
 					>
 						{label ? <span className="shrink-0">{label}</span> : null}
-						<span className="truncate">{selected || t("panels.branchPicker.placeholder")}</span>
+						<span className="truncate">
+							{selectedLabel || t("panels.branchPicker.placeholder")}
+						</span>
 						{localOnly ? (
 							<span data-testid="branch-local-only" className="shrink-0">
 								{t("panels.branchPicker.localOnly")}
@@ -107,7 +121,7 @@ export function BranchPicker({
 					<GitBranch className="size-14 shrink-0 text-text-muted" />
 					<span className="shrink-0 text-text-muted tr-text-metadata">{label}</span>
 					<span className="truncate text-text-muted tr-text-metadata">
-						{selected || t("panels.branchPicker.placeholder")}
+						{selectedLabel || t("panels.branchPicker.placeholder")}
 					</span>
 					{localOnly ? (
 						<span
@@ -154,19 +168,21 @@ export function BranchPicker({
 											heading={group.remote ?? t("panels.branchPicker.otherRemote")}
 											className="pl-8"
 										>
-											{group.branches.map(({ ref, branch }) => renderItem(ref, branch))}
+											{group.branches.map(({ ref, branch }) =>
+												renderItem(`refs/remotes/${ref}`, branch),
+											)}
 										</CommandGroup>
 									))}
 								</CommandGroup>
 							) : null
 						) : remote.refs.length > 0 ? (
 							<CommandGroup heading={t("panels.branchPicker.remote")}>
-								{remote.refs.map((ref) => renderItem(ref))}
+								{remote.refs.map((ref) => renderItem(`refs/remotes/${ref}`))}
 							</CommandGroup>
 						) : null}
 						{local.length > 0 ? (
 							<CommandGroup heading={t("panels.branchPicker.local")}>
-								{local.map((ref) => renderItem(ref))}
+								{local.map((ref) => renderItem(`refs/heads/${ref}`))}
 							</CommandGroup>
 						) : null}
 					</CommandList>

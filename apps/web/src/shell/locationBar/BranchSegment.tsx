@@ -10,6 +10,7 @@ import {
 	RiGitPullRequestLine as PullRequest,
 } from "@remixicon/react";
 import type { OpenBranchReview, ReviewChecks, Workspace } from "@thinkrail/contracts";
+import { shortBranchRef } from "@thinkrail/contracts";
 import { T, type Translator, useT } from "@thinkrail/locales/react";
 import { buttonVariants, IconButton } from "@thinkrail/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
@@ -135,7 +136,7 @@ export function BranchSegment({
 							<span className="truncate">
 								<T
 									i18nKey="shell.location.branch.fromBase"
-									values={{ base: workspace.baseBranch }}
+									values={{ base: shortBranchRef(workspace.baseBranch) }}
 									components={[<span key="base" data-testid="scope-base" />]}
 								/>
 							</span>
@@ -213,7 +214,7 @@ export function BranchSegment({
 				</Row>
 				{userOwned ? null : (
 					<Row label={t("shell.location.branch.basedOn")}>
-						<span className="truncate tr-code-text">{workspace.baseBranch}</span>
+						<span className="truncate tr-code-text">{shortBranchRef(workspace.baseBranch)}</span>
 					</Row>
 				)}
 				<Row label={t("shell.location.branch.compareTo")}>

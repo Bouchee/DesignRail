@@ -1,4 +1,4 @@
-import type { WorkspaceFsChangedPayload } from "@thinkrail/contracts";
+import { shortBranchRef, type WorkspaceFsChangedPayload } from "@thinkrail/contracts";
 import { diffBaseRef } from "../git";
 import { listWorkspaceRecords } from "../workspaces";
 
@@ -13,7 +13,8 @@ export function setFsNudgePublisher(publisher: FsNudgePublisher | null): void {
 export function nudgeBaseRefWorkspaces(projectId: string, ref: string): void {
 	if (!publish) return;
 	for (const ws of listWorkspaceRecords(projectId)) {
-		if (diffBaseRef(ws) === ref)
+		const base = diffBaseRef(ws);
+		if (!base.startsWith("refs/heads/") && shortBranchRef(base) === shortBranchRef(ref))
 			publish({ workspaceId: ws.id, paths: [], truncated: false, skillChange: "none" });
 	}
 }
