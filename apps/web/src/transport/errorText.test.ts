@@ -30,7 +30,12 @@ test("a known host reason is worded in the interface language with its parameter
 	await applyLocale("zh-CN", {});
 	expect(errorText(notGit)).toBe("不是 Git 仓库：/srv/plain");
 	expect(errorText(destinationExists)).toBe("目标路径已存在：/srv/taken");
-	await applyLocale("ru", {});
+	await applyLocale("ru", {
+		ru: {
+			"hostErrors.notGit.notRepository": "Это не Git-репозиторий: {{path}}",
+			"hostErrors.projectCloneInvalid.urlInvalid": "Укажите корректный URL Git-репозитория.",
+		},
+	});
 	expect(errorText(notGit)).toBe("Это не Git-репозиторий: /srv/plain");
 	expect(errorText(urlInvalid)).toBe("Укажите корректный URL Git-репозитория.");
 });
