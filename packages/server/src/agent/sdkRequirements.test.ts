@@ -68,7 +68,10 @@ elif command == "apply":
         exit(3)
     presentation = draft["test_presentation"]
     state.write_text(presentation)
-    result.update(reason="required_user", presentation=frozen())
+    shown = frozen()
+    if "assessment" in draft:
+        shown["assessment"] = draft["assessment"]
+    result.update(reason="required_user", presentation=shown)
 elif command == "resume":
     result.update(reason="required_user", presentation=frozen())
 elif command == "decide":
@@ -316,6 +319,70 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 			"requirements_prepare",
 		);
 		expect(executionLog()).toHaveLength(count);
+	},
+);
+
+test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
+	"frozenReview groups duplicate findings, keeps distinct items and shows Chinese confirmation prompt",
+	async () => {
+		const skills = join(root, "data", "skills");
+		install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+		install(skills, "json-exporter", "json_exporter.py", "");
+		const r1 = `requirement-${"a".repeat(32)}`;
+		const r2 = `requirement-${"b".repeat(32)}`;
+		const r3 = `requirement-${"c".repeat(32)}`;
+		const message = "该任务书需求已经提交，但仍处于 provisional 状态。";
+		const assessment = {
+			issues: [
+				{
+					code: "brief_context_unavailable",
+					message: "未提供可用的任务书上下文，本次只执行结构检查。",
+				},
+			],
+			findings: [
+				{ type: "unconfirmed_requirement", requirement_ids: [r1], message },
+				{ type: "unconfirmed_requirement", requirement_ids: [r2, r1], message },
+				{ type: "unresolved_value", requirement_ids: [r3], message: "存在未解析数值。" },
+				{ type: "other_type", requirement_ids: [r3], message },
+				{ requirement_ids: [r1], message: "缺少 type 的检查项。" },
+				{ type: "unconfirmed_requirement", message: "缺少 requirement_ids 的检查项。" },
+			],
+		};
+		const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+		await turn(
+			sessionId,
+			"Review the brief",
+			call("prepare", prepare),
+			call("apply", { draft_json: JSON.stringify({ test_presentation: p1, assessment }) }),
+		);
+		const record = readSessionRecord(sessionId);
+		const reply = record?.messages.find(
+			(entry) => entry.id === record.requirements?.displayed?.messageId,
+		);
+		const text =
+			reply?.role === "assistant"
+				? reply.content
+						.filter((part) => part.type === "text")
+						.map((part) => part.text)
+						.join("\n")
+				: "";
+		const lines = text.split("\n");
+		expect(
+			lines.filter(
+				(line) => line === `- **Check** · 未提供可用的任务书上下文，本次只执行结构检查。`,
+			),
+		).toHaveLength(1);
+		expect(lines.filter((line) => line.startsWith(`- **Check** · ${message}`))).toEqual([
+			`- **Check** · ${message}（2 项：\`${r1}\`、\`${r2}\`）`,
+			`- **Check** · ${message}（\`${r3}\`）`,
+		]);
+		expect(lines).toContain(`- **Check** · 存在未解析数值。（\`${r3}\`）`);
+		expect(lines).toContain("- **Check** · 缺少 type 的检查项。");
+		expect(lines).toContain("- **Check** · 缺少 requirement\\_ids 的检查项。");
+		expect(text).toContain(
+			"回复“确认”或“I confirm the displayed requirements.”即可确认待确认需求，或说明需要修改的内容。",
+		);
+		expect(text).not.toContain("Reply “确认”");
 	},
 );
 

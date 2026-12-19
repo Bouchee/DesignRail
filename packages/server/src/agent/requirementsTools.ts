@@ -72,7 +72,13 @@ const presentation = z.looseObject({
 		}),
 	),
 	assessment: z.looseObject({
-		findings: z.array(z.looseObject({ message: z.string() })),
+		findings: z.array(
+			z.looseObject({
+				message: z.string(),
+				type: z.string().optional(),
+				requirement_ids: z.array(z.string()).optional(),
+			}),
+		),
 		issues: z.array(z.looseObject({ message: z.string() })),
 	}),
 });
@@ -150,8 +156,42 @@ function frozenReview(value: z.infer<typeof presentation>): WorkflowReview {
 		lines.push(
 			`- **${question.blocks_handoff ? "Blocking question" : "Open item"}** · ${inline(question.question)} · ${inline(question.detail)} · ${inline(question.next_action)}`,
 		);
-	for (const item of [...value.assessment.issues, ...value.assessment.findings])
-		lines.push(`- **Check** · ${inline(item.message)}`);
+	for (const item of value.assessment.issues) lines.push(`- **Check** · ${inline(item.message)}`);
+	const findingRows: Array<
+		| { grouped: false; message: string }
+		| { grouped: true; message: string; count: number; requirementIds: Set<string> }
+	> = [];
+	const groupedFindings = new Map<
+		string,
+		Extract<(typeof findingRows)[number], { grouped: true }>
+	>();
+	for (const item of value.assessment.findings) {
+		if (!item.type || !item.requirement_ids) {
+			findingRows.push({ grouped: false, message: item.message });
+			continue;
+		}
+		const key = JSON.stringify([item.type, item.message]);
+		let group = groupedFindings.get(key);
+		if (!group) {
+			group = { grouped: true, message: item.message, count: 0, requirementIds: new Set() };
+			groupedFindings.set(key, group);
+			findingRows.push(group);
+		}
+		group.count += 1;
+		for (const id of item.requirement_ids) group.requirementIds.add(id);
+	}
+	for (const row of findingRows) {
+		if (!row.grouped) {
+			lines.push(`- **Check** · ${inline(row.message)}`);
+			continue;
+		}
+		const ids = [...row.requirementIds]
+			.map((id) => `\`${id.replace(/\s+/gu, " ").replaceAll("`", "")}\``)
+			.join("、");
+		const suffix =
+			row.count > 1 ? `（${row.count} 项${ids ? `：${ids}` : ""}）` : ids ? `（${ids}）` : "";
+		lines.push(`- **Check** · ${inline(row.message)}${suffix}`);
+	}
 	for (const candidate of value.candidates) {
 		lines.push(
 			`- **Candidate (${inline(candidate.status)})** \`${candidate.candidate_id}\` · ${candidate.definition ? statement(candidate.definition) : inline(candidate.statement)} · ${inline(candidate.decision_needed)}`,
@@ -171,7 +211,7 @@ function frozenReview(value: z.infer<typeof presentation>): WorkflowReview {
 	) {
 		lines.push(
 			"",
-			"Reply “确认” or “I confirm the displayed requirements.” to confirm pending requirements, or describe what to change.",
+			"回复“确认”或“I confirm the displayed requirements.”即可确认待确认需求，或说明需要修改的内容。",
 		);
 	}
 	return { workflow: "requirements", id: value.presentation_id, markdown: lines.join("\n") };
