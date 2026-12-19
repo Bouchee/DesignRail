@@ -125,15 +125,17 @@ export function ModelsSettings() {
 								preferences={preferences}
 								container={container}
 							/>
-							<ThinkingSelector
-								level={level}
-								levels={model?.thinkingLevels ?? []}
-								onSelect={(defaultEffort) =>
-									void saveConfig({ defaultEffort }, t("settings.models.saveEffortFailed"))
-								}
-								disabled={saving || reading}
-								container={container}
-							/>
+							{model?.reasoning ? (
+								<ThinkingSelector
+									level={level}
+									levels={model.thinkingLevels}
+									onSelect={(defaultEffort) =>
+										void saveConfig({ defaultEffort }, t("settings.models.saveEffortFailed"))
+									}
+									disabled={saving || reading}
+									container={container}
+								/>
+							) : null}
 						</div>
 					</fieldset>
 				) : null}

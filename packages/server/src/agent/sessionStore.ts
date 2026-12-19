@@ -21,6 +21,7 @@ import {
 	AGENT_TRANSFER_CUSTOM_TYPE,
 	isAgentTransferMessage,
 	isPlanReviewOutput,
+	THINKING_LEVELS,
 } from "@thinkrail/contracts";
 import { z } from "zod";
 import { logger } from "../log";
@@ -190,7 +191,7 @@ export interface SessionRecord {
 
 const AGENT_TRANSFER: string = AGENT_TRANSFER_CUSTOM_TYPE;
 const idSchema = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
-const thinkingSchema = z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]);
+const thinkingSchema = z.enum(THINKING_LEVELS);
 const textSchema = z.object({
 	type: z.literal("text"),
 	text: z.string(),

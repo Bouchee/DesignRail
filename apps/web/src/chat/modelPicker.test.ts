@@ -76,7 +76,7 @@ describe("level tone and position", () => {
 		expect(levelTone("high")).toBe("accent");
 		expect(levelTone("xhigh")).toBe("hot");
 		expect(levelTone("max")).toBe("hot");
-		expect([...COSTLY_LEVELS]).toEqual(["xhigh", "max"]);
+		expect([...COSTLY_LEVELS]).toEqual(["xhigh", "max", "ultra", "persistent"]);
 	});
 
 	test("positions a level along the model's own scale", () => {

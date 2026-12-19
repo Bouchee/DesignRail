@@ -1,6 +1,6 @@
 import { tool } from "@openai/agents";
 import type { ThinkingLevel } from "@thinkrail/contracts";
-import { CHAT_HANDOFF_SUMMARY_MAX_LENGTH } from "@thinkrail/contracts";
+import { CHAT_HANDOFF_SUMMARY_MAX_LENGTH, THINKING_LEVELS } from "@thinkrail/contracts";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES, truncateHead } from "@thinkrail/shared/toolOutput";
 import { z } from "zod";
 
@@ -94,10 +94,7 @@ export function createWorkspaceActions(context: {
 								.describe(
 									"Verified provider/id or unique model ID; omitted uses the new-chat default.",
 								),
-							effort: z
-								.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"])
-								.nullable()
-								.optional(),
+							effort: z.enum(THINKING_LEVELS).nullable().optional(),
 							attachments: z.array(z.string()).nullable().optional(),
 						}),
 						execute: async (args) => {

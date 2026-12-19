@@ -1,13 +1,6 @@
-import type { ThinkingLevel } from "@thinkrail/contracts";
+import { THINKING_LEVELS, type ThinkingLevel } from "@thinkrail/contracts";
 
-export const THINKING_LEVELS = [
-	"off",
-	"minimal",
-	"low",
-	"medium",
-	"high",
-	"xhigh",
-] as const satisfies readonly ThinkingLevel[];
+export { THINKING_LEVELS };
 
 const levels = new Set<string>(THINKING_LEVELS);
 

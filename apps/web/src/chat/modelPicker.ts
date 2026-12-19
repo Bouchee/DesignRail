@@ -64,6 +64,8 @@ export const LEVEL_HINT = {
 	high: "chat.modelPicker.levelHint.high",
 	xhigh: "chat.modelPicker.levelHint.xhigh",
 	max: "chat.modelPicker.levelHint.max",
+	ultra: "chat.modelPicker.levelHint.ultra",
+	persistent: "chat.modelPicker.levelHint.persistent",
 } satisfies Record<ThinkingLevel, MessageKey>;
 
 export const LEVEL_LABEL = {
@@ -74,10 +76,17 @@ export const LEVEL_LABEL = {
 	high: "chat.modelPicker.level.high",
 	xhigh: "chat.modelPicker.level.xhigh",
 	max: "chat.modelPicker.level.max",
+	ultra: "chat.modelPicker.level.ultra",
+	persistent: "chat.modelPicker.level.persistent",
 } satisfies Record<ThinkingLevel, MessageKey>;
 
 /** Levels whose cost deserves a warning beside the hint (what Codex and Claude.ai flag). */
-export const COSTLY_LEVELS: ReadonlySet<ThinkingLevel> = new Set<ThinkingLevel>(["xhigh", "max"]);
+export const COSTLY_LEVELS: ReadonlySet<ThinkingLevel> = new Set<ThinkingLevel>([
+	"xhigh",
+	"max",
+	"ultra",
+	"persistent",
+]);
 
 export type LevelTone = "cool" | "accent" | "hot";
 

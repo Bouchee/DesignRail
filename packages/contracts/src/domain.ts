@@ -1,6 +1,11 @@
 import type { KeybindingOverrides } from "./keybindingChord";
 import type { MatchTier } from "./match";
-import type { SessionState, ThinkingLevel, WireModel } from "./sessionProtocol";
+import {
+	type SessionState,
+	THINKING_LEVELS,
+	type ThinkingLevel,
+	type WireModel,
+} from "./sessionProtocol";
 
 export interface SessionStateRecord {
 	sessionId: string;
@@ -505,18 +510,9 @@ export interface TodoPlan {
 
 export type DelegationRunStatus = "queued" | "running" | "completed" | "error" | "aborted";
 
-const THINKING_LEVEL_SET = {
-	off: true,
-	minimal: true,
-	low: true,
-	medium: true,
-	high: true,
-	xhigh: true,
-	max: true,
-} satisfies Record<ThinkingLevel, true>;
-
+const THINKING_LEVEL_SET = new Set<string>(THINKING_LEVELS);
 function isThinkingLevel(value: unknown): value is ThinkingLevel {
-	return typeof value === "string" && Object.hasOwn(THINKING_LEVEL_SET, value);
+	return typeof value === "string" && THINKING_LEVEL_SET.has(value);
 }
 
 const DELEGATION_RUN_STATUSES: readonly string[] = [

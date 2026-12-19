@@ -136,7 +136,9 @@ import {
 	listAvailableModels,
 	modelContextBudget,
 	modelOutputSettings,
+	modelReasoningSettings,
 	responsesClientSettings,
+	supportedLevel,
 } from "./modelConfiguration";
 import { assertCompletedPlanReviewResponse, planReviewOutput } from "./planReviewOutput";
 import {
@@ -3328,9 +3330,7 @@ async function buildSessionAgent(
 			...responsesClientSettings,
 			...modelOutputSettings(model),
 			...(directPrepare ? { toolChoice: "requirements_prepare" } : {}),
-			...(model.reasoning && thinkingLevel !== "off"
-				? { reasoning: { effort: thinkingLevel } }
-				: {}),
+			...modelReasoningSettings(model, thinkingLevel),
 		},
 	};
 	const agent = sandboxEnabled
@@ -5014,8 +5014,8 @@ export async function createSession(input: CreateSessionInput): Promise<CreateSe
 			workspaceId: input.workspaceId,
 			cwd: resolve(input.cwd),
 			model: model ?? null,
-			thinkingLevel: model?.thinkingLevels.includes(input.thinkingLevel ?? "off")
-				? (input.thinkingLevel ?? "off")
+			thinkingLevel: model
+				? supportedLevel(model.thinkingLevels, input.thinkingLevel ?? "off")
 				: "off",
 			sandbox: false,
 			eventSeq: 0,
@@ -5541,16 +5541,22 @@ export async function setSessionModel(sessionId: string, model: WireModel): Prom
 	if (!configured) throw new Error("Unknown model");
 	entry.store.update((record) => {
 		record.model = configured;
-		if (!configured.thinkingLevels.includes(record.thinkingLevel)) record.thinkingLevel = "off";
+		record.thinkingLevel = supportedLevel(configured.thinkingLevels, record.thinkingLevel);
 	});
 	return configured;
 }
-export function setSessionThinkingLevel(sessionId: string, level: ThinkingLevel): void {
+export async function setSessionThinkingLevel(
+	sessionId: string,
+	level: ThinkingLevel,
+): Promise<void> {
+	const models = await listAvailableModels();
 	const entry = mustGet(sessionId);
 	if (entry.active) throw new Error("Stop the active run before changing reasoning");
-	if (!entry.store.record.model?.thinkingLevels.includes(level))
-		throw new Error("Unsupported reasoning level");
+	const current = entry.store.record.model;
+	const configured = models.find((m) => m.provider === current?.provider && m.id === current.id);
+	if (!configured?.thinkingLevels.includes(level)) throw new Error("Unsupported reasoning level");
 	entry.store.update((record) => {
+		record.model = configured;
 		record.thinkingLevel = level;
 	});
 	emit(entry, { type: "thinking_level_changed", level });

@@ -856,6 +856,7 @@ export interface CustomEndpointModel {
 	contextWindow: number | null;
 	maxTokens: number | null;
 	reasoning: boolean | null;
+	thinkingLevels?: ThinkingLevel[] | undefined;
 	vision: boolean | null;
 	/** Whether the server says the model takes tool calls; never saved, so a listed endpoint reports null. */
 	tools: boolean | null;

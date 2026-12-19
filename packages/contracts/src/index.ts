@@ -132,6 +132,7 @@ export {
 	isSessionWorking,
 	isTranscriptMessageRole,
 	sameModel,
+	THINKING_LEVELS,
 } from "./sessionProtocol";
 export type * from "./speech";
 export {

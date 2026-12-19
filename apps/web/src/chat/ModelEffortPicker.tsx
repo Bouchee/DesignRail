@@ -145,6 +145,8 @@ const LEVEL_GLYPH: Record<ThinkingLevel, RemixiconComponentType> = {
 	high: Sparkles,
 	xhigh: Sparkle,
 	max: Fire,
+	ultra: Fire,
+	persistent: Sparkles,
 };
 
 function EffortSlider({
@@ -490,7 +492,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 								: (pillModel?.name ?? t("chat.modelPicker.selectModel"))
 						}
 						detail={defaultOption?.active ? pillModel?.name : undefined}
-						level={pillModel ? pillLevel : undefined}
+						level={pillModel?.reasoning ? pillLevel : undefined}
 						levels={pillModel?.thinkingLevels ?? []}
 						levelTestId="thinking-selector"
 					/>
@@ -597,7 +599,7 @@ export const ModelEffortPicker = forwardRef<ModelEffortPickerHandle, ModelEffort
 							)}
 						</ModelOptionList>
 					</Command>
-					{current && effortLevels.length > 0 ? (
+					{current?.reasoning && effortLevels.length > 0 ? (
 						<EffortSlider
 							model={current}
 							level={level}

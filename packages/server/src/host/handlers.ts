@@ -1180,8 +1180,8 @@ const handlers: WsHandlers = {
 		noteRecentModel(await setSessionModel(p.sessionId, p.model));
 		return { ok: true } as const;
 	},
-	"session.setThinkingLevel": (p) => {
-		setSessionThinkingLevel(p.sessionId, p.level);
+	"session.setThinkingLevel": async (p) => {
+		await setSessionThinkingLevel(p.sessionId, p.level);
 		return { ok: true } as const;
 	},
 	"session.setSandbox": (p) => {
@@ -1314,9 +1314,7 @@ const handlers: WsHandlers = {
 	"model.clampThinking": async (p) => {
 		return { level: await clampThinkingForModel({ provider: p.provider, id: p.id }, p.level) };
 	},
-	"model.refresh": () => {
-		return (() => refreshAvailableModels())();
-	},
+	"model.refresh": (p) => refreshAvailableModels(p.force),
 
 	"customEndpoints.list": () => listCustomEndpoints(),
 	"customEndpoints.probe": (p) => probeCustomEndpoint(p),

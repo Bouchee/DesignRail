@@ -110,7 +110,7 @@ test("the dialog lists local branches (no stray origin) and creates a worktree",
 	await expect(pill).toContainText("Default");
 	const effort = dialog.getByTestId("thinking-selector");
 	if ((await effort.count()) > 0) {
-		await expect(effort).toContainText(/off|minimal|low|medium|high|xhigh|max/);
+		await expect(effort).toContainText(/off|minimal|low|medium|high|xhigh|max|ultra|persistent/);
 	}
 
 	await pill.click();

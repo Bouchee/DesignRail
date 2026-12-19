@@ -882,6 +882,12 @@ A shape error raises the tool's argument error before SDK execute starts. The SD
 
 Factory service contracts carry current grants and owned application services, without a second failure callback. `sdkSessionManager.test.ts` covers invalid Skill and workspace arguments, malformed Todo/Spec JSON, nonzero commands, successful error-shaped text, and Stop during executing tools.
 
+## Model reasoning levels
+
+The host reads supported efforts per model from the configured endpoint's models response. A negative reasoning flag disables the selector. Without an explicit list, hide the selector and omit the effort parameter. Never infer a list from the model ID or a positive reasoning flag. Manual refresh updates runtime capabilities. Saving detected models persists the advertised levels.
+
+A requested level missing from the model uses the next supported level in catalog order, then the highest available. Explicit user changes must belong to the current model. The chat picker, session store and SDK use the same vocabulary. Only advertised extensions can use the SDK provider data path. See modelConfiguration.test.ts for discovery and outgoing Responses bodies.
+
 ## SDK model retry and kept tool defaults
 
 `responsesClientSettings.retry` is the only model retry owner, so root, child, summary and one-shot runs share it. A restored run rebuilds the agent and receives the runtime-only policy again. It allows five retries with exponential backoff (1 s start, ×2, 16 s cap, jitter) for network errors, HTTP 408/409/429/500/502/503/504. A provider retry-after hint sets the delay but is capped at 16 s, because the SDK otherwise waits the full hint (an hour-long quota hint would hang the turn); a hint alone does not make another status retryable. The OpenAI client keeps `maxRetries: 0`, so one owner counts attempts. The policy never sets `approveUnsafeReplay`; the SDK refuses a retry after streamed output or abort, and Stop aborts the backoff wait. After the last attempt the turn settles through the normal error record. Test-only live fixtures set `retry: { maxRetries: 0 }` to keep their request ledgers exact.

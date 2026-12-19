@@ -1,6 +1,17 @@
 import type { PlanReviewOutput } from "./domain";
 
-export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+export const THINKING_LEVELS = [
+	"off",
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+	"ultra",
+	"persistent",
+] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export type StopReason = "stop" | "length" | "toolUse" | "error" | "aborted" | "guardrail";
 
 export interface TextContent {

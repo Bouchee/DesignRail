@@ -7,13 +7,16 @@ import { assistantMessage, modelResponse, ScriptedModel } from "@openai/agents/t
 import type { CustomEndpointDraft } from "@thinkrail/contracts";
 import { z } from "zod";
 import {
+	clampThinkingForModel,
 	configureAgentModelFactory,
 	createConfiguredModel,
 	listAvailableModels,
 	listCustomEndpoints,
 	modelOutputSettings,
+	modelReasoningSettings,
 	modelsPath,
 	probeCustomEndpoint,
+	refreshAvailableModels,
 	resolveProviderAuthorization,
 	responsesClientSettings,
 	saveCustomEndpoint,
@@ -68,7 +71,7 @@ function offlineFetch(reply: (request: Request) => Response): typeof fetch {
 	});
 }
 
-test("Go defaults apply without advertising reasoning or images", async () => {
+test("a model name or reasoning flag alone does not advertise effort levels", async () => {
 	await saveCustomEndpoint(draft());
 	const model = (await listAvailableModels())[0];
 	if (!model) throw new Error("No verified model");
@@ -314,16 +317,29 @@ test("outbound SDK requests identify DesignRail and retain the application conve
 		}),
 	);
 	try {
-		for (const sessionId of ["conversation-a", "conversation-a", "conversation-b"]) {
+		for (const [sessionId, level] of [
+			["conversation-a", "medium"],
+			["conversation-a", "ultra"],
+			["conversation-b", "persistent"],
+		] as const) {
 			const agent = new Agent({
 				name: "Header fixture",
 				model: createConfiguredModel(model, sessionId),
-				modelSettings: responsesClientSettings,
+				modelSettings: {
+					...responsesClientSettings,
+					...modelReasoningSettings(
+						{ ...model, reasoning: true, thinkingLevels: ["medium", "ultra", "persistent"] },
+						level,
+					),
+				},
 			});
 			expect(
 				(await new Runner({ tracingDisabled: true }).run(agent, "check headers")).finalOutput,
 			).toBe("header fixture");
 		}
+		expect(
+			await Promise.all(requests.map(async (r) => (await r.clone().json()).reasoning)),
+		).toEqual([{ effort: "medium" }, { effort: "ultra" }, { effort: "persistent" }]);
 		await completeOnce({ prompt: "first one-shot" });
 		await completeOnce({ prompt: "second one-shot" });
 		expect(requests).toHaveLength(5);
@@ -461,4 +477,61 @@ test("public Responses adapter preserves existing output caps and headers throug
 			mock.mockRestore();
 		}
 	}
+});
+
+test("discovery reads per-model levels, refresh changes the active selection, unknown models omit effort", async () => {
+	const { baseUrl, apiKey } = draft();
+	let disable = false;
+	const mock = spyOn(globalThis, "fetch").mockImplementation(
+		offlineFetch(() =>
+			Response.json({
+				data: [
+					{
+						id: "deepseek-v4.1-flash",
+						reasoning: !disable,
+						supported_reasoning_efforts: [
+							"persistent",
+							"medium",
+							"medium",
+							"ultra",
+							"middle",
+							"none",
+						],
+					},
+					{ id: "second", thinkingLevels: ["medium", "xhigh"] },
+					{ id: "unknown-model" },
+					{ id: "disabled", reasoning: false, thinkingLevels: ["high"] },
+				],
+			}),
+		),
+	);
+	try {
+		const result = await probeCustomEndpoint({ baseUrl, apiKey: apiKey ?? "" });
+		if (!result.ok) throw new Error(result.reason);
+		await saveCustomEndpoint({ ...draft(), models: result.models });
+		const [first, second, unknown, disabled] = await listAvailableModels();
+		if (!first || !second || !unknown || !disabled) throw new Error("missing models");
+		expect(first.thinkingLevels).toEqual(["off", "medium", "ultra", "persistent"]);
+		expect(modelReasoningSettings(first, "off")).toEqual({ reasoning: { effort: "none" } });
+		expect(second.thinkingLevels).toEqual(["medium", "xhigh"]);
+		expect(unknown.thinkingLevels).toEqual(["off"]);
+		expect(modelReasoningSettings(unknown, "high")).toEqual({});
+		expect(disabled.thinkingLevels).toEqual(["off"]);
+		disable = true;
+		expect((await refreshAvailableModels(true)).models[0]?.thinkingLevels).toEqual(["off"]);
+		expect(await clampThinkingForModel(first, "medium")).toBe("off");
+	} finally {
+		mock.mockRestore();
+	}
+});
+test("model without medium uses next supported effort", async () => {
+	const endpoint = draft();
+	await saveCustomEndpoint({
+		...endpoint,
+		models: endpoint.models.map((model) => ({ ...model, thinkingLevels: ["low", "high", "max"] })),
+	});
+	const [model] = await listAvailableModels();
+	if (!model) throw new Error("missing model");
+	expect(await clampThinkingForModel(model, "medium")).toBe("high");
+	expect(modelReasoningSettings(model, "max")).toEqual({ reasoning: { effort: "max" } });
 });

@@ -17,7 +17,7 @@ import type {
 	ThinkingLevel,
 	WireModel,
 } from "@thinkrail/contracts";
-import { CUSTOM_ENDPOINT_ID_PREFIX } from "@thinkrail/contracts";
+import { CUSTOM_ENDPOINT_ID_PREFIX, THINKING_LEVELS } from "@thinkrail/contracts";
 import OpenAI from "openai";
 import { z } from "zod";
 import { dataDir } from "../persistence";
@@ -27,6 +27,7 @@ const modelSchema = z.object({
 	contextWindow: z.number().int().positive().nullable(),
 	maxTokens: z.number().int().positive().nullable(),
 	reasoning: z.boolean().nullable(),
+	thinkingLevels: z.array(z.enum(THINKING_LEVELS)).optional(),
 	vision: z.boolean().nullable(),
 	tools: z.boolean().nullable(),
 });
@@ -106,6 +107,7 @@ function commit(endpoints: Endpoint[]): void {
 	} finally {
 		rmSync(temporary, { force: true });
 	}
+	refreshed.clear();
 	publishModels?.();
 	publishListings?.();
 }
@@ -184,7 +186,7 @@ function endpoints(): Endpoint[] {
 					id,
 					contextWindow: defaultWindow(parsed, id),
 					maxTokens: null,
-					reasoning: false,
+					reasoning: null,
 					vision: false,
 					tools: true,
 				},
@@ -194,14 +196,44 @@ function endpoints(): Endpoint[] {
 	return configured;
 }
 
+// A manual refresh only overrides the active catalog. Saving endpoint settings invalidates it.
+const refreshed = new Map<string, Map<string, ThinkingLevel[]>>();
+function capabilities(choices: string[] = []) {
+	const thinkingLevels = THINKING_LEVELS.filter(
+		(level) => choices.includes(level) || (level === "off" && choices.includes("none")),
+	);
+	const reasoning = thinkingLevels.some((level) => level !== "off");
+	if (!thinkingLevels.length) thinkingLevels.push("off");
+	return { reasoning, thinkingLevels };
+}
+
+export function supportedLevel(levels: ThinkingLevel[], requested: ThinkingLevel): ThinkingLevel {
+	if (levels.includes(requested)) return requested;
+	return (
+		levels.find((level) => THINKING_LEVELS.indexOf(level) > THINKING_LEVELS.indexOf(requested)) ??
+		levels.at(-1) ??
+		"off"
+	);
+}
+
+export function modelReasoningSettings(model: WireModel, requested: ThinkingLevel): ModelSettings {
+	if (!model.reasoning) return {};
+	const level = supportedLevel(model.thinkingLevels, requested);
+	// Agents SDK 0.24 only types standard efforts. Forward advertised extensions through Responses.
+	if (level === "ultra" || level === "persistent")
+		return {
+			providerData: { ...responsesClientSettings.providerData, reasoning: { effort: level } },
+		};
+	return { reasoning: { effort: level === "off" ? "none" : level } };
+}
+
 function wireModel(endpoint: Endpoint, model: Endpoint["models"][number]): WireModel {
 	return {
 		id: model.id,
 		name: model.id,
 		provider: endpoint.id,
 		contextWindow: model.contextWindow ?? defaultWindow(endpoint.baseUrl, model.id),
-		reasoning: false,
-		thinkingLevels: ["off"],
+		...capabilities(refreshed.get(endpoint.id)?.get(model.id) ?? model.thinkingLevels),
 		input: ["text"],
 		auth: { kind: "api-key" },
 	};
@@ -228,8 +260,26 @@ export async function listAvailableModels(): Promise<WireModel[]> {
 	);
 }
 export const listSettledModels = listAvailableModels;
-export async function refreshAvailableModels(): Promise<RefreshedModels> {
-	return { models: await listAvailableModels(), complete: true };
+export async function refreshAvailableModels(force = false): Promise<RefreshedModels> {
+	let complete = true;
+	if (force)
+		await Promise.all(
+			endpoints().map(async (endpoint) => {
+				const result = await probeCustomEndpoint({
+					baseUrl: endpoint.baseUrl,
+					apiKey: endpoint.apiKey,
+				});
+				if (!result.ok) {
+					complete = false;
+					return;
+				}
+				const levels = new Map<string, ThinkingLevel[]>(endpoint.models.map(({ id }) => [id, []]));
+				for (const model of result.models)
+					if (model.thinkingLevels) levels.set(model.id, model.thinkingLevels);
+				refreshed.set(endpoint.id, levels);
+			}),
+		);
+	return { models: await listAvailableModels(), complete };
 }
 export function preferredDefaultModel(models: readonly WireModel[]): WireModel | undefined {
 	return models[0];
@@ -247,7 +297,7 @@ export async function clampThinkingForModel(
 		(item) => item.provider === model.provider && item.id === model.id,
 	);
 	if (!configured) throw new Error("Unknown model");
-	return configured.thinkingLevels.includes(level) ? level : "off";
+	return supportedLevel(configured.thinkingLevels, level);
 }
 
 export function createConfiguredModel(model: WireModel, sessionId: string): Model {
@@ -315,7 +365,7 @@ export async function saveCustomEndpoint(draft: CustomEndpointDraft): Promise<Cu
 		models: draft.models.map((model) => ({
 			...model,
 			contextWindow: model.contextWindow ?? defaultWindow(baseUrl, model.id),
-			reasoning: false,
+			reasoning: capabilities(model.thinkingLevels).reasoning,
 			vision: false,
 			tools: true,
 		})),
@@ -362,16 +412,42 @@ export async function probeCustomEndpoint(
 		return { ok: false, reason: "unauthorized", status: response.status };
 	if (!response.ok) return { ok: false, reason: "not-openai", status: response.status };
 	const parsed = z
-		.object({ data: z.array(z.object({ id: z.string().trim().min(1) })) })
+		.object({ data: z.array(z.looseObject({ id: z.string().trim().min(1) })) })
 		.safeParse(await response.json().catch(() => null));
 	if (!parsed.success) return { ok: false, reason: "not-openai" };
-	const models = [...new Set(parsed.data.data.map((model) => model.id))].map((id) => ({
-		id,
-		contextWindow: null,
-		maxTokens: null,
-		reasoning: null,
-		vision: null,
-		tools: null,
-	}));
+	const models = [...new Map(parsed.data.data.map((model) => [model.id, model])).values()].map(
+		(model) => {
+			const id = model.id;
+			const raw =
+				model.thinkingLevels ??
+				model.thinking_levels ??
+				model.supported_reasoning_efforts ??
+				model.reasoning_efforts ??
+				model.supportedReasoningEfforts ??
+				(typeof model.reasoning === "object" && model.reasoning && "efforts" in model.reasoning
+					? model.reasoning.efforts
+					: undefined);
+			const advertised =
+				model.reasoning === false
+					? []
+					: Array.isArray(raw)
+						? raw.flatMap((item) =>
+								typeof item === "string"
+									? [item]
+									: typeof item?.reasoningEffort === "string"
+										? [item.reasoningEffort]
+										: [],
+							)
+						: undefined;
+			return {
+				id,
+				contextWindow: null,
+				maxTokens: null,
+				...capabilities(advertised),
+				vision: null,
+				tools: null,
+			};
+		},
+	);
 	return models.length ? { ok: true, baseUrl, models } : { ok: false, reason: "no-models" };
 }

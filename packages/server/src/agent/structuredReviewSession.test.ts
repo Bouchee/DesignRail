@@ -116,7 +116,7 @@ async function review(model: ScriptedModel, maxTurns = 3) {
 		instructions: "Review",
 		prompt: "Fixture",
 		model: parent.model,
-		thinkingLevel: "off",
+		thinkingLevel: parent.thinkingLevel,
 		tools: ["read"],
 		maxTurns,
 	});
