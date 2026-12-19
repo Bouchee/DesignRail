@@ -162,14 +162,14 @@ test("the host's clone refusals are worded in the interface language", async ({
 	mkdirSync(taken);
 	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
 	try {
-		await wire.request("settings.update", { config: { locale: "ru" } });
+		await wire.request("settings.update", { config: { locale: "zh-CN" } });
 		const dialog = await openCloneDialog(page);
-		await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+		await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
 		await dialog.getByTestId("clone-project-parent").fill(fixture.parent);
 		await dialog.getByTestId("clone-project-url").fill("not a repository URL");
 		await dialog.getByTestId("clone-project-name").fill("taken");
 		await expect(dialog.getByTestId("clone-project-destination-error")).toHaveText(
-			`Папка назначения уже существует: ${taken}`,
+			`目标路径已存在：${taken}`,
 		);
 		await dialog.getByTestId("clone-project-name").fill("localized-error");
 		await expect(dialog.getByTestId("clone-project-path")).toHaveText(
@@ -177,7 +177,7 @@ test("the host's clone refusals are worded in the interface language", async ({
 		);
 		await dialog.getByTestId("clone-project-submit").click();
 		await expect(dialog.getByTestId("clone-project-error")).toHaveText(
-			"Укажите корректный URL Git-репозитория.",
+			"请输入有效的 Git 仓库 URL。",
 		);
 		expect(existsSync(join(fixture.parent, "localized-error"))).toBe(false);
 	} finally {

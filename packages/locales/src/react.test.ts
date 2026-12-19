@@ -9,9 +9,9 @@ test("renders English synchronously with no setup", () => {
 });
 
 test("a bundled language renders once its catalog has loaded", async () => {
-	await applyLocale("es", {});
-	expect(t("desktop.menu.edit")).toBe("Editar");
-	expect(currentLocale()).toBe("es");
+	await applyLocale("zh-CN", {});
+	expect(t("desktop.menu.edit")).toBe("编辑");
+	expect(currentLocale()).toBe("zh-CN");
 });
 
 test("a local overlay wins and missing strings fall back to English", async () => {

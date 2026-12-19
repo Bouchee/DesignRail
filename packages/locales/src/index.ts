@@ -35,9 +35,6 @@ export const DESKTOP_DIALOG_KEYS = [
 ] as const satisfies readonly (keyof EnglishCatalog)[];
 
 const TRANSLATIONS: Readonly<Record<string, URL>> = {
-	es: new URL("../es.json", import.meta.url),
-	ja: new URL("../ja.json", import.meta.url),
-	ru: new URL("../ru.json", import.meta.url),
 	"zh-CN": new URL("../zh-CN.json", import.meta.url),
 };
 

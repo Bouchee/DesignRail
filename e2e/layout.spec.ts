@@ -1086,12 +1086,12 @@ test("custom presets synchronize while defaults and group limits remain window-l
 	);
 });
 
-test("preset-card actions wrap inside their card in a longer language", async ({ page }) => {
+test("preset-card actions wrap inside their card in Simplified Chinese", async ({ page }) => {
 	await openFixtureProject(page);
 	await page.getByTestId("open-settings").click();
 	await page.getByTestId("settings-nav-language").click();
-	await page.getByTestId("language-es").click();
-	await expect(page.locator("html")).toHaveAttribute("lang", "es");
+	await page.getByTestId("language-zh-CN").click();
+	await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
 
 	await page.getByTestId("settings-nav-layout").click();
 	const cards = page.getByTestId("layout-preset");

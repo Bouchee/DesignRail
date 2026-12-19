@@ -184,15 +184,15 @@ describe("bundled catalogs load on demand", () => {
 		const fetches = spyOn(globalThis, "fetch");
 		const locales = await freshLocales();
 		expect(locales.bundledCatalog("en")).toBe(EN);
-		expect(locales.bundledCatalog("es")).toBeUndefined();
+		expect(locales.bundledCatalog("zh-CN")).toBeUndefined();
 		const [first, second] = await Promise.all([
-			locales.loadBundledCatalog("es"),
-			locales.loadBundledCatalog("es"),
+			locales.loadBundledCatalog("zh-CN"),
+			locales.loadBundledCatalog("zh-CN"),
 		]);
 		expect(first && Object.keys(first).length).toBeGreaterThan(0);
 		expect(second).toBe(first);
-		expect(await locales.loadBundledCatalog("es")).toBe(first);
-		expect(locales.bundledCatalog("es")).toBe(first);
+		expect(await locales.loadBundledCatalog("zh-CN")).toBe(first);
+		expect(locales.bundledCatalog("zh-CN")).toBe(first);
 		expect(fetches).toHaveBeenCalledTimes(1);
 	});
 
@@ -213,11 +213,11 @@ describe("bundled catalogs load on demand", () => {
 			if (failure instanceof Response) fetches.mockResolvedValueOnce(failure);
 			else fetches.mockRejectedValueOnce(failure);
 			const locales = await freshLocales();
-			await expect(locales.loadBundledCatalog("ru")).rejects.toMatchObject({
+			await expect(locales.loadBundledCatalog("zh-CN")).rejects.toMatchObject({
 				name: "TranslationLoadError",
 			});
-			expect(locales.bundledCatalog("ru")).toBeUndefined();
-			expect(await locales.loadBundledCatalog("ru")).toBeDefined();
+			expect(locales.bundledCatalog("zh-CN")).toBeUndefined();
+			expect(await locales.loadBundledCatalog("zh-CN")).toBeDefined();
 			expect(fetches).toHaveBeenCalledTimes(2);
 		},
 	);
