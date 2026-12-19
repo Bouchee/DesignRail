@@ -459,6 +459,11 @@ Outside Sandbox, the Bash function tool sets `needsApproval: false`. It can chan
 Keep worktree grants, input and output guardrails, credential filtering, cancellation and time limits.
 Sandbox keeps its command classification and deletion approval. File patches, background commands and MCP retain their own approval policies.
 
+Ordinary Bash accepts an integer `timeoutMs` from 1 through 2147483647, the host timer range.
+The Bash input guardrail distinguishes malformed JSON from invalid fields before command execution.
+It returns the expected units and bounds without quoting the command. Invalid calls create no process.
+Sandbox retains its separate input limit of 120000 ms and the execution limit described above.
+
 ## Independent concept scheme review
 
 The SDK review installation at `<data>/design-review-distribution` contains four files from
@@ -889,6 +894,13 @@ The host reads supported efforts per model from the configured endpoint's models
 A requested level missing from the model uses the next supported level in catalog order, then the highest available. Explicit user changes must belong to the current model. The chat picker, session store and SDK use the same vocabulary. Only advertised extensions can use the SDK provider data path. See modelConfiguration.test.ts for discovery and outgoing Responses bodies.
 
 ## SDK model retry and kept tool defaults
+
+The local `model-request` log pairs each configured Responses attempt by request ID.
+It records the session, available run ID, sequence within that model instance, stream mode,
+elapsed time, HTTP status and timing of headers and the first SDK stream event when observed.
+The retry callback links a failed request to its SDK attempt number. A failure need not trigger a retry.
+Only known error categories and allowlisted transport codes are logged. Omit addresses, headers,
+credentials, bodies, command text and raw errors. A tool deadline and a provider timeout are separate events.
 
 `responsesClientSettings.retry` is the only model retry owner, so root, child, summary and one-shot runs share it. A restored run rebuilds the agent and receives the runtime-only policy again. It allows five retries with exponential backoff (1 s start, ×2, 16 s cap, jitter) for network errors, HTTP 408/409/429/500/502/503/504. A provider retry-after hint sets the delay but is capped at 16 s, because the SDK otherwise waits the full hint (an hour-long quota hint would hang the turn); a hint alone does not make another status retryable. The OpenAI client keeps `maxRetries: 0`, so one owner counts attempts. The policy never sets `approveUnsafeReplay`; the SDK refuses a retry after streamed output or abort, and Stop aborts the backoff wait. After the last attempt the turn settles through the normal error record. Test-only live fixtures set `retry: { maxRetries: 0 }` to keep their request ledgers exact.
 

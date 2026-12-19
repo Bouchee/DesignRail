@@ -36,27 +36,47 @@ const FILE_LIMIT = 262144;
 const OUTPUT_LIMIT = 32768;
 // SDK 0.21 registers a running process for stop() only once the initial exec yields.
 const SANDBOX_EXEC_YIELD_MS = 1000;
-const bashParameters = z.object({
-	command: z.string().min(1).max(16000),
-	timeoutMs: z.number().int().min(1).max(120000),
-});
+function bashInput(sandbox: boolean) {
+	const maxTimeoutMs = sandbox ? 120000 : 2 ** 31 - 1;
+	const parameters = z.object({
+		command: z.string().min(1).max(16000),
+		timeoutMs: z
+			.number()
+			.int()
+			.min(1)
+			.max(maxTimeoutMs)
+			.describe("Command timeout in milliseconds."),
+	});
 
-// The SDK can ask for manual approval when a dynamic policy receives malformed JSON.
-const sandboxBashInput = defineToolInputGuardrail({
-	name: "sandbox-bash-input",
-	async run({ toolCall }) {
-		try {
-			if (bashParameters.safeParse(JSON.parse(toolCall.arguments)).success) {
-				return ToolGuardrailFunctionOutputFactory.allow();
+	// Check before SDK dispatch so invalid arguments reach the model with a safe correction.
+	const guardrail = defineToolInputGuardrail({
+		name: sandbox ? "sandbox-bash-input" : "bash-input",
+		async run({ toolCall }) {
+			let args: unknown;
+			try {
+				args = JSON.parse(toolCall.arguments);
+			} catch {
+				return ToolGuardrailFunctionOutputFactory.rejectContent(
+					"Bash arguments must be valid JSON.",
+				);
 			}
-		} catch {
-			// Invalid JSON is rejected below.
-		}
-		return ToolGuardrailFunctionOutputFactory.rejectContent(
-			"Sandbox bash requires a command string and an integer timeoutMs between 1 and 120000.",
-		);
-	},
-});
+			const parsed = parameters.safeParse(args);
+			if (parsed.success) return ToolGuardrailFunctionOutputFactory.allow();
+			const field = parsed.error.issues[0]?.path[0];
+			return ToolGuardrailFunctionOutputFactory.rejectContent(
+				field === "timeoutMs"
+					? `bash.timeoutMs must be an integer from 1 to ${maxTimeoutMs} milliseconds.`
+					: field === "command"
+						? "bash.command must be a string of 1 to 16000 characters."
+						: "Bash arguments must be an object with command and timeoutMs fields.",
+			);
+		},
+	});
+	return { parameters, guardrail };
+}
+
+const ordinaryBashInput = bashInput(false);
+const sandboxBashInput = bashInput(true);
 
 type SandboxCommand = { risk: "low" | "high"; cmd: string } | { risk: "unknown"; reason: string };
 
@@ -229,6 +249,7 @@ export function createPresentFilesTool(
 }
 
 export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandboxSession) {
+	const bash = sandbox ? sandboxBashInput : ordinaryBashInput;
 	const modelKeys = new Set(modelKeyEnvironmentNames().map((name) => name.toUpperCase()));
 	return [
 		tool({
@@ -293,11 +314,11 @@ export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandbo
 			description: sandbox
 				? "In Sandbox mode, run bare pwd directly or request approval for rm -- <relative-file> to delete one regular worktree file. Other command forms are rejected. Supported commands have a maximum one-second timeout."
 				: "Run a shell command in the assigned worktree without a confirmation prompt. Host permissions and guardrails apply.",
-			parameters: bashParameters,
-			...(sandbox ? { inputGuardrails: [sandboxBashInput] } : {}),
+			parameters: bash.parameters,
+			inputGuardrails: [bash.guardrail],
 			needsApproval: sandbox
 				? async (_context, args) => {
-						const input = bashParameters.safeParse(args);
+						const input = bash.parameters.safeParse(args);
 						return input.success && sandboxCommand(grant, input.data.command).risk === "high";
 					}
 				: false,

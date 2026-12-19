@@ -1,12 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-	type Model,
-	type ModelSettings,
-	OpenAIResponsesModel,
-	retryPolicies,
-} from "@openai/agents";
+import { type Model, type ModelSettings, retryPolicies } from "@openai/agents";
 import type {
 	CustomEndpoint,
 	CustomEndpointDraft,
@@ -21,6 +16,7 @@ import { CUSTOM_ENDPOINT_ID_PREFIX, THINKING_LEVELS } from "@thinkrail/contracts
 import OpenAI from "openai";
 import { z } from "zod";
 import { dataDir } from "../persistence";
+import { responsesModel } from "./modelRequestDiagnostics";
 
 const modelSchema = z.object({
 	id: z.string().trim().min(1),
@@ -300,7 +296,7 @@ export async function clampThinkingForModel(
 	return supportedLevel(configured.thinkingLevels, level);
 }
 
-export function createConfiguredModel(model: WireModel, sessionId: string): Model {
+export function createConfiguredModel(model: WireModel, sessionId: string, runId?: string): Model {
 	if (typeof sessionId !== "string" || !sessionId.trim())
 		throw new Error("An application session ID is required");
 	if (modelFactory) return modelFactory(model, sessionId);
@@ -310,7 +306,7 @@ export function createConfiguredModel(model: WireModel, sessionId: string): Mode
 	);
 	if (!endpoint) throw new Error("Unknown endpoint or model");
 	const anonymous = localWithoutKey(endpoint.baseUrl, endpoint.apiKey);
-	return new OpenAIResponsesModel(
+	return responsesModel(
 		new OpenAI({
 			// The SDK requires a nonempty key even when the local server needs no Authorization header.
 			apiKey: anonymous ? "local" : keyOf(endpoint.apiKey),
@@ -323,6 +319,8 @@ export function createConfiguredModel(model: WireModel, sessionId: string): Mode
 			},
 		}),
 		model.id,
+		sessionId,
+		runId,
 	);
 }
 

@@ -1651,6 +1651,54 @@ test("tool failure status follows actual execution and preserves successful erro
 	model.assertComplete();
 });
 
+test("ordinary bash reports invalid arguments and runs corrected long budgets once", async () => {
+	const invalid = [0, -1, 1.5, "180000", 2 ** 31];
+	const valid = [120000, 120001, 180000, 2 ** 31 - 1];
+	const model = new ScriptedModel([
+		modelResponse([
+			functionCall("bash", "{", { callId: "bad-json" }),
+			functionCall("bash", { command: "", timeoutMs: 1 }, { callId: "bad-command" }),
+			...invalid.map((timeoutMs, i) =>
+				functionCall(
+					"bash",
+					{ command: "echo hidden > forbidden.txt", timeoutMs },
+					{ callId: `bad-ms-${i}` },
+				),
+			),
+		]),
+		modelResponder(({ request }) => {
+			if (!Array.isArray(request.input)) throw new Error("Expected tool results");
+			const replies = JSON.stringify(
+				request.input.filter((item) => item.type === "function_call_result"),
+			);
+			expect(replies).toContain("valid JSON");
+			expect(replies).toContain("bash.command must be a string");
+			expect(replies).toContain(
+				"bash.timeoutMs must be an integer from 1 to 2147483647 milliseconds",
+			);
+			expect(replies).not.toContain("hidden");
+			return valid.map((timeoutMs, i) =>
+				functionCall(
+					"bash",
+					{ command: `echo once >> run-${i}.txt`, timeoutMs },
+					{ callId: `valid-ms-${i}` },
+				),
+			);
+		}),
+		done(),
+	]);
+	configureAgentModelFactory(() => model);
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	await promptSession(sessionId, "Check command budgets");
+	const results = readSessionRecord(sessionId)?.messages.filter((m) => m.role === "toolResult");
+	expect(results?.filter((m) => m.isError)).toHaveLength(2 + invalid.length);
+	expect(results?.filter((m) => !m.isError)).toHaveLength(valid.length);
+	expect(existsSync(join(worktree, "forbidden.txt"))).toBe(false);
+	for (const [i] of valid.entries())
+		expect(readFileSync(join(worktree, `run-${i}.txt`), "utf8").trim()).toBe("once");
+	model.assertComplete();
+});
+
 test("invalid input to each effectful tool factory returns an error result without running its executor", async () => {
 	const workspaceHost = {
 		start: mock(() => Promise.reject(new Error("must not start"))),
