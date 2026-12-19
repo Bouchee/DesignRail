@@ -17,8 +17,8 @@ never what a particular child's output means.
 
 ## Boundary
 
-- **Owns:** `runBounded(argv, { timeoutMs, cwd?, env?, stdout?, signal?, idleTimeoutMs?, onStderr?, stdin? })` →
-  `{ ok, out, err, timedOut, launchFailed, waitedMs, aborted? }`: capture both streams and complete on the child's
+- **Owns:** `runBounded(argv, { timeoutMs, cwd?, env?, stdout?, signal?, idleTimeoutMs?, onStderr?, maxOutputBytes?, onOutputLimit?, stdin? })` →
+  `{ ok, out, err, timedOut, launchFailed, waitedMs, aborted?, outputLimitExceeded?, outputTruncated? }`: capture both streams and complete on the child's
   **exit**; stdout defaults to decoded text, while `stdout: "bytes"` preserves it as `Uint8Array` for
   callers reading opaque content (stderr remains text diagnostics). POSIX children are detached
   process-group leaders, while Windows children retain a nonvisual console. Expiry or cancellation kills
@@ -34,10 +34,12 @@ never what a particular child's output means.
   **`idleTimeoutMs`** is a second, resettable deadline: any stdout or stderr bytes restart it, and its expiry
   is reported exactly like `timeoutMs` (`timedOut: true`, tree killed) — the bound for a child that may
   legitimately run for hours as long as it keeps talking (a large `git checkout --progress`).
-  Optional `maxOutputBytes` bounds the combined captured stdout/stderr bytes. Overflow kills the process tree and returns `outputLimitExceeded: true` with `ok: false`; neither stream can allocate an unbounded capture. The option is omitted for callers whose existing contract captures full output.
-  **`onStderr`** receives each decoded stderr chunk as it arrives (the full text is still captured in
-  `err`); it is a pass-through, never parsed here, and a callback that throws is ignored so the drain and the
-  idle deadline keep working.
+  Optional `maxOutputBytes` bounds the combined capture of stdout and stderr.
+  The default `onOutputLimit: "kill"` stops the tree on overflow and returns `outputLimitExceeded: true` with `ok: false`.
+  With `onOutputLimit: "truncate"`, drain both pipes and discard excess bytes. Report `outputTruncated: true`.
+  Exit, cancellation and deadlines still determine success. An exact fit sets neither flag.
+  **`onStderr`** receives decoded stderr within the same capture budget as `err`. Callback exceptions
+  do not stop draining or reset the outcome.
 - **Also owns:** `streamBounded(argv, { timeoutMs, cwd?, env? })` → `{ stdout, exited }` — the same
   spawn, deadline, group kill and stderr capture, for the one caller that must relay a child's stdout
   while it is still being produced (the host's `/blob` route). Completion is still the child's exit,
@@ -76,7 +78,7 @@ never what a particular child's output means.
   `SupervisedOptions`, `spawnPiped`, `PipedProcess`, `PipedProcessOptions`, `DRAIN_GRACE_MS`.
 - **Allowed deps:** Bun/Node process APIs. Nothing else — it knows no feature, no wire type, no
   persistence.
-- **Forbidden:** message wording, retry, truncation, or any policy about a specific program. `git`'s
+- **Forbidden:** message wording, retry, or any policy about a specific program. `git`'s
   stalled/stderr text and `branch-review`'s degrade-to-`null` are the callers' business.
 
 `spawnPiped(argv, { cwd?, env? })` supplies an owned process with piped stdin, stdout and stderr.
@@ -189,8 +191,4 @@ After the direct child exits, Stop must not signal its reusable PID or process g
   cancelled once the outcome is decided *and* the grace above has run, never before it. Every
   timer is `unref`'d, so a bounded wait never holds shutdown open, and `waitedMs` comes from
   `performance.now()`, so a clock adjustment cannot render a negative wait.
-- **Neither stream is capped.** `runBounded` accumulates whatever the child writes for as long as the
-  budget allows, so a caller's byte ceiling (`git`'s 2000-char `boundedStderr`) bounds what reaches a
-  client, never what this module holds in memory. Adequate for `git`/`gh`/`glab`, where the worst case is a
-  progress log measured in hundreds of KB; a caller that can spew unboundedly needs a `maxBytes` option
-  here rather than a truncation after the fact.
+- Without `maxOutputBytes`, both streams accumulate until completion. Set a capture budget for verbose children.

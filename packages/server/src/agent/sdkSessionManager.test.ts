@@ -1651,6 +1651,29 @@ test("tool failure status follows actual execution and preserves successful erro
 	model.assertComplete();
 });
 
+test("ordinary Bash truncates the transcript without stopping the command", async () => {
+	writeFileSync(
+		join(worktree, "verbose.cjs"),
+		'process.stdout.write("x".repeat(32769)); setTimeout(() => require("node:fs").writeFileSync("finished.txt", "done"), 150);',
+	);
+	const model = new ScriptedModel([
+		command("verbose", `"${process.execPath}" verbose.cjs`),
+		done(),
+	]);
+	configureAgentModelFactory(() => model);
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	await promptSession(sessionId, "Run the verbose command");
+	const result = readSessionRecord(sessionId)?.messages.find((m) => m.role === "toolResult");
+	expect(result?.isError).toBe(false);
+	const block = result?.content[0];
+	if (block?.type !== "text") throw new Error("Missing Bash result");
+	const output = JSON.parse(block.text);
+	expect(output).toMatchObject({ ok: true, outputTruncated: true, timedOut: false });
+	expect(output.out).toHaveLength(32768);
+	expect(readFileSync(join(worktree, "finished.txt"), "utf8")).toBe("done");
+	model.assertComplete();
+});
+
 test("ordinary bash reports invalid arguments and runs corrected long budgets once", async () => {
 	const invalid = [0, -1, 1.5, "180000", 2 ** 31];
 	const valid = [120000, 120001, 180000, 2 ** 31 - 1];

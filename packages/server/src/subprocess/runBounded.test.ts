@@ -91,6 +91,49 @@ test("output budgets bound both streams and stop an unlimited writer", async () 
 	expect(result.waitedMs).toBeLessThan(2000);
 });
 
+test("an exact fit keeps both streams and no truncation flag", async () => {
+	const result = await runBounded(bun('process.stdout.write("桨"); process.stderr.write("轴");'), {
+		timeoutMs: 10000,
+		maxOutputBytes: 6,
+		onOutputLimit: "truncate",
+	});
+	expect(result).toMatchObject({ ok: true, out: "桨", err: "轴" });
+	expect(result).not.toHaveProperty("outputTruncated");
+});
+
+test("cancellation still stops a command after output truncation", async () => {
+	const controller = new AbortController();
+	const result = await runBounded(bun('process.stderr.write("xx"); setInterval(() => {}, 1000);'), {
+		timeoutMs: 10000,
+		maxOutputBytes: 1,
+		onOutputLimit: "truncate",
+		onStderr: () => controller.abort(),
+		signal: controller.signal,
+	});
+	expect(result).toMatchObject({ ok: false, err: "x", aborted: true, outputTruncated: true });
+});
+
+test("truncation drains both pipes and preserves a nonzero exit", async () => {
+	const result = await runBounded(
+		bun(
+			'process.stdout.write("x".repeat(300000)); process.stderr.write("y".repeat(300000)); process.exitCode = 7;',
+		),
+		{ timeoutMs: 10000, maxOutputBytes: 32, onOutputLimit: "truncate" },
+	);
+	expect(result).toMatchObject({ ok: false, timedOut: false, outputTruncated: true });
+	expect(result).not.toHaveProperty("outputLimitExceeded");
+	expect(result.out.length + result.err.length).toBe(32);
+});
+
+test("truncation keeps the deadline active after the capture fills", async () => {
+	const result = await runBounded(bun('process.stdout.write("xx"); setInterval(() => {}, 1000);'), {
+		timeoutMs: 500,
+		maxOutputBytes: 1,
+		onOutputLimit: "truncate",
+	});
+	expect(result).toMatchObject({ ok: false, out: "x", timedOut: true, outputTruncated: true });
+});
+
 test("binary output budgets retain exact allowed bytes and invalid budgets launch nothing", async () => {
 	const result = await runBounded(bun("process.stdout.write(new Uint8Array(100000).fill(255));"), {
 		timeoutMs: 10000,

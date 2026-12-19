@@ -459,6 +459,10 @@ Outside Sandbox, the Bash function tool sets `needsApproval: false`. It can chan
 Keep worktree grants, input and output guardrails, credential filtering, cancellation and time limits.
 Sandbox keeps its command classification and deletion approval. File patches, background commands and MCP retain their own approval policies.
 
+Ordinary Bash returns the first 32768 bytes across stdout and stderr. It drains both pipes through completion.
+Excess output sets `outputTruncated: true` on the tool result. Only the command outcome determines `isError`.
+Search and workflow subprocesses retain their hard output limits.
+
 Ordinary Bash accepts an integer `timeoutMs` from 1 through 2147483647, the host timer range.
 The Bash input guardrail distinguishes malformed JSON from invalid fields before command execution.
 It returns the expected units and bounds without quoting the command. Invalid calls create no process.

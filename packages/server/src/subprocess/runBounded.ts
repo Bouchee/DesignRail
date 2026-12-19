@@ -5,6 +5,7 @@ type BoundedRunBase = {
 	launchFailed: boolean;
 	aborted?: true;
 	outputLimitExceeded?: true;
+	outputTruncated?: true;
 	waitedMs: number;
 };
 
@@ -20,6 +21,7 @@ export type BoundedRunOptions = {
 	idleTimeoutMs?: number;
 	onStderr?: (text: string) => void;
 	maxOutputBytes?: number;
+	onOutputLimit?: "kill" | "truncate";
 	stdin?: Blob;
 };
 
@@ -29,7 +31,7 @@ export type BoundedBytesRunOptions = Omit<BoundedRunOptions, "stdout"> & {
 
 export type BoundedStreamOptions = Omit<
 	BoundedRunOptions,
-	"stdout" | "signal" | "idleTimeoutMs" | "onStderr" | "maxOutputBytes" | "stdin"
+	"stdout" | "signal" | "idleTimeoutMs" | "onStderr" | "maxOutputBytes" | "onOutputLimit" | "stdin"
 >;
 export type BoundedStream = {
 	stdout: ReadableStream<Uint8Array>;
@@ -104,7 +106,7 @@ function bytesSink(
 		},
 		...drain(stream, (chunk) => {
 			chunk = take(chunk);
-			chunks.push(chunk.slice());
+			if (chunk.byteLength) chunks.push(chunk.slice());
 			length += chunk.byteLength;
 			onChunk?.();
 		}),
@@ -295,6 +297,7 @@ export async function runBounded(
 	)
 		throw new Error("maxOutputBytes must be a non-negative integer");
 	let remaining = opts.maxOutputBytes ?? Number.POSITIVE_INFINITY;
+	const truncate = opts.onOutputLimit === "truncate";
 	let exceeded = false;
 	let overflow: (() => void) | undefined;
 	const outputExceeded = new Promise<"output-limit">((resolve) => {
@@ -303,9 +306,9 @@ export async function runBounded(
 	const take = (chunk: Uint8Array): Uint8Array => {
 		const count = Math.min(chunk.byteLength, remaining);
 		remaining -= count;
-		if (count < chunk.byteLength) {
+		if (!exceeded && count < chunk.byteLength) {
 			exceeded = true;
-			overflow?.();
+			if (!truncate) overflow?.();
 		}
 		return chunk.subarray(0, count);
 	};
@@ -377,12 +380,13 @@ export async function runBounded(
 	err.cancel();
 
 	const result = {
-		ok: outcome === "exited" && proc.exitCode === 0 && !exceeded,
+		ok: outcome === "exited" && proc.exitCode === 0 && (!exceeded || truncate),
 		err: err.value(),
 		timedOut: outcome === "timed-out",
 		launchFailed: false,
 		...(outcome === "aborted" && { aborted: true as const }),
-		...(exceeded ? { outputLimitExceeded: true as const } : {}),
+		...(exceeded && !truncate ? { outputLimitExceeded: true as const } : {}),
+		...(exceeded && truncate ? { outputTruncated: true as const } : {}),
 		waitedMs: waitedMs(),
 	};
 	return out.kind === "bytes" ? { ...result, out: out.value() } : { ...result, out: out.value() };
