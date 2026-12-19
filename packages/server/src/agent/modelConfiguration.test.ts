@@ -11,7 +11,7 @@ import {
 	createConfiguredModel,
 	listAvailableModels,
 	listCustomEndpoints,
-	modelOutputBudget,
+	modelOutputSettings,
 	modelsPath,
 	probeCustomEndpoint,
 	resolveProviderAuthorization,
@@ -80,7 +80,7 @@ test("Go defaults apply without advertising reasoning or images", async () => {
 		input: ["text"],
 	});
 	expect(model).not.toHaveProperty("cost");
-	expect(modelOutputBudget(model)).toBe(512);
+	expect(modelOutputSettings(model).maxTokens).toBe(512);
 	expect((await listCustomEndpoints())[0]?.models[0]).toMatchObject({
 		contextWindow: 1_000_000,
 		reasoning: false,
@@ -91,11 +91,7 @@ test("Go defaults apply without advertising reasoning or images", async () => {
 	if (process.platform !== "win32") expect(statSync(modelsPath()).mode & 0o777).toBe(0o600);
 });
 
-test.each([
-	[null, 8192, 32768],
-	[512, 512, 512],
-	[65536, 8192, 32768],
-] as const)("chat and review budgets respect endpoint limit %s", async (limit, chat, review) => {
+test.each([null, 512, 65536])("output follows endpoint limit %s", async (limit) => {
 	const endpoint = draft();
 	const first = endpoint.models[0];
 	if (!first) throw new Error("Missing fixture model");
@@ -103,8 +99,7 @@ test.each([
 	await saveCustomEndpoint(endpoint);
 	const [model] = await listAvailableModels();
 	if (!model) throw new Error("No verified model");
-	expect(modelOutputBudget(model)).toBe(chat);
-	expect(modelOutputBudget(model, 32768)).toBe(review);
+	expect(modelOutputSettings(model).maxTokens).toBe(limit ?? undefined);
 });
 
 test("explicit MCP provider authorization uses owned credentials without exposing them in listings", async () => {
@@ -378,7 +373,8 @@ test("model discovery identifies DesignRail without inventing a model conversati
 test("public Responses adapter preserves existing output caps and headers through approval continuation", async () => {
 	for (const [configured, expected] of [
 		[512, 512],
-		[32000, 8192],
+		[32000, 32000],
+		[undefined, undefined],
 	]) {
 		const endpoint = draft();
 		const existing = (await listCustomEndpoints())[0];
@@ -429,7 +425,7 @@ test("public Responses adapter preserves existing output caps and headers throug
 				new Agent({
 					name: "Output fixture",
 					model: createConfiguredModel(model, "cap-conversation"),
-					modelSettings: { ...responsesClientSettings, maxTokens: modelOutputBudget(model) },
+					modelSettings: { ...responsesClientSettings, ...modelOutputSettings(model) },
 					tools: [
 						tool({
 							name: "fixture_effect",

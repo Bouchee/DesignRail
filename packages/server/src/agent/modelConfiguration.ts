@@ -281,17 +281,16 @@ export function modelContextBudget(model: Pick<WireModel, "provider" | "id">): n
 		endpoints()
 			.find((e) => e.id === model.provider)
 			?.models.find((m) => m.id === model.id)?.contextWindow ?? 128_000;
-	return Math.max(1, window - modelOutputBudget(model) - 8192);
+	return Math.max(1, window - (modelOutputSettings(model).maxTokens ?? 8192) - 8192);
 }
 
-export function modelOutputBudget(
-	model: Pick<WireModel, "provider" | "id">,
-	ceiling = 8192,
-): number {
+export function modelOutputSettings(model: Pick<WireModel, "provider" | "id">): {
+	maxTokens?: number;
+} {
 	const configured = endpoints()
 		.find((endpoint) => endpoint.id === model.provider)
 		?.models.find((candidate) => candidate.id === model.id);
-	return Math.min(configured?.maxTokens ?? ceiling, ceiling);
+	return configured?.maxTokens == null ? {} : { maxTokens: configured.maxTokens };
 }
 
 export async function listCustomEndpoints(): Promise<CustomEndpoint[]> {

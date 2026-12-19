@@ -273,7 +273,7 @@ Model discovery uses optional GET /models. Listing a model does not establish Re
 Manual IDs work without discovery. Loopback servers may omit the API key. Existing credentials stay bound to their saved address.
 Only OpenCode Go receives the Go session header. The known Go Flash context limit is 1,000,000.
 Other models use their configured window or a local default of 128,000 tokens.
-Chat and summary output is capped at 8192 tokens. Independent review has its own budget.
+Chat, summary and independent review pass through the endpoint's explicit output limit. When unset, the provider determines output length. Context planning reserves output space separately.
 
 ### Validation & Error Matrix
 
@@ -450,9 +450,8 @@ The SDK review installation at `<data>/design-review-distribution` contains four
 the trusted design-agent release (`design-review/{agents-sdk.mjs,core.mjs,review.mjs,review-prompt.txt}`)
 and its `distribution/active-skills.json`. The host commits the user's confirmed presentation first.
 When the generation run settles, the host calls the distribution's `design-review/agents-sdk.mjs` entry with the
-configured model, SDK settings and cancellation signal. Each independent review request allows up to
-32768 output tokens, subject to a lower explicit endpoint limit. The distribution sets low reasoning
-effort and sends the complete report in one initial request. Chat and summary budgets stay unchanged.
+configured model, SDK settings and cancellation signal. The distribution sets low reasoning
+effort and sends the complete report in one initial request.
 The host supplies the public task, the report
 and the exact evidence bound to the submission. The report includes the shared design basis and
 each candidate’s engineering fields, including its complete structure, operating sequence and

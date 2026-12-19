@@ -135,7 +135,7 @@ import {
 	createConfiguredModel,
 	listAvailableModels,
 	modelContextBudget,
-	modelOutputBudget,
+	modelOutputSettings,
 	responsesClientSettings,
 } from "./modelConfiguration";
 import { assertCompletedPlanReviewResponse, planReviewOutput } from "./planReviewOutput";
@@ -2833,7 +2833,7 @@ async function finishDesignReview(entry: Entry, run: ActiveRun, model: WireModel
 		checkCurrent();
 		const result = await runDesignReview(distributionRoot, {
 			model: createConfiguredModel(model, entry.store.record.sessionId),
-			modelSettings: { ...responsesClientSettings, maxTokens: modelOutputBudget(model, 32768) },
+			modelSettings: { ...responsesClientSettings, ...modelOutputSettings(model) },
 			signal,
 			publicTask: input.publicTask,
 			report: input.report,
@@ -3269,7 +3269,7 @@ async function buildSessionAgent(
 		},
 		modelSettings: {
 			...responsesClientSettings,
-			maxTokens: modelOutputBudget(model),
+			...modelOutputSettings(model),
 			...(model.reasoning && thinkingLevel !== "off"
 				? { reasoning: { effort: thinkingLevel } }
 				: {}),
@@ -4794,7 +4794,7 @@ export async function compactSession(
 					model: createConfiguredModel(selected, sessionId),
 					instructions:
 						"Summarize the older conversation for continuation. Preserve user requirements, decisions, file paths, exact facts, tool outcomes and unfinished work. Do not invent facts. Return only the summary.",
-					modelSettings: { ...responsesClientSettings, maxTokens: modelOutputBudget(selected) },
+					modelSettings: { ...responsesClientSettings, ...modelOutputSettings(selected) },
 				});
 				configureLocalSdkTracing();
 				const runner = new Runner({

@@ -141,7 +141,8 @@ function expectFullReview(request: ModelRequest, report: string) {
 	if (message?.type !== "message" || typeof message.content !== "string")
 		throw new Error("Expected a serialized review request.");
 	expect(JSON.parse(message.content).subject.answer).toBe(report);
-	expect(request.modelSettings).toMatchObject({ maxTokens: 32768, reasoning: { effort: "low" } });
+	expect(request.modelSettings.maxTokens).toBeUndefined();
+	expect(request.modelSettings.reasoning?.effort).toBe("low");
 }
 
 function toolError(record: Awaited<ReturnType<typeof turn>>, name: string) {
