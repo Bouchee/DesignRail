@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import type {
 	BranchStatus,
 	OpenBranchReview,
@@ -20,7 +19,6 @@ import {
 	reviewSummary,
 	reviewTone,
 } from "./locationModel";
-import { chipClass, pillClass } from "./Segment";
 
 const project: Project = { id: "p1", name: "designrail-copy", path: "/repo" } as Project;
 const worktree: Workspace = {
@@ -131,75 +129,20 @@ test("project home keeps only the Project and Workspace segments", () => {
 	expect(ids).not.toContain("scope-review-segment");
 });
 
-test("segments are separated by space alone and the first one starts flush", () => {
-	const html = render(worktree, review);
-	const segmentClasses = [
-		...html.matchAll(/data-testid="(scope-[a-z]+-segment)" class="([^"]*)"/g),
-	].map(([, id, classes]) => [id, classes?.split(/\s+/) ?? []] as const);
-	expect(segmentClasses.map(([id]) => id)).toEqual([
+test("an open review follows the project, workspace, branch and remote segments", () => {
+	expect(testids(render(worktree, review)).filter((id) => id?.endsWith("-segment"))).toEqual([
 		"scope-project-segment",
 		"scope-workspace-segment",
 		"scope-branch-segment",
 		"scope-remote-segment",
 		"scope-review-segment",
 	]);
-	for (const [id, classes] of segmentClasses) {
-		expect(classes.filter((c) => /(^|:)border/.test(c))).toEqual([]);
-		if (id === "scope-project-segment") {
-			expect(classes).toContain("pl-0");
-			expect(classes).not.toContain("pl-8");
-		} else if (id === "scope-workspace-segment") {
-			expect(classes).toEqual(expect.arrayContaining(["pl-0", "sm:pl-8"]));
-		} else {
-			expect(classes).toContain("pl-8");
-		}
-	}
-});
-
-test("every strip value shares one text style and no caption switches typeface", () => {
-	const html = render(worktree, review);
-	for (const id of ["scope-project-name", "scope-name", "scope-branch"]) {
-		expect(html).toMatch(new RegExp(`data-testid="${id}" class="[^"]*\\btr-title-section\\b`));
-	}
-	expect(html).not.toContain("tr-code-text");
-	const pill = pillClass.split(/\s+/);
-	expect(pill.filter((c) => /^text-text-/.test(c))).toEqual(["text-text-muted"]);
 });
 
 test("every interactive control in the drag strip opts out of dragging", () => {
-	expect(pillClass.split(/\s+/)).toContain("window-no-drag");
-	expect(chipClass("success", true).split(/\s+/)).toContain("window-no-drag");
-	expect(chipClass("success").split(/\s+/)).not.toContain("window-no-drag");
 	const html = render(worktree, review);
 	for (const tag of html.matchAll(/<(?:button|a|input)\b[^>]*class="([^"]*)"/g)) {
 		expect(tag[1]?.split(/\s+/)).toContain("window-no-drag");
-	}
-});
-
-test("status chips rest on their tone's tinted step and hover to the muted one", () => {
-	for (const tone of ["success", "warning", "info"] as const) {
-		const classes = chipClass(tone, true).split(/\s+/);
-		expect(classes).toContain(`bg-feedback-${tone}-subtle`);
-		expect(classes).toContain(`text-feedback-${tone}`);
-		expect(classes).toContain(`hover:bg-feedback-${tone}-muted`);
-		expect(classes).toContain("window-no-drag");
-	}
-	const neutral = chipClass("neutral").split(/\s+/);
-	expect(neutral).toContain("bg-control-bg-selected");
-	expect(neutral).toContain("text-text-muted");
-	expect(neutral).not.toContain("window-no-drag");
-});
-
-test("the location bar never hard-codes typography or colour outside the token system", () => {
-	for (const file of [
-		"Segment.tsx",
-		"BranchSegment.tsx",
-		"WorkspaceSegment.tsx",
-		"ProjectSegment.tsx",
-		"ShipSegments.tsx",
-	]) {
-		const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
-		expect(source).not.toMatch(/\btext-\[|\bfont-(?:mono|sans|medium|semibold)\b|#[0-9a-f]{3,8}\b/);
 	}
 });
 

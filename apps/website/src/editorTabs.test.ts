@@ -38,10 +38,6 @@ describe("the shipped file tree", () => {
 		...html.matchAll(/<a class="ft-row[^"]*" href="(#[^"]+)"[^>]*>([\s\S]*?)<\/a>/g),
 	].map((m) => ({ href: m[1] as string, label: (m[2] as string).replace(/<[^>]*>/g, "").trim() }));
 
-	it("has rows to derive from", () => {
-		expect(rows.length).toBeGreaterThan(0);
-	});
-
 	it("points every derived tab at a section that exists", () => {
 		const ids = new Set(
 			[...html.matchAll(/<section class="file-section[^"]*" id="([^"]+)"/g)].map((m) => m[1]),

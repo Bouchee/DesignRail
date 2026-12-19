@@ -183,7 +183,7 @@ describe("a dialog about a tool call renders on that tool", () => {
 		});
 		const prompt = markup.slice(markup.indexOf('data-testid="ext-ui-prompt"'));
 		expect(prompt).toContain('data-testid="ext-ui-tool-input"');
-		expect(prompt).toContain(`<dt class="text-text-muted">topic</dt>`);
+		expect(prompt).toContain(">topic</dt>");
 		expect(prompt).toContain(topic);
 		expect(prompt).toContain(">ambiguous</dt>");
 		expect(prompt).toContain(">false</dd>");

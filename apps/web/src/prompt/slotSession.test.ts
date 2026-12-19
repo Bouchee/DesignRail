@@ -77,18 +77,6 @@ test(`\${N:-default} with an empty default is a zero-length filled slot`, () => 
 	expect(slots).toEqual([{ start: 6, end: 6, group: 0, filled: true }]);
 });
 
-test("$ARGUMENTS becomes one ⟨arguments⟩ marker slot", () => {
-	const { text, slots } = parseTemplateSlots("run: $ARGUMENTS");
-	expect(text).toBe("run: ⟨arguments⟩");
-	expect(slots).toEqual([{ start: 5, end: 16, group: 0, filled: false }]);
-});
-
-test("$@ becomes one ⟨arguments⟩ marker slot, sharing $ARGUMENTS's group (they're aliases)", () => {
-	const { text, slots } = parseTemplateSlots("run: $@");
-	expect(text).toBe("run: ⟨arguments⟩");
-	expect(slots).toEqual([{ start: 5, end: 16, group: 0, filled: false }]);
-});
-
 test(`\${@:2} becomes one ⟨arguments⟩ marker slot, grouped apart from $1 and from plain arguments`, () => {
 	const { text, slots } = parseTemplateSlots(`send $1 and \${@:2}`);
 	expect(text).toBe("send ⟨arg1⟩ and ⟨arguments⟩");
@@ -124,8 +112,13 @@ test("$0 and $ARGUMENTS get DISTINCT groups — $0 is its own positional slot, n
 });
 
 test(`$@, $ARGUMENTS, and \${@:1} share one group — pi clamps N <= 1 to the same 'from the start' value`, () => {
-	const { slots } = parseTemplateSlots(`a=$@ b=$ARGUMENTS c=\${@:1}`);
+	const { text, slots } = parseTemplateSlots(`a=$@ b=$ARGUMENTS c=\${@:1}`);
+	expect(text).toBe("a=⟨arguments⟩ b=⟨arguments⟩ c=⟨arguments⟩");
 	expect(slots).toHaveLength(3);
+	for (const slot of slots) {
+		expect(text.slice(slot.start, slot.end)).toBe("⟨arguments⟩");
+		expect(slot.filled).toBe(false);
+	}
 	expect(new Set(slots.map((s) => s.group)).size).toBe(1);
 });
 
