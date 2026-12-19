@@ -292,7 +292,7 @@ export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandbo
 			name: "bash",
 			description: sandbox
 				? "In Sandbox mode, run bare pwd directly or request approval for rm -- <relative-file> to delete one regular worktree file. Other command forms are rejected. Supported commands have a maximum one-second timeout."
-				: "Run a shell command in the assigned worktree, including project tests. Host permissions apply. Requires user approval.",
+				: "Run a shell command in the assigned worktree without a confirmation prompt. Host permissions and guardrails apply.",
 			parameters: bashParameters,
 			...(sandbox ? { inputGuardrails: [sandboxBashInput] } : {}),
 			needsApproval: sandbox
@@ -300,7 +300,7 @@ export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandbo
 						const input = bashParameters.safeParse(args);
 						return input.success && sandboxCommand(grant, input.data.command).risk === "high";
 					}
-				: true,
+				: false,
 			async execute({ command, timeoutMs }, context, details) {
 				grant.assertActive();
 				const signal = details?.signal

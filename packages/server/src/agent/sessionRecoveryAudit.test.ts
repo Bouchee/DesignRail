@@ -12,6 +12,7 @@ import {
 import type { ExtUiRequest, ExtUiResponse } from "@thinkrail/contracts";
 import { z } from "zod";
 import { saveWorkspaces } from "../persistence";
+import { requireBashApproval } from "./bashApprovalFixture";
 import { configureAgentModelFactory } from "./modelConfiguration";
 import {
 	compactSession,
@@ -97,6 +98,7 @@ async function until(check: () => boolean): Promise<void> {
 }
 
 test("tool approval requires its call ID before acceptance and on durable decision replay", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([
 		modelResponse([
 			functionCall(
@@ -136,6 +138,7 @@ test("tool approval requires its call ID before acceptance and on durable decisi
 });
 
 test("a valid response to the first restored approval snapshot does not race graph recovery", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([
 		modelResponse([
 			functionCall(
@@ -272,6 +275,7 @@ test("summary SDK usage counts once in session statistics and remains counted af
 
 for (const context of [{}, { workspaceId: "foreign-workspace" }]) {
 	test(`unsupported checkpoint identity ${JSON.stringify(context)} fails before effects and preserves durable work`, async () => {
+		using _approval = requireBashApproval();
 		const model = new ScriptedModel([
 			modelResponse([
 				functionCall(
@@ -363,6 +367,7 @@ for (const context of [{}, { workspaceId: "foreign-workspace" }]) {
 }
 
 test("current-format approval recovery retains identity, original usage and once-only effects", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([
 		modelResponse({
 			output: [

@@ -44,7 +44,7 @@ test(
 							!approved.has(pending.interactionId)
 						) {
 							const input = pending.request.toolInput;
-							const allowed = input?.path === "notes.txt" || input?.command === command;
+							const allowed = input?.path === "notes.txt";
 							if (!reloadedApproval) {
 								await page.reload();
 								await expect(page.getByTestId("connection-status")).toHaveAttribute(
@@ -71,7 +71,7 @@ test(
 					{ timeout: 120_000, intervals: [250, 500] },
 				)
 				.toBe("succeeded");
-			expect(approved.size).toBeGreaterThanOrEqual(2);
+			expect(approved.size).toBe(1);
 			expect(readFileSync(join(selected.worktreePath, "notes.txt"), "utf8")).toBe(expected);
 			expect(readFileSync(join(peer.worktreePath, "notes.txt"), "utf8")).toBe(
 				"plain-text-fixture\n",
@@ -126,7 +126,7 @@ test(
 );
 
 test(
-	"Stop cancels an approved SDK command through the current UI",
+	"Stop cancels an SDK command without prior approval through the current UI",
 	{ tag: "@agent" },
 	async ({ page }, testInfo) => {
 		test.setTimeout(120_000);
@@ -145,14 +145,6 @@ test(
 					`Use bash exactly once with timeoutMs 60000 and this exact command: ${command}. Do not use any other tool.`,
 				);
 			await page.getByTestId("chat-send").click();
-			await expect(page.getByTestId("ext-ui-prompt")).toBeVisible({ timeout: 60_000 });
-			const waiting = await wire.request("session.getMessages", {
-				workspaceId: workspace.id,
-				sessionId,
-			});
-			const pending = waiting.summary.state?.needsInput;
-			expect(pending?.kind === "dialog" && pending.request.toolInput?.command).toBe(command);
-			await page.getByTestId("ext-ui-submit").click();
 			await expect
 				.poll(() => existsSync(join(workspace.worktreePath, "sdk-stop-started.marker")))
 				.toBe(true);
@@ -160,6 +152,7 @@ test(
 				"data-phase",
 				"running-tool",
 			);
+			await expect(page.getByTestId("ext-ui-prompt")).toHaveCount(0);
 			await page.getByTestId("chat-abort").click();
 			await expect
 				.poll(

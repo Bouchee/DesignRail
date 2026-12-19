@@ -272,12 +272,8 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		expect(requirementsDisplay).toBeTruthy();
 		await turn(owner, start, call("scheme_start"), reply("Still pending"));
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
-		await turn(
-			owner,
-			"请再展示需求",
-			call("requirements_resume"),
-			reply(requirementsDisplay ?? ""),
-		);
+		const redisplayed = await turn(owner, "请再展示需求", call("requirements_resume"));
+		expect(redisplayed.requirements?.displayed?.presentationId).toBe(requirementsDisplay);
 		const confirmed = await turn(
 			owner,
 			"我确认当前展示的需求。",

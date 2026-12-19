@@ -202,16 +202,17 @@ for (const [mode, title] of Object.entries(restartCases)) {
 					await wire.request("session.setSandbox", { sessionId, enabled: true });
 					writeFileSync(marker, "Pending approved removal\n");
 				}
-				const command = sandbox
-					? "rm -- restart-effect.marker"
-					: "printf 'RESTART_EFFECT\\n' >> restart-effect.marker";
+				const command = "rm -- restart-effect.marker";
+				const patch = { path: "restart-effect.marker", original: null, diff: "+RESTART_EFFECT\n" };
 				const prompt = wire
 					.request(
 						"session.prompt",
 						{
 							sessionId,
 							messageId: "restart-initial",
-							text: `Use bash exactly once, timeoutMs 10000, command exactly: ${command}. Use no other tool. Then reply RESTART_DONE.`,
+							text: sandbox
+								? `Use bash exactly once, timeoutMs 10000, command exactly: ${command}. Use no other tool. Then reply RESTART_DONE.`
+								: `Use apply_patch exactly once with these arguments: ${JSON.stringify(patch)}. Use no other tool. Then reply RESTART_DONE.`,
 						},
 						120_000,
 					)
@@ -245,7 +246,8 @@ for (const [mode, title] of Object.entries(restartCases)) {
 				const { runId, revision, toolCallId } = pending.request;
 				if (!runId || revision === undefined || !toolCallId)
 					throw new Error("The saved tool approval has incomplete ownership");
-				expect(pending.request.toolInput?.command).toBe(command);
+				if (sandbox) expect(pending.request.toolInput?.command).toBe(command);
+				else expect(pending.request.toolInput).toMatchObject(patch);
 				wire.close();
 				const submission = await prompt;
 				if (sandbox && !(submission instanceof Error)) expect(submission).toEqual({ ok: true });

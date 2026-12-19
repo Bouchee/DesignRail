@@ -12,6 +12,7 @@ import {
 } from "@openai/agents/testing";
 import type { ExtUiRequest, SessionEventPayload, TranscriptMessage } from "@thinkrail/contracts";
 import { loadConfig, saveConfig, saveProjects, saveWorkspaces } from "../persistence";
+import { requireBashApproval } from "./bashApprovalFixture";
 import { configureAgentModelFactory } from "./modelConfiguration";
 import {
 	abortSession,
@@ -263,6 +264,7 @@ test("an owner write failure stops target work and keeps the previous owner", as
 });
 
 test("a target failure and Stop keep the accepted target as owner", async () => {
+	using _approval = requireBashApproval();
 	personalGraph(["builder"], [["builder", ["$root"]]]);
 	const model = new ScriptedModel([
 		transfer("builder", "h1"),
@@ -286,6 +288,7 @@ test("a target failure and Stop keep the accepted target as owner", async () => 
 });
 
 test("a target-owned approval restores the full graph after restart and executes once", async () => {
+	using _approval = requireBashApproval();
 	personalGraph(["builder"], [["builder", ["$root"]]]);
 	const model = new ScriptedModel([
 		transfer("builder", "h1"),
@@ -313,6 +316,7 @@ test("a target-owned approval restores the full graph after restart and executes
 });
 
 test("a restored approval attributed to another agent fails before its effect", async () => {
+	using _approval = requireBashApproval();
 	personalGraph(["builder"], [["builder", ["$root"]]]);
 	const model = new ScriptedModel([transfer("builder", "h1"), bash("printf x >> no.txt", "b1")]);
 	const sessionId = await session(model);
@@ -504,6 +508,7 @@ test("without_tools hides inherited tool records but keeps the target's own exch
 });
 
 test("a without_tools owner keeps its own call across approval resume after restart", async () => {
+	using _approval = requireBashApproval();
 	personalGraph(["builder"], [["builder", ["$root"], "without_tools"]]);
 	const model = new ScriptedModel([
 		bash("printf r > root.txt", "r1"),
@@ -637,6 +642,7 @@ test("a target-owned question survives restart; stale, cross-session and conflic
 });
 
 test("a target approval rejects stale and cross-session replies and applies the original once", async () => {
+	using _approval = requireBashApproval();
 	personalGraph(["builder"], [["builder", ["$root"]]]);
 	const model = new ScriptedModel([
 		transfer("builder", "h1"),

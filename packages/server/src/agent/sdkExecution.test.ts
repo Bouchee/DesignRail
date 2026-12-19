@@ -22,6 +22,7 @@ import {
 	saveWorkspaces,
 } from "../persistence";
 import { archivedCommandOutput, recordResource } from "../resourceHistory";
+import { requireBashApproval } from "./bashApprovalFixture";
 import * as modelConfiguration from "./modelConfiguration";
 import { configureAgentModelFactory } from "./modelConfiguration";
 import {
@@ -232,6 +233,7 @@ test("SDK foreground child retries a transient model failure and returns its rep
 });
 
 test("foreground child approval resumes the SDK child and executes its command once", async () => {
+	using _approval = requireBashApproval();
 	const parent = new ScriptedModel([agentCall(), done("parent complete")]);
 	const child = new ScriptedModel([
 		call("bash", { command: "printf child > child.txt", timeoutMs: 1000 }, "child-bash"),
@@ -261,6 +263,7 @@ test("foreground child approval resumes the SDK child and executes its command o
 });
 
 test("foreground child approval restores the same interaction after host restart", async () => {
+	using _approval = requireBashApproval();
 	const parent = new ScriptedModel([agentCall(), done("parent complete")]);
 	const child = new ScriptedModel([
 		call("bash", { command: "printf x >> foreground-once.txt", timeoutMs: 1000 }, "child-bash"),
@@ -288,6 +291,7 @@ test("foreground child approval restores the same interaction after host restart
 });
 
 test("disabling a running foreground child's role preserves its restored approval", async () => {
+	using _approval = requireBashApproval();
 	const parent = new ScriptedModel([agentCall(), done("parent complete")]);
 	const child = new ScriptedModel([
 		call("bash", { command: "printf x >> foreground-once.txt", timeoutMs: 1000 }, "child-bash"),
@@ -318,6 +322,7 @@ test("disabling a running foreground child's role preserves its restored approva
 });
 
 test("revoking project trust blocks a restored foreground child effect and releases its slot", async () => {
+	using _approval = requireBashApproval();
 	const revokeTrust = grantProjectWorker();
 	const parent = new ScriptedModel([agentCall(false, "project-worker"), done("parent complete")]);
 	const child = new ScriptedModel([
@@ -363,6 +368,7 @@ test("invalid child-agent input returns an error result without starting a child
 });
 
 test("child agents disabled during a parent approval cannot start after it resumes", async () => {
+	using _approval = requireBashApproval();
 	const parent = new ScriptedModel([
 		call("bash", { command: "printf ok > approved.txt", timeoutMs: 1000 }, "parent-bash"),
 		agentCall(),
@@ -386,6 +392,7 @@ test("child agents disabled during a parent approval cannot start after it resum
 });
 
 test("child agents disabled before a restored foreground child approval cannot run the child effect", async () => {
+	using _approval = requireBashApproval();
 	const parent = new ScriptedModel([agentCall(), done("parent complete")]);
 	const child = new ScriptedModel([
 		call("bash", { command: "printf x >> disabled-child.txt", timeoutMs: 1000 }, "child-bash"),
@@ -407,6 +414,7 @@ test("child agents disabled before a restored foreground child approval cannot r
 });
 
 test("foreground approval usage counts each model response once in both transcripts", async () => {
+	using _approval = requireBashApproval();
 	const parent = new ScriptedModel([
 		modelResponse({
 			output: [
@@ -662,6 +670,7 @@ test("background child completion survives normal parent completion and wakes it
 });
 
 test("host notifications wait behind an idle parent's owned child approval", async () => {
+	using _approval = requireBashApproval();
 	const parent = new ScriptedModel([
 		agentCall(true),
 		done("waiting"),
@@ -796,6 +805,7 @@ test("SDK command and Plan dispatch preserve UI details while the model receives
 });
 
 test("background child approvals use the parent UI without replacing another owned request", async () => {
+	using _approval = requireBashApproval();
 	saveConfig({ ...loadConfig(), subagentMaxConcurrent: 2 });
 	const parent = new ScriptedModel([
 		modelResponse([
@@ -859,6 +869,7 @@ test("background child approvals use the parent UI without replacing another own
 });
 
 test("background child approval restores its owned checkpoint and does not repeat the command", async () => {
+	using _approval = requireBashApproval();
 	const parent = new ScriptedModel([agentCall(true), done("waiting"), done("received")]);
 	const child = new ScriptedModel([
 		call("bash", { command: "printf x >> once.txt", timeoutMs: 1000 }, "restart-child-bash"),

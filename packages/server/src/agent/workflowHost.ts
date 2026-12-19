@@ -9,7 +9,8 @@ import { type ToolGrant, toolEnvironment } from "./sdkTools";
 import { readAdmittedSkill, type SkillToolOptions } from "./skillTools";
 
 export type WorkflowReview = (
-	| { workflow: "requirements" | "scheme" }
+	| { workflow: "scheme" }
+	| { workflow: "requirements"; targets: Record<string, string>; comparisonRequest?: string }
 	| {
 			workflow: "selection";
 			kind: "policy" | "recommendation";

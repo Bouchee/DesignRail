@@ -20,11 +20,11 @@ test(
 			const sessions = await wire.request("session.list", { workspaceId: workspace.id });
 			const sessionId = sessions[0]?.sessionId;
 			if (!sessionId) throw new Error("The queue test chat has no session ID");
-			const command = "printf 'S2_EFFECT\\n' >> stage2-effect.marker";
+			const patch = { path: "stage2-effect.marker", original: null, diff: "+S2_EFFECT\n" };
 			await page
 				.getByTestId("chat-input")
 				.fill(
-					`Use bash exactly once, timeoutMs 10000, command exactly: ${command}. Do not use any other tool. Then finish with INITIAL_DONE.`,
+					`Use apply_patch exactly once with these arguments: ${JSON.stringify(patch)}. Do not use any other tool. Then finish with INITIAL_DONE.`,
 				);
 			await page.getByTestId("chat-send").click();
 			await expect(page.getByTestId("ext-ui-prompt")).toBeVisible({ timeout: 60_000 });
@@ -36,7 +36,7 @@ test(
 			await wire.request("session.steer", {
 				sessionId,
 				messageId: "stage2-steering",
-				text: "After the requested bash returns, reply STEERING_APPLIED. Do not use any more tools.",
+				text: "After the requested patch returns, reply STEERING_APPLIED. Do not use any more tools.",
 			});
 			const waiting = await wire.request("session.getMessages", {
 				workspaceId: workspace.id,
@@ -48,7 +48,7 @@ test(
 			const { runId, revision, toolCallId } = pending.request;
 			if (!runId || revision === undefined || !toolCallId)
 				throw new Error("The tool approval has incomplete ownership");
-			expect(pending.request.toolInput?.command).toBe(command);
+			expect(pending.request.toolInput).toMatchObject(patch);
 			expect(waiting.summary.queue?.steering.map((input) => input.id)).toEqual(["stage2-steering"]);
 			expect(waiting.summary.queue?.followUp.map((input) => input.id)).toEqual(["stage2-followup"]);
 			await page.reload();

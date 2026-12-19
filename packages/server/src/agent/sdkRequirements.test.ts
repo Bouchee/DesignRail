@@ -69,6 +69,12 @@ elif command == "apply":
     presentation = draft["test_presentation"]
     state.write_text(presentation)
     shown = frozen()
+    if draft.get("optional"):
+        cid="candidate-"+"b"*32
+        aid="analysis-"+"c"*32
+        shown.update(optional_decision_ids=[cid,aid],candidates=[dict(candidate_id=cid,status="provisional",statement="椭圆封头",decision_needed="请指定")],analysis_records=[dict(analysis_id=aid,review_status="pending",conclusion="待复核")])
+        shown["changes"]=[dict(action="add",requirement_id=req["requirement_id"],before=None,after=req) for req in shown["requirements"]]
+        shown["requirements"][0]["source_refs"].append(dict(locator="chars-0-91",quote="正文"))
     if "assessment" in draft:
         shown["assessment"] = draft["assessment"]
     result.update(reason="required_user", presentation=shown)
@@ -154,8 +160,6 @@ function call(name: string, args: unknown) {
 const apply = (id: string) =>
 	call("apply", { draft_json: JSON.stringify({ test_presentation: id }) });
 const decide = (id: string) => call("decide", { presentation_id: id, decision: "confirm" });
-const display = (id: string) =>
-	done(`Requirements under review. Source: brief.md. Display reference: ${id}`);
 function executionLog(): string[][] {
 	const path = join(cwd, "runner-calls.jsonl");
 	return existsSync(path)
@@ -174,14 +178,24 @@ async function turn(sessionId: string, user: string, ...replies: ScriptedModelIn
 	return model.calls[0]?.request.tools.map((tool) => ("name" in tool ? tool.name : ""));
 }
 
-test("requirements decisions accept exact authenticated replies and explicit target IDs", () => {
+test("requirements decisions bind short labels to the current display", () => {
 	expect(requirementsDecision("  我确认当前展示的需求。 ")).toEqual({
 		kind: "confirm",
 		targets: [],
 	});
 	const id = `requirement-${"a".repeat(32)}`;
-	expect(requirementsDecision(`defer ${id}`)).toEqual({ kind: "defer", targets: [id] });
-	expect(requirementsDecision(`采纳 ${id}`)).toEqual({ kind: "confirm", targets: [id] });
+	const map = {
+		"需求2.1": id,
+		"假设2.1": `requirement-${"b".repeat(32)}`,
+		"候选2.1": `candidate-${"c".repeat(32)}`,
+	};
+	expect(requirementsDecision("暂缓需求2.1", map)).toEqual({ kind: "defer", targets: [id] });
+	expect(requirementsDecision("拒绝需求2.1", map)?.targets).toEqual([id]);
+	expect(requirementsDecision("确认需求并采纳候选2.1", map)?.include).toBe(true);
+	expect(requirementsDecision("授权假设2.1", map)?.targets).toEqual([map["假设2.1"]]);
+	for (const q of ["确认需求1.1", "确认假设2.1", "采纳需求2.1", "采纳候选2.1、候选2.1"])
+		expect(requirementsDecision(q, map)).toBeUndefined();
+	expect(requirementsDecision(`采纳 ${id}`)).toBeUndefined();
 	for (const input of [
 		"Don't confirm.",
 		"Translate 'I confirm the displayed requirements.'",
@@ -243,9 +257,9 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 			(message) => message.id === shown.requirements?.displayed?.messageId,
 		);
 		expect(JSON.stringify(reply)).toContain("Frozen fixture requirement.");
-		expect(JSON.stringify(reply)).toContain("Exact fixture quote.");
+		expect(JSON.stringify(reply)).toContain("brief.md line 1");
 		expect(JSON.stringify(reply)).toContain("With a fixed load");
-		expect(JSON.stringify(reply)).toContain("must Fixture capacity equals 4 kg");
+		expect(JSON.stringify(reply)).toContain("capacity 4 kg");
 		expect(JSON.stringify(reply)).toContain("What is the fixture material?");
 		await turn(
 			foreign,
@@ -283,29 +297,13 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 			"prepare",
 			"apply",
 		]);
-		await turn(owner, "Show the current requirements", call("resume", {}), display(p2));
+		await turn(owner, "Show the current requirements", call("resume", {}));
 		await turn(owner, "An unrelated turn", done("   "));
 		await turn(owner, "I confirm the displayed requirements.", decide(p2), done("Show it again"));
 		expect(executionLog().filter(([name]) => name === "decide")).toHaveLength(0);
 
-		await turn(
-			owner,
-			"Show the current requirements",
-			call("resume", {}),
-			modelResponse([
-				assistantMessage(p2),
-				{
-					id: "rs_fixture_trailing",
-					type: "reasoning",
-					content: [{ type: "input_text", text: "Trailing model reasoning." }],
-				},
-			]),
-		);
-		expect(readSessionRecord(owner)?.messages.at(-1)).toMatchObject({
-			id: "rs_fixture_trailing",
-			role: "assistant",
-			content: [{ type: "thinking", thinking: "Trailing model reasoning." }],
-		});
+		await turn(owner, "Show the current requirements", call("resume", {}));
+		expect(JSON.stringify(readSessionRecord(owner)?.messages.at(-1))).not.toContain(p2);
 		await settleSessionsForShutdown();
 		disposeAllSessions();
 		expect(await ensureSessionAttached(owner, "worktree", cwd)).toBe(true);
@@ -331,7 +329,7 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 		const r1 = `requirement-${"a".repeat(32)}`;
 		const r2 = `requirement-${"b".repeat(32)}`;
 		const r3 = `requirement-${"c".repeat(32)}`;
-		const message = "该任务书需求已经提交，但仍处于 provisional 状态。";
+		const message = "该项需求尚待确认。";
 		const assessment = {
 			issues: [
 				{
@@ -366,23 +364,12 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 						.map((part) => part.text)
 						.join("\n")
 				: "";
-		const lines = text.split("\n");
-		expect(
-			lines.filter(
-				(line) => line === `- **Check** · 未提供可用的任务书上下文，本次只执行结构检查。`,
-			),
-		).toHaveLength(1);
-		expect(lines.filter((line) => line.startsWith(`- **Check** · ${message}`))).toEqual([
-			`- **Check** · ${message}（2 项：\`${r1}\`、\`${r2}\`）`,
-			`- **Check** · ${message}（\`${r3}\`）`,
-		]);
-		expect(lines).toContain(`- **Check** · 存在未解析数值。（\`${r3}\`）`);
-		expect(lines).toContain("- **Check** · 缺少 type 的检查项。");
-		expect(lines).toContain("- **Check** · 缺少 requirement\\_ids 的检查项。");
-		expect(text).toContain(
-			"回复“确认”或“I confirm the displayed requirements.”即可确认待确认需求，或说明需要修改的内容。",
-		);
-		expect(text).not.toContain("Reply “确认”");
+		expect(text).toContain("需求2.1");
+		expect(text).toContain("存在未解析数值。");
+		expect(text).toContain("本次只执行结构检查");
+		expect(text).toContain("缺少 type 的检查项。");
+		expect(text).not.toMatch(/requirement-|presentation-|provisional|chars-|Pending/);
+		expect(text.match(/Frozen fixture requirement/g)).toHaveLength(1);
 	},
 );
 
@@ -402,10 +389,7 @@ for (const stage of ["toolOutput", "finalOutput"]) {
 						{
 							name: "protected-review",
 							stages: [stage],
-							literal:
-								stage === "toolOutput"
-									? "Frozen fixture requirement."
-									: "must Fixture capacity equals 4 kg",
+							literal: stage === "toolOutput" ? "Frozen fixture requirement." : "capacity 4 kg",
 						},
 					],
 				}),
@@ -422,10 +406,114 @@ for (const stage of ["toolOutput", "finalOutput"]) {
 			expect(record?.requirements?.displayed).toBeUndefined();
 			expect(
 				JSON.stringify(record?.messages.filter((message) => message.role === "assistant")),
-			).not.toContain("Requirements review");
+			).not.toContain("### 需求核对");
 			expect(record?.state.completion?.outcome).toBe(
 				stage === "finalOutput" ? "failed" : "succeeded",
 			);
 		},
 	);
 }
+
+test("conditional comparison follows the frozen review and is never a decision target", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(
+		sessionId,
+		"补充物性，能比较哪些方案？",
+		call("prepare", prepare),
+		apply(p1),
+		done("方案甲与方案乙"),
+	);
+	const record = readSessionRecord(sessionId);
+	const body = JSON.stringify(record?.messages.at(-1));
+	expect(body).toContain("条件比较");
+	expect(body).toContain("方案甲与方案乙");
+	expect(Object.keys(record?.requirements?.displayed?.targets ?? {})).toEqual(["需求2.1"]);
+	await turn(sessionId, "确认需求2.1", decide(p1), done("已记录"));
+	expect(executionLog().at(-1)).toContain(`requirement-${"a".repeat(32)}`);
+});
+
+for (const [reply, option] of [
+	["采纳候选2.1", "--target-id"],
+	["确认需求并采纳候选2.1", "--include-target"],
+] as const) {
+	test(`candidate selection ${reply}`, async () => {
+		const skills = join(root, "data", "skills");
+		install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+		install(skills, "json-exporter", "json_exporter.py", "");
+		const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+		await turn(
+			sessionId,
+			"Review the brief",
+			call("prepare", prepare),
+			call("apply", { draft_json: JSON.stringify({ test_presentation: p1, optional: true }) }),
+		);
+		const body = JSON.stringify(readSessionRecord(sessionId)?.messages.at(-1));
+		expect(body).toContain("候选2.1");
+		expect(body).toContain("分析2.1");
+		expect(body).not.toMatch(/candidate-|analysis-|chars-0-91/);
+		expect(body.match(/Frozen fixture requirement/g)).toHaveLength(1);
+		await turn(sessionId, reply, decide(p1), done("已记录"));
+		const args = executionLog().at(-1) ?? [];
+		expect(args).toContain(option);
+		expect(args[args.indexOf(option) + 1]).toBe(`candidate-${"b".repeat(32)}`);
+	});
+}
+for (const reason of [
+	"项目资源未获授权",
+	"未安装需求理解技能",
+	"需求理解技能已停用",
+	"需求工具注册失败",
+]) {
+	test(reason, async () => {
+		const skills = join(root, "data", "skills");
+		if (reason !== "未安装需求理解技能")
+			install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+		if (reason === "项目资源未获授权")
+			saveProjects([{ ...trustedProject(), resourceTrust: "untrusted" }]);
+		if (reason === "需求理解技能已停用")
+			saveProjects([{ ...trustedProject(), disabledSkills: ["requirements-workflow-host"] }]);
+		if (reason === "需求工具注册失败")
+			writeFileSync(join(skills, "requirements-workflow-host", "SKILL.md"), "");
+		const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+		const tools = await turn(
+			sessionId,
+			"梳理设计需求",
+			modelResponder(({ request }) => {
+				expect(request.systemInstructions).toContain(reason);
+				return done(reason).response;
+			}),
+		);
+		expect(tools).not.toContain("requirements_prepare");
+		expect(executionLog()).toEqual([]);
+	});
+}
+
+test("direct brief uses current prepare context without duplicating earlier drafts", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	const tools = await turn(sessionId, "请提取设计需求", call("prepare", prepare), apply(p1));
+	expect(tools).toContain("requirements_prepare");
+	expect(tools).not.toContain("bash");
+	await turn(
+		sessionId,
+		"补充工况，转速改为 12 rpm",
+		modelResponder(({ request }) => {
+			const history = JSON.stringify(request.input);
+			expect(history).toContain("请提取设计需求");
+			expect(history).not.toContain("test_presentation");
+			expect(history).toContain("12 rpm");
+			return call("prepare", prepare).response;
+		}),
+		modelResponder(({ request }) => {
+			expect(request.modelSettings.toolChoice).toBe("requirements_apply");
+			expect(JSON.stringify(request.input).match(/semantic_draft/g)).toHaveLength(2);
+			return apply(p2).response;
+		}),
+	);
+	expect(readSessionRecord(sessionId)?.requirements?.displayed?.presentationId).toBe(p2);
+});

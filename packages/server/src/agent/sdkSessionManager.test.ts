@@ -42,6 +42,7 @@ import { recordResource } from "../resourceHistory";
 import { resetConfigCache, updateConfig } from "../settings";
 import * as subprocessModule from "../subprocess";
 import { setTrashImplementationForTests } from "../trash";
+import { requireBashApproval } from "./bashApprovalFixture";
 import { MCP_CONFIRM_CHAT, MCP_CONFIRM_CHOICES } from "./mcp";
 import { closeAllMcpConnections, setMcpProjectResolver } from "./mcpSessions";
 import * as modelConfigurationModule from "./modelConfiguration";
@@ -1516,6 +1517,7 @@ test("failed input admission launches no model and leaves the session available 
 });
 
 test("owned approval executes once, duplicate reply is idempotent and cross-session reply fails", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([
 		command(
 			"approved",
@@ -1569,6 +1571,7 @@ test("owned approval executes once, duplicate reply is idempotent and cross-sess
 });
 
 test("rejected approval never starts its executor", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([command("denied", "printf forbidden > forbidden.txt"), done()]);
 	configureAgentModelFactory(() => model);
 	setExtUiPublisher((request) => {
@@ -1749,6 +1752,7 @@ test("a model key referenced by an arbitrary environment name is not inherited b
 });
 
 test("Stop during approval revokes the run, rejects stale replies and prevents a second Runner", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([command("waiting", "printf forbidden > forbidden.txt")]);
 	configureAgentModelFactory(() => model);
 	let card: ExtUiRequest | undefined;
@@ -1776,6 +1780,7 @@ test("Stop during approval revokes the run, rejects stale replies and prevents a
 });
 
 test("a deleted workspace cannot authorize a tool when its worktree is the host cwd", async () => {
+	using _approval = requireBashApproval();
 	const previousCwd = process.cwd();
 	process.chdir(worktree);
 	const cwd = process.cwd();
@@ -2416,6 +2421,7 @@ test("a running TODO nudge is a follow-up after normal settlement and never stee
 });
 
 test("TODO nudges cannot bypass a pending approval", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([command("block-nudge", "printf forbidden > forbidden.txt")]);
 	configureAgentModelFactory(() => model);
 	const ready = latch();
@@ -2600,7 +2606,11 @@ test("native scheme start and revision use the ordinary model output budget", as
 	await promptSession(sessionId, revise);
 	model.assertComplete();
 	const requests = model.calls.map(({ request }) => request);
-	expect(requests.map((request) => request.modelSettings.maxTokens)).toEqual([8_192, 8_192, 8_192]);
+	expect(requests.map((request) => request.modelSettings.maxTokens)).toEqual([
+		undefined,
+		undefined,
+		undefined,
+	]);
 	expect(requests[0]?.tools.map((candidate) => candidate.name)).not.toContain("scheme_start");
 	expect(requests[1]?.tools.map((candidate) => candidate.name)).toContain("scheme_start");
 	expect(requests[2]?.tools.map((candidate) => candidate.name)).toContain("scheme_revise");
@@ -2674,6 +2684,7 @@ test("unused in-flight steering starts before followups after terminal response"
 	model.assertComplete();
 });
 test("Stop preserves pending followups for editing and withdraws by stable input ID", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([command("wait", "printf forbidden > forbidden.txt")]);
 	configureAgentModelFactory(() => model);
 	const ready = latch();
@@ -2699,6 +2710,7 @@ test("Stop preserves pending followups for editing and withdraws by stable input
 	expect(existsSync(join(worktree, "forbidden.txt"))).toBe(false);
 });
 test("closing and reattaching a pending approval rebuilds executors, keeps model retry and executes the same call once", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([
 		command("durable", "printf once >> once.txt"),
 		transient(),
@@ -2792,6 +2804,7 @@ test("manual summary uses the configured SDK model and successful replay makes n
 });
 
 test("a tool call interrupted by Stop does not block later summaries", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([
 		command("stopped", "printf forbidden > forbidden.txt"),
 		done(),
@@ -3539,6 +3552,7 @@ test("dynamic instructions reject mismatched workspace context and revoked autho
 });
 
 test("identity-only context checkpoints exclude closure services and credentials while admitted instructions reach requests", async () => {
+	using _approval = requireBashApproval();
 	const sentinel = "closure-service-private-sentinel-7b42";
 	const credential = "credential-private-sentinel-c835";
 	process.env.OPENAI_API_KEY = credential;
@@ -3575,4 +3589,20 @@ test("identity-only context checkpoints exclude closure services and credentials
 	}
 	await abortSession(sessionId);
 	await running;
+});
+
+test("ordinary Bash executes without a prompt and keeps command results", async () => {
+	const model = new ScriptedModel([command("direct", "printf direct > direct.txt"), done()]);
+	configureAgentModelFactory(() => model);
+	const requests: ExtUiRequest[] = [];
+	setExtUiPublisher((request) => {
+		requests.push(request);
+		if (request.kind === "confirm") resolveExtUi(approvalResponse(request, false));
+	});
+	const created = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	await promptSession(created.sessionId, "Run the command");
+	expect(requests).toEqual([]);
+	expect(readFileSync(join(worktree, "direct.txt"), "utf8")).toBe("direct");
+	expect(readSessionRecord(created.sessionId)?.pendingApproval).toBeUndefined();
+	model.assertComplete();
 });

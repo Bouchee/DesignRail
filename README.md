@@ -6,6 +6,10 @@ DesignRail 是一个在浏览器里使用 AI 辅助工程设计的工作台。�
 
 ![DesignRail 浏览器工作台正在对比项目文档的修改](.github/readme-assets/workbench-dark.png)
 
+## 命令执行权限
+
+普通会话中的 Bash 命令直接执行，不弹出逐条确认。命令可用当前用户权限读写文件。请只在受信任的工作环境中运行。Sandbox 仍限制命令，删除文件需要确认。补丁、后台命令和 MCP 保留各自的审批规则。
+
 ## 本地试用
 
 准备 Git 和 [Bun](https://bun.sh)（版本见 [package.json](package.json)）。

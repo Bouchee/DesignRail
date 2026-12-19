@@ -433,16 +433,31 @@ tools pass caller-local paths and no model-supplied session IDs to the workflow.
 source records, the current presentation, and the final document/receipt and delivery. The host
 owns the source of current user text. A decision applies to the last assistant message with visible
 text in the immediately preceding turn. Trailing thinking or tool rows do not supersede a display.
-When apply returns `required_user`, the SDK ends the turn with the frozen review from DesignRail
-instead of making a further model request. The host publishes the review through the normal
-guarded assistant transcript and records its message ID only on successful settlement. A rejected
-draft returns its error to the model for repair. The draft's question targets must be exact eligible
-requirement IDs or zero-based operations that produce a requirement. For an explicit re-display
-after resume or a partial decision, the assistant refers to the frozen ID and DesignRail appends
-the same review to its reply. Cancellation, failed output, ambiguous replies, stale references,
+When apply, resume or a partial decision returns a pending review, end the main agent loop.
+The host renders the frozen requirements once and binds versioned short labels to internal targets.
+Do not expose workflow IDs, character offsets or repeated additions in the review.
+Preserve meaningful source locators. A plain confirmation covers only pending ordinary requirements.
+Require explicit adoption for candidates and separate authorization for assumptions.
+Validate the preceding display and the runner's snapshot before recording any decision.
+
+For an explicit comparison accompanying an accepted draft, append one read-only comparison.
+Use the current model without tools. Keep the comparison outside the frozen decision targets.
+A comparison failure must preserve the review. Count the extra model usage in the turn.
+Only publish the guarded response after validating ownership. Keep formal scheme admission unchanged.
+
+Exclude the requirements CLI from the agent catalog even when native admission fails.
+Explain the admission reason without directing users to bypass it.
+A rejected draft returns its error for repair. Question targets use eligible requirement IDs or
+zero-based operations that produce a requirement. Cancellation, failed output, ambiguous replies, stale references,
 and other chats cannot create a decision. Resume reads runner state. The SDK worktree grant
 bounds the subprocess and excludes provider secrets. Apply, decide and export each supply the
 admitted exporter root to the runner, including automatic delivery of a refreshed pair.
+
+### Shell approval
+
+Outside Sandbox, the Bash function tool sets `needsApproval: false`. It can change files without a prompt.
+Keep worktree grants, input and output guardrails, credential filtering, cancellation and time limits.
+Sandbox keeps its command classification and deletion approval. File patches, background commands and MCP retain their own approval policies.
 
 ## Independent concept scheme review
 

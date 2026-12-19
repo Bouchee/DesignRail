@@ -21,6 +21,7 @@ import {
 } from "@openai/agents/testing";
 import type { ExtUiRequest, SessionEventPayload } from "@thinkrail/contracts";
 import { loadConfig, saveConfig, saveWorkspaces } from "../persistence";
+import { requireBashApproval } from "./bashApprovalFixture";
 import { loadGuardrailPolicy } from "./guardrails";
 import { configureAgentModelFactory } from "./modelConfiguration";
 import {
@@ -385,6 +386,7 @@ test("GA8: Handoff targets and delegated children get the same guardrails", asyn
 });
 
 test("GA7: approval restored after restart executes once; a withheld result does not replay", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([
 		bash("printf x >> once.txt; cat token.txt", "b1"),
 		done("DONE"),
@@ -420,6 +422,7 @@ test("GA7: approval restored after restart executes once; a withheld result does
 });
 
 test("GA7: a rejected approval runs nothing and repeated replies keep one decision", async () => {
+	using _approval = requireBashApproval();
 	const model = new ScriptedModel([bash("printf x >> never.txt", "b1"), done("DENIED")]);
 	const sessionId = await session(model);
 	const running = promptSession(sessionId, "Try it");

@@ -23,6 +23,7 @@ import {
 } from "@openai/agents/testing";
 import { z } from "zod";
 import { loadConfig, saveConfig, saveWorkspaces } from "../persistence";
+import { requireBashApproval } from "./bashApprovalFixture";
 import { loadGuardrailPolicy } from "./guardrails";
 import {
 	attachAgentDiagnostics,
@@ -614,6 +615,7 @@ if (process.env.DESIGNRAIL_DIAGNOSTICS_CASES === "1") {
 		});
 
 	test("tracing-enabled foreground approval recovery preserves once-only effects and lifecycle identity", async () => {
+		using _approval = requireBashApproval();
 		const session = await createSession({ cwd, workspaceId: "workspace" });
 		const parent = new ScriptedModel([
 			call(

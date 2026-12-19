@@ -412,7 +412,11 @@ async function until(predicate: () => boolean): Promise<void> {
 }
 test("idle resource reload validates fresh resources without a model call and refuses pending recovery", async () => {
 	const model = new ScriptedModel([
-		call("bash", { command: "true", timeoutMs: 1000 }, "reload-bash"),
+		call(
+			"apply_patch",
+			{ path: "pending.txt", original: null, diff: "+pending\n" },
+			"reload-patch",
+		),
 	]);
 	const created = await createSession({ cwd, workspaceId: "workspace" });
 	configureAgentModelFactory(() => model);
