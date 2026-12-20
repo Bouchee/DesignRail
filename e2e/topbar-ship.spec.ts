@@ -264,6 +264,7 @@ for (const [forge, bodyKey] of [
 			gitAs(worktreePath, "remote", "add", "origin", origin);
 			gitAs(worktreePath, "config", `url.${bare}.pushInsteadOf`, origin);
 			gitAs(worktreePath, "config", "protocol.https.allow", "never");
+			writeGhScenario({ prs: [] });
 			await revalidate(page);
 			await page.getByTestId("scope-ship-review-primary").click();
 			const title = page.getByTestId("open-pr-compose-title");
