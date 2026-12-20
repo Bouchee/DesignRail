@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
@@ -370,22 +370,20 @@ export function createExplorationTools(o: ExplorationOptions) {
 				"Read the installed semantic draft schema and example before saving one selected direction. The example only illustrates structure. Do not reuse example facts, IDs or evidence.",
 			parameters: z.object({}),
 			errorFunction: null,
-			execute: (_, __, d) =>
-				host.perform(d?.signal, async () => {
-					const root = host.installed("fbs-transformer").root;
-					function read(file: string) {
-						const path = join(root, "references", file);
-						if (realpathSync(path) !== path) throw new Error("请重新安装方案字段契约。");
-						return JSON.parse(readFileSync(path, "utf8"));
-					}
-					return {
-						field_contract: read("semantic-draft.schema.json"),
-						rules: [rootRule, conditionRule, dispositionRule],
-						example: read("semantic-draft.example.json"),
-						instruction:
-							"Use exactly one candidate with its own local_key. Ground it in the selected direction and actual user conditions. Keep unknown quantities unresolved.",
-					};
-				}),
+			execute: async (_, __, d) => {
+				host.installed("fbs-transformer");
+				const { data: caps } = await host.readDesign("design_capabilities", d?.signal);
+				if (!Array.isArray(caps.available) || !caps.available.includes("scheme_draft_contract"))
+					throw new Error("请重新安装方案字段契约。");
+				const { data } = await host.readDesign("scheme_draft_contract", d?.signal);
+				return {
+					field_contract: data.field_contract,
+					example: data.example,
+					rules: data.rules,
+					instruction:
+						"Use exactly one candidate with its own local_key. Ground it in the selected direction and actual user conditions. Keep unknown quantities unresolved.",
+				};
+			},
 		}),
 		tool({
 			name: "scheme_preview",

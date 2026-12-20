@@ -12,7 +12,7 @@ import {
 	watch,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import {
 	type FunctionTool,
 	type MCPResource,
@@ -777,6 +777,22 @@ export function applySessionMcpApproval(
 	return state.consent.applyChoice(binding.call, value ?? "Deny");
 }
 
+function designServiceEntry(config: McpServerConfig, cwd: string) {
+	if (!("command" in config)) return false;
+	const base = resolve(cwd, config.cwd ?? ".");
+	const serviceRoot = join(realpathSync(dataDir()), "design-mcp") + sep;
+	return [config.command, ...(config.args ?? [])].some((arg) => {
+		if (arg.startsWith("-")) return false;
+		const path = resolve(base, arg);
+		if (path.startsWith(serviceRoot)) return true;
+		try {
+			return realpathSync(path).startsWith(serviceRoot);
+		} catch {
+			return false;
+		}
+	});
+}
+
 export async function sessionMcpTools(options: SessionMcpToolOptions): Promise<Tool[]> {
 	options.assertActive();
 	options.signal.throwIfAborted();
@@ -793,6 +809,12 @@ export async function sessionMcpTools(options: SessionMcpToolOptions): Promise<T
 		if (connection.entry.config.enabled === false || connection.status().state !== "connected")
 			continue;
 		const definitions = await connection.connect();
+		const names = new Set(definitions.map((definition) => definition.name));
+		if (
+			designServiceEntry(connection.entry.config, state.cwd) ||
+			(names.has("design_capabilities") && names.has("scheme_decide"))
+		)
+			continue;
 		const invokeResult = connection.server.callToolResult?.bind(connection.server);
 		if (!invokeResult) throw new Error("The MCP connection cannot return complete tool results");
 		const config = connection.entry.config;
@@ -808,6 +830,7 @@ export async function sessionMcpTools(options: SessionMcpToolOptions): Promise<T
 				state.connections.get(serverName) !== connection ||
 				!current ||
 				current.enabled === false ||
+				designServiceEntry(current, state.cwd) ||
 				fingerprintMcpEntry(serverName, current) !== fingerprint
 			)
 				throw new Error("MCP trust or configuration changed before this call");

@@ -9,7 +9,8 @@ const privateNames = [
 	".selection",
 	".designrail/skills",
 ];
-const scratch = ".workflow-input-";
+const scratch = [".workflow-input-", ".mcp-"];
+const installed = ["skills", "design-mcp"];
 
 // Resolve existing ancestors too, including aliases to a directory where a new file will be created.
 function canonical(path: string): string {
@@ -24,15 +25,14 @@ function canonical(path: string): string {
 }
 
 export function checkDesignPath(path: string) {
-	const skills = canonical(join(dataDir(), "skills")).toLowerCase();
+	const roots = installed.map((name) => canonical(join(dataDir(), name)).toLowerCase());
 	for (const candidate of [resolve(path), canonical(resolve(path))]) {
 		const lower = candidate.toLowerCase();
 		const normalized = lower.split(sep).join("/");
 		if (
-			lower === skills ||
-			lower.startsWith(skills + sep) ||
+			roots.some((root) => lower === root || lower.startsWith(root + sep)) ||
 			privateNames.some((name) => `${normalized}/`.includes(`/${name}/`)) ||
-			normalized.includes(`/${scratch}`)
+			scratch.some((prefix) => normalized.includes(`/${prefix}`))
 		)
 			throw new Error("Use the native design tools for protected workflow files.");
 	}
@@ -44,21 +44,20 @@ function pathPattern(name: string) {
 }
 
 export function designShell(command: string) {
-	const skills = canonical(join(dataDir(), "skills"));
+	const roots = installed.map((name) => canonical(join(dataDir(), name)));
 	const names = privateNames.map(pathPattern).join("|");
 	const profile = `(version 1)
 (allow default)
 (deny file-read* file-write*
  (regex #"/(${names})(/|$)")
- (regex #"/${pathPattern(scratch)}")
- (subpath (param "SKILLS")))
+ (regex #"/(${scratch.map(pathPattern).join("|")})")
+ ${roots.map((_, i) => `(subpath (param "ROOT${i}"))`).join(" ")})
 (deny file-write-unlink (literal (param "APP")) (regex #"/${pathPattern(".designrail")}$"))`;
 	return [
 		"/usr/bin/sandbox-exec",
+		...roots.flatMap((root, i) => ["-D", `ROOT${i}=${root}`]),
 		"-D",
-		`SKILLS=${skills}`,
-		"-D",
-		`APP=${dirname(skills)}`,
+		`APP=${canonical(dataDir())}`,
 		"-p",
 		profile,
 		"/bin/sh",

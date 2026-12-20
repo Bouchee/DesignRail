@@ -2,7 +2,8 @@ import { realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { resolveWorktreeFile } from "../fs";
-import { type WorkflowHost, type WorkflowReview, workflowScratchPrefix } from "./workflowHost";
+import { checkDesignPath } from "./designProtection";
+import type { WorkflowHost, WorkflowReview } from "./workflowHost";
 import { workflowTool as tool } from "./workflowTool";
 
 export const requirementsSkill = "requirements-workflow-host";
@@ -404,12 +405,8 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		const actual = realpathSync(absolute);
 		if (!statSync(actual).isFile()) throw new Error("The requirements source must be a file");
 		const first = relative(realpathSync(grant.cwd), actual).split(sep)[0]?.toLowerCase();
-		if (
-			[".requirements", "requirements-work", ".design-tasks", ".generation", ".selection"].includes(
-				first ?? "",
-			) ||
-			first?.startsWith(workflowScratchPrefix)
-		)
+		checkDesignPath(absolute);
+		if (first === "requirements-work")
 			throw new Error("Use the original source file, outside the requirements working records");
 		return absolute;
 	}

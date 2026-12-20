@@ -548,7 +548,13 @@ test("requirements reject task records and linked private attachments before sta
 	mkdirSync(join(cwd, ".design-tasks"));
 	writeFileSync(join(cwd, ".design-tasks", "index.json"), "{bad");
 	writeFileSync(join(cwd, "brief.md"), "设计搅拌罐");
-	const paths = [".design-tasks/index.json"];
+	mkdirSync(join(cwd, "nested/.mcp-cache"), { recursive: true });
+	writeFileSync(join(cwd, "nested/.mcp-cache/input.json"), "{bad");
+	const paths = [".design-tasks/index.json", "nested/.mcp-cache/input.json"];
+	if (process.platform !== "win32") {
+		symlinkSync(join(cwd, "nested/.mcp-cache"), join(cwd, "linked"), "dir");
+		paths.push("linked/input.json");
+	}
 	if (process.platform !== "win32") {
 		symlinkSync(join(cwd, ".design-tasks", "index.json"), join(cwd, "alias.txt"));
 		paths.push("alias.txt");

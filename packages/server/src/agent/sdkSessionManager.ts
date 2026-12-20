@@ -220,6 +220,7 @@ interface PendingDesignReview {
 }
 
 interface ActiveRun {
+	closeDesign?: () => Promise<void>;
 	interruptionAnchor?: InterruptionAnchor;
 	designReview?: PendingDesignReview;
 	state?: RunState<SessionContext, SessionAgent>;
@@ -3022,7 +3023,13 @@ async function buildSessionAgent(
 		assertActive: active,
 	};
 	const workspaceFiles = createWorkspaceFiles(toolGrant.workspaceId, toolGrant.cwd, active);
-	const host = createWorkflowHost({ ...toolGrant, assertActive: assertOwner }, skillOptions);
+	const enableDesign = !definition && repository && !sandboxEnabled && !entry.store.record.childRun;
+	const host = createWorkflowHost(
+		{ ...toolGrant, assertActive: assertOwner },
+		skillOptions,
+		enableDesign,
+	);
+	if (enableDesign) run.closeDesign = host.closeDesign;
 	const allowedWorkflows = (sandbox: boolean) =>
 		!definition &&
 		repository &&
@@ -4176,6 +4183,7 @@ async function executeRun(
 				};
 			});
 			run.controller.abort();
+			await run.closeDesign?.();
 			run.controller = new AbortController();
 			graph = await buildAgent();
 			next = await RunState.fromString(graph.root, checkpoint);
@@ -4183,6 +4191,7 @@ async function executeRun(
 			assertOwnerAgent(entry, next.currentAgent);
 			run.state = next;
 		}
+		await run.closeDesign?.();
 		await finishDesignReview(entry, run, model);
 		await run.selectionExecution?.close();
 		delete run.selectionExecution;
@@ -4213,6 +4222,7 @@ async function executeRun(
 		}
 	} catch (error) {
 		run.markReady?.();
+		await run.closeDesign?.().catch(() => log.warn("Engineering MCP cleanup failed"));
 		await run.selectionExecution?.close().catch((cleanupError: unknown) => {
 			log.warn("Could not clean the private selection execution directory", cleanupError);
 		});

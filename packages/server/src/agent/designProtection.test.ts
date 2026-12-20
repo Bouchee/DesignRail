@@ -23,6 +23,9 @@ const reserved = [
 	".generation",
 	".selection",
 	".workflow-input-a",
+	".mcp-fixture",
+	"nested/.mcp-cache",
+	"app/design-mcp",
 	".designrail/skills",
 	"app/skills",
 ];
@@ -53,6 +56,9 @@ afterEach(() => {
 	rmSync(cwd, { recursive: true, force: true });
 });
 test("approved patch checks absent paths, existing files and symlinked parents", () => {
+	expect(() =>
+		applyWorkspacePatch(grant, { path: ".mcp.json", diff: "+ok", original: null }),
+	).not.toThrow();
 	for (const dir of reserved) {
 		const path = `${dir}/state`;
 		expect(() => applyWorkspacePatch(grant, { path, diff: "+bad", original: null })).toThrow(
@@ -97,3 +103,22 @@ test.skipIf(process.platform !== "darwin")(
 		expect(readFileSync(join(cwd, "note"), "utf8")).toBe("ordinary\n");
 	},
 );
+
+test("MCP scratch files reject reads and sandbox deletion before execution", async () => {
+	mkdirSync(join(cwd, ".mcp-cache"));
+	writeFileSync(join(cwd, ".mcp-cache/state"), "saved");
+	symlinkSync(join(cwd, ".mcp-cache"), join(cwd, "linked"), "dir");
+	const read = workspaceTools(grant).find((tool) => tool.name === "read");
+	const bash = workspaceTools(grant, () => {
+		throw new Error("unexpected execution");
+	}).find((tool) => tool.name === "bash");
+	if (!read || !bash) throw new Error("missing workspace tools");
+	for (const path of [".mcp-cache/state", "linked/state"]) {
+		await expect(read.invoke(new RunContext(), JSON.stringify({ path }))).rejects.toThrow(
+			"native design",
+		);
+		await expect(
+			bash.invoke(new RunContext(), JSON.stringify({ command: `rm -- ${path}`, timeoutMs: 1000 })),
+		).rejects.toThrow("native design");
+	}
+});

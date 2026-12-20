@@ -589,6 +589,33 @@ after successful settlement. A decision checks the current run, phase, frozen di
 visible message and actual user input. The recommendation and final human choice are distinct
 artifacts. The initial evaluation and selection verification run through the current SDK session.
 
+## Engineering service isolation
+
+The release supplies the executable at `<data>/design-mcp/design-mcp` on POSIX.
+Only a trusted root project turn outside Sandbox can request the draft contract.
+The workflow host opens one private stdio connection on demand and passes the canonical
+project as both cwd and the sole value of --project. The existing scheme_draft_contract
+tool first checks design_capabilities. Fail closed on missing capabilities or inconsistent
+text and structured results. Keep the original text for exact numerical comparisons.
+Close the connection at turn settlement, on cancellation and before rebuilding the agent graph.
+Never use this transport to run selection outside Sandbox.
+
+Keep engineering decisions behind the native approval flow. Exclude servers inside the
+application's design-mcp directory from generic tool exposure. Recheck resolved paths
+before grants and calls. Also exclude catalogs advertising both design_capabilities and
+scheme_decide, regardless of server name or transport. This check cannot identify a proxy
+that masks the service path and rewrites its catalog.
+
+Protect the service directory and .mcp- scratch paths alongside .workflow-input- paths.
+Use the same checks for attachments, file tools and sandbox deletion. Keep .mcp.json accessible.
+The workbench does not install or manage an engineering service interpreter.
+
+For installed integration tests, set DESIGN_MCP_TEST_DATA to an isolated MCP release root
+with a working launcher, distribution manifest and skills. Run designMcp.test.ts and the
+real exploration case in sdkScheme.test.ts. Set DESIGNRAIL_SCHEME_TEST_DIST separately
+to the standard release for the existing direct workflows, independent review and selection.
+Neither package alone covers both paths.
+
 ## Preserved MCP management
 
 Configuration validation, fingerprints, CRUD, per-project approval/overrides, logs/redaction and status

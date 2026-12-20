@@ -1938,10 +1938,11 @@ test.skipIf(!dist || process.platform === "win32")(
 	45_000,
 );
 
-test.skipIf(!dist)(
+const mcpDist = process.env.DESIGN_MCP_TEST_DATA;
+test.skipIf(!mcpDist)(
 	"real exploration binds the settled preview, saves only the selected direction and restores it",
 	async () => {
-		if (!dist) throw new Error("Missing distribution");
+		if (!mcpDist) throw new Error("Missing distribution");
 		const skills = join(root, "data", "skills");
 		for (const name of [
 			"scheme-generation-workflow-host",
@@ -1950,8 +1951,10 @@ test.skipIf(!dist)(
 			"requirements-workflow-host",
 			"json-exporter",
 		])
-			cpSync(join(dist, "skills", name), join(skills, name), { recursive: true });
-		const examples = join(dist, "skills/mechanical-design/examples");
+			cpSync(join(mcpDist, "skills", name), join(skills, name), { recursive: true });
+		for (const folder of ["design-mcp", "distribution"])
+			cpSync(join(mcpDist, folder), join(root, "data", folder), { recursive: true });
+		const examples = join(mcpDist, "design-mcp/examples");
 		const preview = JSON.parse(readFileSync(join(examples, "preview.json"), "utf8"));
 		delete preview.prompt;
 		const draft = JSON.parse(
@@ -2034,7 +2037,7 @@ test.skipIf(!dist)(
 			runner,
 			original.replace(
 				"result = design_tasks.run(argv)",
-				'result = design_tasks.run(argv)\n            if argv[0]=="save-direction" and result.get("saved") is False: raise ValueError("lost draft response")',
+				'result = design_tasks.run(argv)\n            if argv[0]=="save-direction" and result.get("saved") is False: __import__("os")._exit(0)',
 			),
 		);
 		const saved = await turn(
@@ -2063,6 +2066,15 @@ test.skipIf(!dist)(
 					draft_json: JSON.stringify({
 						candidates: [{ local_key: draft.candidates[0].local_key }],
 					}),
+				});
+			}),
+			modelResponder(({ request }) => {
+				const incomplete = JSON.stringify(request.input.at(-1));
+				expect(incomplete).toContain("invalid_draft");
+				expect(incomplete).not.toContain("schema_path");
+				return call("scheme_save_direction", {
+					select_index: 2,
+					draft_json: JSON.stringify({ ...draft, exit_detail: undefined }),
 				});
 			}),
 			modelResponder(({ request }) => {

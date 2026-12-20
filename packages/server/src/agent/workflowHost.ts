@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { dataDir } from "../persistence";
 import { runBounded } from "../subprocess";
+import { designService } from "./designMcp";
 import { modelKeyEnvironmentNames } from "./modelConfiguration";
 import { type ToolGrant, toolEnvironment } from "./sdkTools";
 import { readAdmittedSkill, type SkillToolOptions } from "./skillTools";
@@ -40,7 +41,11 @@ export function applicationWorkflowSkill(options: SkillToolOptions, name: string
 	throw new Error(`Install and enable ${name} in the DesignRail application skills directory.`);
 }
 
-export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
+export function createWorkflowHost(
+	grant: ToolGrant,
+	skills: SkillToolOptions,
+	enableDesign = false,
+) {
 	let busy = false;
 	const env = toolEnvironment(
 		new Set(modelKeyEnvironmentNames().map((name) => name.toUpperCase())),
@@ -113,7 +118,24 @@ export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
 		}
 	}
 
-	return { grant, assertActive, perform, installed, script, run, withScratch };
+	const service = enableDesign ? designService(grant, assertActive) : undefined;
+	function readDesign(name: "design_capabilities" | "scheme_draft_contract", signal?: AbortSignal) {
+		return perform(signal, async () => {
+			if (!service) throw new Error("Engineering MCP unavailable in this session");
+			return service.read(name, signal);
+		});
+	}
+	return {
+		grant,
+		assertActive,
+		perform,
+		installed,
+		script,
+		run,
+		withScratch,
+		readDesign,
+		closeDesign: async () => service?.close(),
+	};
 }
 
 export type WorkflowHost = ReturnType<typeof createWorkflowHost>;
