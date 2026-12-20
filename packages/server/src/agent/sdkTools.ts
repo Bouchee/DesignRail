@@ -23,9 +23,11 @@ import { z } from "zod";
 import { publishArtifactFiles } from "../artifacts";
 import { classifyBytes, decodeText, readFile, resolveWorktreeFile } from "../fs";
 import { runBounded } from "../subprocess";
+import { checkDesignPath, designShell } from "./designProtection";
 import { modelKeyEnvironmentNames } from "./modelConfiguration";
 
 export interface ToolGrant {
+	protectDesignState?: boolean;
 	workspaceId: string;
 	cwd: string;
 	signal: AbortSignal;
@@ -177,7 +179,9 @@ function target(grant: ToolGrant, path: string): string {
 	grant.assertActive();
 	grant.signal.throwIfAborted();
 	if (isAbsolute(path)) throw new Error("Use a path relative to the assigned worktree");
-	return resolveWorktreeFile(grant.workspaceId, path);
+	const file = resolveWorktreeFile(grant.workspaceId, path);
+	if (grant.protectDesignState) checkDesignPath(file);
+	return file;
 }
 
 export function applyWorkspacePatch(
@@ -249,6 +253,8 @@ export function createPresentFilesTool(
 }
 
 export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandboxSession) {
+	const protectedShell = grant.protectDesignState && process.platform === "darwin";
+	const approvalRequired = !!grant.protectDesignState && !protectedShell;
 	const bash = sandbox ? sandboxBashInput : ordinaryBashInput;
 	const modelKeys = new Set(modelKeyEnvironmentNames().map((name) => name.toUpperCase()));
 	return [
@@ -313,7 +319,9 @@ export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandbo
 			name: "bash",
 			description: sandbox
 				? "In Sandbox mode, run bare pwd directly or request approval for rm -- <relative-file> to delete one regular worktree file. Other command forms are rejected. Supported commands have a maximum one-second timeout."
-				: `Run a shell command in the assigned worktree without a confirmation prompt. Host permissions and guardrails apply. Combined stdout and stderr are truncated after ${OUTPUT_LIMIT} bytes. Redirect verbose output to a file for full logs.`,
+				: approvalRequired
+					? "Requires approval. This unrestricted shell can access protected design state and installed skills. Use native tools for design operations."
+					: `Run a shell command in the assigned worktree without a confirmation prompt. Host permissions and guardrails apply. Combined stdout and stderr are truncated after ${OUTPUT_LIMIT} bytes. Redirect verbose output to a file for full logs.`,
 			parameters: bash.parameters,
 			inputGuardrails: [bash.guardrail],
 			needsApproval: sandbox
@@ -321,7 +329,7 @@ export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandbo
 						const input = bash.parameters.safeParse(args);
 						return input.success && sandboxCommand(grant, input.data.command).risk === "high";
 					}
-				: false,
+				: approvalRequired,
 			async execute({ command, timeoutMs }, context, details) {
 				grant.assertActive();
 				const signal = details?.signal
@@ -339,10 +347,17 @@ export function workspaceTools(grant: ToolGrant, sandbox?: () => UnixLocalSandbo
 					}
 					return runSandboxCommand(grant, sandbox(), classified.cmd, timeoutMs, signal);
 				}
+				if (approvalRequired) {
+					const callId = details?.toolCall?.callId;
+					if (!callId || context?.isToolApproved({ toolName: "bash", callId }) !== true)
+						throw new Error("Unrestricted shell access to design files requires approval.");
+				}
 				const result = await runBounded(
-					process.platform === "win32"
-						? ["cmd.exe", "/d", "/s", "/c", command]
-						: ["/bin/sh", "-c", command],
+					protectedShell
+						? designShell(command)
+						: process.platform === "win32"
+							? ["cmd.exe", "/d", "/s", "/c", command]
+							: ["/bin/sh", "-c", command],
 					{
 						cwd: grant.cwd,
 						env: toolEnvironment(modelKeys),

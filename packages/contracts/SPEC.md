@@ -9,6 +9,11 @@ references: [central-integration, submodule-server-agent-background-commands]
 tags: [wire]
 ---
 
+## Design workflow availability
+
+Skill catalog entries may include an application workflow issue and independent review availability.
+Expose only categorical status. Keep paths, credentials and installation diagnostics on the host.
+
 ## DesignRail sessions
 
 `session.setSandbox { sessionId, enabled }` selects the local Sandbox runtime for future runs in
@@ -21,6 +26,10 @@ at every object boundary. It shares verdict, range, reading-order and finding-ca
 with `isPlanReviewResult`; host task identity, SHA, canonical comment IDs and open-finding policy remain
 outside model authority. Summary length remains prompt guidance. The contracts package has no SDK
 or schema-library dependency. `domain.test.ts` covers the shared semantics and strict DTO boundary.
+
+Only the host can set `AssistantMessage.workflowReview?: true` on a frozen workflow view after
+guardrails pass. The marker distinguishes the persisted review from the model's own explanation.
+Approval is always checked against the host's version and message binding.
 
 `AssistantMessage.planReview?: PlanReviewOutput` is present only on the accepted final message of a
 host-owned review child with `stopReason:"stop"`. A `message_end` correction carries the complete same-ID

@@ -8,14 +8,21 @@ depends-on: [module-contracts, submodule-server-artifacts]
 tags: [agents-sdk]
 ---
 
+## Native design workflows
+
+The application catalog checks trusted application entries, version floors and direct dependencies.
+Listing must not execute Skill code. The host reports availability without exposing paths.
+Use the application Python interpreter for native workflows. Keep the review distribution separate.
+Persist the project task binding independently of formal scheme and selection receipts.
+A preview does not grant permission to save, revise, confirm or export.
+
 ## Responsibility
 
 Own DesignRail sessions, application transcript projection and one active OpenAI Agents SDK Runner per session. The SDK owns the model loop and tool dispatch. The host owns identity, workspace grants, durable records, interaction ownership and completion. There is one execution path for every launcher.
 
-Root runs use the SDK's public `maxTurns: 50` bound so complete ordinary workflows can exceed the
-initial twenty-round implementation limit. Child runs retain their definition's explicit bound or
-default to twenty; foreground child and compaction bounds remain unchanged. Exhaustion stays a
-native length failure, never an automatic outer continuation or successful completion.
+Root runs allow 25 SDK turns to accommodate multi-candidate calculations and corrections. Explicit child bounds and compaction bounds remain unchanged.
+A length failure must never be reported as a successful completion. When a tool repeatedly fails,
+give the model actionable feedback and do not retry outside the SDK loop.
 
 The host records the start time with the active run ID at SDK admission. A resumed run retains this timestamp through approvals and reconnection. Settlement and recovery clear it on entering idle.
 
@@ -423,7 +430,7 @@ Its retained tests validate those rules; the current verified text-only model do
 ## Requirements understanding tools
 
 An ordinary chat in a resource-trusted worktree can call the requirements tools when
-`requirements-workflow-host` (3.0.3 or later) is admitted from the user's DesignRail application Skill directory.
+`requirements-workflow-host` (3.0.5 or later) is admitted from the user's DesignRail application Skill directory.
 The tool launches the installed Python workflow and uses the admitted companion `json-exporter`.
 Project instructions and manual Skill aliases do not authorize execution of Python code.
 Sandbox, specialist and child agents do not receive the requirements host tools.
@@ -433,17 +440,26 @@ tools pass caller-local paths and no model-supplied session IDs to the workflow.
 source records, the current presentation, and the final document/receipt and delivery. The host
 owns the source of current user text. A decision applies to the last assistant message with visible
 text in the immediately preceding turn. Trailing thinking or tool rows do not supersede a display.
-When apply, resume or a partial decision returns a pending review, end the main agent loop.
+The SDK continues after workflow tools. Preserve the frozen review independently of the model reply.
 The host renders the frozen requirements once and binds versioned short labels to internal targets.
 Do not expose workflow IDs, character offsets or repeated additions in the review.
 Preserve meaningful source locators. A plain confirmation covers only pending ordinary requirements.
 Require explicit adoption for candidates and separate authorization for assumptions.
 Validate the preceding display and the runner's snapshot before recording any decision.
 
-For an explicit comparison accompanying an accepted draft, append one read-only comparison.
-Use the current model without tools. Keep the comparison outside the frozen decision targets.
-A comparison failure must preserve the review. Count the extra model usage in the turn.
-Only publish the guarded response after validating ownership. Keep formal scheme admission unchanged.
+A progress query through requirements_resume or scheme_task_resume must not reissue a display
+or renew consent. Explicit redisplay uses redisplay=true. Keep impact findings separate from the
+preview in a combined turn. Only the preview binds a direction decision. A pending requirements
+review allows read-only exploration. Formal generation still requires confirmed requirements.
+Report schema errors using field paths and expected types only. Do not return input values,
+unknown property names or validator messages. Provide the draft contract's cross-field invariants.
+
+Use the same admitted tools and instructions on every ordinary turn. Never classify a user message
+to force a tool choice. The SDK can correct invalid inputs, inspect a workflow and explain impacts.
+The host appends verified frozen views in one message after settlement. Only displayed versions can
+be authorized on the next turn. Keep the model reply separate from the exact frozen content.
+Use a host-built SDK approval dialog for ambiguous decisions. Include the action and target.
+Only an existing saved revision supports impact. Protect native workflow state before shell or patch execution. On macOS, sandbox-exec restricts Bash and its descendants from accessing private state and installed skills. On other platforms unrestricted Bash requires explicit approval. Apply the same path exclusions to file reads, patches and sandbox deletion.
 
 Exclude the requirements CLI from the agent catalog even when native admission fails.
 Explain the admission reason without directing users to bypass it.
@@ -487,6 +503,17 @@ Both files must still match their digests to open from the restored chat. Other 
 leave the user's submission available with the review findings. A failure or Stop leaves
 the attempt interrupted. The user can request a new review of the same current submission.
 Opening the chat never starts a new review.
+
+## Project exploration
+
+Use the native generation Host 3.5.0 in the application Skill directory. Keep the displayed order,
+project task, preview digest and version together. A preview is not a requirement decision target.
+Only save an explicitly selected direction with its original user message. Bind a committed
+exploration to its generation session. Use task-resume to reconcile interruptions before repeating
+a save. Compare hypothetical changes through impact. Use explicit revision instructions for writes.
+An exploratory document may lack a baseline. A formal scheme set requires version 2.1, a committed
+baseline pair and null exploration authorization. Reassess it before asking for a fresh decision.
+Independent review checks the four review resources and distribution catalog 2.2.0 before loading code.
 
 ## Formal concept scheme tools
 
@@ -535,7 +562,7 @@ revision and fingerprint across a selection-purpose change. Content revision or 
 invalidates current display authority and selection input. Historical review delivery remains tied
 to its original receipt. Status is read-only and does not invoke scheme resume.
 
-Formal JSON delivery requires an explicit user request and generation Host 3.3.0 or later in
+Formal JSON delivery requires an explicit user request and generation Host 3.5.0 or later in
 major version 3 for `--review-pair-sha256`. The host stages the runner's export, verifies the
 bound review revision, fingerprint and read-back bytes, and publishes them atomically.
 
@@ -548,7 +575,7 @@ preserve the original user message and source receipts. Only a verified pre-comm
 clears the intent. An active run is recovered by hash-verified reads at the bound SID and pointer.
 Selection status and recovery never invoke the Host's auto-applying resume command.
 
-Selection uses a fixed, admitted application runner from selection Host 1.1.0 or later in major
+Selection uses a fixed, admitted application runner from selection Host 1.2.0 or later in major
 version 1 and checks the required sibling layout. The SDK command carries only an app-issued
 operation ID. Private owner-only files carry the request and raw business bytes. A one-shot
 authenticated loopback control connection authorizes startup, tracks the child process group and

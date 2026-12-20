@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -18,6 +26,8 @@ import {
 	disposeAllSessions,
 	ensureSessionAttached,
 	promptSession,
+	resolveExtUi,
+	setExtUiPublisher,
 	setSessionProjectResolver,
 	settleSessionsForShutdown,
 } from "./sdkSessionManager";
@@ -26,13 +36,7 @@ import { readSessionRecord } from "./sessionStore";
 const sid = "session-0123456789abcdef";
 const p1 = `presentation-${"1".repeat(32)}`;
 const p2 = `presentation-${"2".repeat(32)}`;
-const prepare = {
-	sources: null,
-	include_message: true,
-	profile: null,
-	segment_start: null,
-	requirement_ids: null,
-};
+const prepare = {};
 
 const runner = `
 from json import dumps, loads
@@ -59,7 +63,10 @@ def frozen():
             "assessment": {"findings": [], "issues": []}}
 result = {"session_id": "${sid}"}
 if command == "prepare":
-    result.update(reason="semantic_draft")
+    result.update(reason="semantic_draft", draft_contract={
+        "properties":{"sources":{"$ref":"#/$defs/sourceClaims"},"value":{"$ref":"baseline.schema.json#/$defs/value"}},
+        "$defs":{"sourceClaims":{"type":"array","items":{"type":"object","properties":{"quote":{"type":"string"}}}}}},
+        value_contract={"type":"object","properties":{"unit":{"type":"string"}}})
 elif command == "apply":
     assert option("--exporter-root").endswith("json-exporter")
     draft = loads(Path(option("--draft")).read_text())
@@ -131,6 +138,7 @@ afterEach(async () => {
 	await settleSessionsForShutdown();
 	disposeAllSessions();
 	configureAgentModelFactory();
+	setExtUiPublisher(() => {});
 	setSessionProjectResolver(() => null);
 	for (const [name, value] of Object.entries(previous)) {
 		if (value === undefined) delete process.env[name];
@@ -144,7 +152,7 @@ function install(base: string, skill: string, script: string, content: string) {
 	mkdirSync(join(dir, "scripts"), { recursive: true });
 	writeFileSync(
 		join(dir, "SKILL.md"),
-		`---\nname: ${skill}\ndescription: Test skill\n---\nTest fixture\n`,
+		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "3.5.0"}"\n---\nTest fixture\n`,
 	);
 	writeFileSync(join(dir, "scripts", script), content);
 }
@@ -240,6 +248,7 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 					expect(JSON.stringify(request.input)).toContain("question_target_invalid");
 					return apply(p1).response;
 				}),
+				done("请核对。"),
 			),
 		).toContain("requirements_prepare");
 		expect(executionLog().map(([name]) => name)).toEqual(["prepare", "apply", "apply"]);
@@ -283,7 +292,7 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 			decide(p2),
 			done("Need to show this version"),
 		);
-		await turn(owner, "Finish the revised brief", apply(p2));
+		await turn(owner, "Finish the revised brief", apply(p2), done("请核对修订。"));
 		await turn(
 			owner,
 			"I confirm the displayed requirements.",
@@ -297,12 +306,22 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 			"prepare",
 			"apply",
 		]);
-		await turn(owner, "Show the current requirements", call("resume", {}));
+		await turn(
+			owner,
+			"Show the current requirements",
+			call("resume", { redisplay: true }),
+			done("当前审查如下。"),
+		);
 		await turn(owner, "An unrelated turn", done("   "));
 		await turn(owner, "I confirm the displayed requirements.", decide(p2), done("Show it again"));
 		expect(executionLog().filter(([name]) => name === "decide")).toHaveLength(0);
 
-		await turn(owner, "Show the current requirements", call("resume", {}));
+		await turn(
+			owner,
+			"Show the current requirements",
+			call("resume", { redisplay: true }),
+			done("当前审查如下。"),
+		);
 		expect(JSON.stringify(readSessionRecord(owner)?.messages.at(-1))).not.toContain(p2);
 		await settleSessionsForShutdown();
 		disposeAllSessions();
@@ -351,7 +370,10 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 			sessionId,
 			"Review the brief",
 			call("prepare", prepare),
-			call("apply", { draft_json: JSON.stringify({ test_presentation: p1, assessment }) }),
+			call("apply", {
+				draft_json: JSON.stringify({ test_presentation: p1, assessment }),
+			}),
+			done("需要核对。"),
 		);
 		const record = readSessionRecord(sessionId);
 		const reply = record?.messages.find(
@@ -389,7 +411,7 @@ for (const stage of ["toolOutput", "finalOutput"]) {
 						{
 							name: "protected-review",
 							stages: [stage],
-							literal: stage === "toolOutput" ? "Frozen fixture requirement." : "capacity 4 kg",
+							literal: stage === "toolOutput" ? p1 : "capacity 4 kg",
 						},
 					],
 				}),
@@ -400,7 +422,7 @@ for (const stage of ["toolOutput", "finalOutput"]) {
 				"Review the brief",
 				call("prepare", prepare),
 				apply(p1),
-				...(stage === "toolOutput" ? [done(`Review blocked. ${p1}`)] : []),
+				done("核对完成。"),
 			);
 			const record = readSessionRecord(sessionId);
 			expect(record?.requirements?.displayed).toBeUndefined();
@@ -413,27 +435,6 @@ for (const stage of ["toolOutput", "finalOutput"]) {
 		},
 	);
 }
-
-test("conditional comparison follows the frozen review and is never a decision target", async () => {
-	const skills = join(root, "data", "skills");
-	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
-	install(skills, "json-exporter", "json_exporter.py", "");
-	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
-	await turn(
-		sessionId,
-		"补充物性，能比较哪些方案？",
-		call("prepare", prepare),
-		apply(p1),
-		done("方案甲与方案乙"),
-	);
-	const record = readSessionRecord(sessionId);
-	const body = JSON.stringify(record?.messages.at(-1));
-	expect(body).toContain("条件比较");
-	expect(body).toContain("方案甲与方案乙");
-	expect(Object.keys(record?.requirements?.displayed?.targets ?? {})).toEqual(["需求2.1"]);
-	await turn(sessionId, "确认需求2.1", decide(p1), done("已记录"));
-	expect(executionLog().at(-1)).toContain(`requirement-${"a".repeat(32)}`);
-});
 
 for (const [reply, option] of [
 	["采纳候选2.1", "--target-id"],
@@ -448,7 +449,10 @@ for (const [reply, option] of [
 			sessionId,
 			"Review the brief",
 			call("prepare", prepare),
-			call("apply", { draft_json: JSON.stringify({ test_presentation: p1, optional: true }) }),
+			call("apply", {
+				draft_json: JSON.stringify({ test_presentation: p1, optional: true }),
+			}),
+			done("请核对候选。"),
 		);
 		const body = JSON.stringify(readSessionRecord(sessionId)?.messages.at(-1));
 		expect(body).toContain("候选2.1");
@@ -491,29 +495,407 @@ for (const reason of [
 	});
 }
 
-test("direct brief uses current prepare context without duplicating earlier drafts", async () => {
+test("brief retains prior prepare context and lets the SDK choose tools", async () => {
 	const skills = join(root, "data", "skills");
 	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
 	install(skills, "json-exporter", "json_exporter.py", "");
 	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
-	const tools = await turn(sessionId, "请提取设计需求", call("prepare", prepare), apply(p1));
+	const tools = await turn(
+		sessionId,
+		"请提取设计需求",
+		call("prepare", { segment_start: "0" }),
+		call("prepare", prepare),
+		apply(p1),
+		done("请核对。"),
+	);
 	expect(tools).toContain("requirements_prepare");
-	expect(tools).not.toContain("bash");
+
+	expect(tools).toContain("requirements_resume");
 	await turn(
 		sessionId,
 		"补充工况，转速改为 12 rpm",
 		modelResponder(({ request }) => {
 			const history = JSON.stringify(request.input);
 			expect(history).toContain("请提取设计需求");
-			expect(history).not.toContain("test_presentation");
+			expect(history).toContain("semantic_draft");
+			expect(history).toContain("qualitative");
+			expect(history).toContain("preserved");
+			expect(history).toContain("normalized 必须填写非空原文短语");
+			expect(history).toContain("sourceClaims");
+			expect(history).toContain("quote?");
+			expect(history).toContain("value_fields");
+			expect(history).not.toContain("baseline.schema.json");
+			expect(history).not.toContain("draft_contract");
+			expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
 			expect(history).toContain("12 rpm");
 			return call("prepare", prepare).response;
 		}),
 		modelResponder(({ request }) => {
-			expect(request.modelSettings.toolChoice).toBe("requirements_apply");
-			expect(JSON.stringify(request.input).match(/semantic_draft/g)).toHaveLength(2);
+			expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
+			expect(JSON.stringify(request.input)).toContain("semantic_draft");
 			return apply(p2).response;
 		}),
+		done("已补充。"),
 	);
 	expect(readSessionRecord(sessionId)?.requirements?.displayed?.presentationId).toBe(p2);
+});
+
+test("requirements reject task records and linked private attachments before starting the runner", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	mkdirSync(join(cwd, ".design-tasks"));
+	writeFileSync(join(cwd, ".design-tasks", "index.json"), "{bad");
+	writeFileSync(join(cwd, "brief.md"), "设计搅拌罐");
+	const paths = [".design-tasks/index.json"];
+	if (process.platform !== "win32") {
+		symlinkSync(join(cwd, ".design-tasks", "index.json"), join(cwd, "alias.txt"));
+		paths.push("alias.txt");
+	}
+	for (const path of paths) {
+		for (const source of [{ path }, { path: "brief.md", extracted: path, revision: false }]) {
+			await turn(
+				sessionId,
+				"读取任务书",
+				call("prepare", { ...prepare, include_message: false, sources: [source] }),
+				done("请提供原始文件"),
+			);
+			expect(executionLog()).toEqual([]);
+		}
+	}
+	await turn(
+		sessionId,
+		"读取任务书",
+		call("prepare", {
+			...prepare,
+			include_message: false,
+			sources: [{ path: "brief.md" }],
+		}),
+		done("已读取"),
+	);
+	expect(executionLog().map(([name]) => name)).toEqual(["prepare"]);
+});
+
+const preview = {
+	title: "渣浆搅拌罐",
+	known_conditions: [],
+	assumptions: [],
+	open_items: [],
+	directions: ["轴流循环", "径向剪切"].map((title, index) => ({
+		order: index + 1,
+		direction_id: `dir-${index + 1}`,
+		title,
+		mechanism: title,
+		prerequisites: ["需要校核流变性"],
+		tradeoffs: ["循环和剪切"],
+		limitations: ["功率待定"],
+		change_conditions: ["黏度变化"],
+		missing_calculations: ["电机功率"],
+	})),
+	rendered_summary: "轴流循环与径向剪切，功率待定。",
+};
+const previewRunner = `
+from json import dumps, loads
+from sys import argv
+from pathlib import Path
+cmd, *args = argv[1:]
+tid="dt-0123456789abcdef"
+digest="sha256:"+"a"*64
+base=dict(ok=True,design_task_id=tid,version=1,preview_digest=digest,preview_decision=dict(status="pending",saved_directions=[]),workflows=dict(requirements=dict(session_id="${sid}"),generation=None,selection=None))
+if cmd=="preview":
+    item=loads(Path(args[args.index("--input")+1]).read_text())
+    base["preview"]=dict(item,preview_digest=digest,design_task_id=tid)
+elif cmd=="save-direction":
+    base.update(saved=True, version=2)
+    base["workflows"]["generation"]=dict(session_id="session-1111111111111111",revision=1,mode="exploratory")
+elif cmd=="impact":
+    base.update(impact="complete",confirmation="pending",delivery="none",findings=[dict(status="review_required",reason="需要重算")], restart_review=dict(targets=["启动转矩","传动能力"],required_basis=["沉积量"]))
+elif cmd not in ("task-bind","task-resume"):
+    raise AssertionError(cmd)
+print(dumps(base))
+`;
+for (const text of [
+	"请梳理设计需求，30 m³ 渣浆搅拌罐，需要离底悬浮与整罐循环。",
+	"梳理设计需求，并比较两个可选方向。",
+]) {
+	test(`native preview after frozen requirements: ${text}`, async () => {
+		const skills = join(root, "data", "skills");
+		install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+		install(skills, "json-exporter", "json_exporter.py", "");
+		install(skills, "scheme-generation-workflow-host", "scheme_runner.py", previewRunner);
+		const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+		const tools = await turn(
+			sessionId,
+			text,
+			call("prepare", prepare),
+			call("apply", {
+				draft_json: JSON.stringify({ test_presentation: p1 }),
+			}),
+			modelResponder(({ request }) => {
+				expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
+				const receipt = JSON.stringify(request.input);
+				expect(receipt).toContain("等待用户确认");
+				expect(receipt).toContain("本轮结束时");
+				expect(receipt).toContain("无需等待需求确认");
+				return modelResponse([
+					functionCall("scheme_preview", JSON.stringify({ preview: {} }), {
+						callId: "bad-preview",
+					}),
+				]).response;
+			}),
+			modelResponder(({ request }) => {
+				expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
+				expect(JSON.stringify(request.input.at(-1))).toContain("preview.title → string");
+				return modelResponse([
+					functionCall("scheme_preview", JSON.stringify({ preview }), {
+						callId: "call-preview",
+					}),
+				]).response;
+			}),
+			done("已比较两个方向。"),
+		);
+		expect(tools).toContain("scheme_preview");
+
+		const record = readSessionRecord(sessionId);
+		const body = JSON.stringify(record?.messages.at(-1));
+		expect(body).toContain("Frozen fixture requirement.");
+		expect(record?.messages.at(-1)).toMatchObject({ workflowReview: true });
+		expect(body.match(/只读预览/g)).toHaveLength(1);
+		expect(body).not.toContain("dt-0123456789abcdef");
+		expect(record?.exploration?.messageId).toBe(record?.requirements?.displayed?.messageId);
+
+		expect(Object.keys(record?.requirements?.displayed?.targets ?? {})).toEqual(["需求2.1"]);
+		respondToApproval(true);
+		await turn(
+			sessionId,
+			"只保存第二个方向",
+			modelResponse([
+				functionCall(
+					"scheme_save_direction",
+					JSON.stringify({
+						select_index: 2,
+						draft_json: JSON.stringify({ candidates: [{ local_key: "second" }] }),
+					}),
+					{ callId: "call-save" },
+				),
+			]),
+			done("已保存。"),
+		);
+
+		expect(readSessionRecord(sessionId)?.exploration?.revision).toBe(1);
+		await turn(
+			sessionId,
+			"补充工况，停机 30 分钟后需要带沉积物重启，会影响当前方案吗？",
+			call("prepare", prepare),
+			call("apply", {
+				draft_json: JSON.stringify({ test_presentation: p2 }),
+			}),
+			modelResponder(({ request }) => {
+				expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
+				return modelResponse([
+					functionCall("scheme_impact", JSON.stringify({ changes: null }), {
+						callId: "call-impact",
+					}),
+				]).response;
+			}),
+			done("已核对变更。"),
+		);
+		const updated = readSessionRecord(sessionId);
+		expect(JSON.stringify(updated?.messages.at(-1))).toContain("启动转矩");
+		expect(updated?.requirements?.displayed?.presentationId).toBe(p2);
+		await turn(sessionId, "确认需求2.1", decide(p2), done("已记录"));
+		expect(executionLog().at(-1)).toContain(`requirement-${"a".repeat(32)}`);
+	});
+}
+
+test("extraction alone ends without a preview even with generation installed", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	install(skills, "scheme-generation-workflow-host", "scheme_runner.py", previewRunner);
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(
+		sessionId,
+		"请只提取设计需求：30 m³ 渣浆罐",
+		call("prepare", prepare),
+		call("apply", {
+			draft_json: JSON.stringify({ test_presentation: p1 }),
+		}),
+		done("仅提取需求。"),
+	);
+
+	expect(readSessionRecord(sessionId)?.exploration).toBeUndefined();
+	expect(readSessionRecord(sessionId)?.requirements?.displayed?.presentationId).toBe(p1);
+});
+
+test("failed preview preserves frozen requirements and grants no display consent", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	install(skills, "scheme-generation-workflow-host", "scheme_runner.py", "raise SystemExit(1)");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(
+		sessionId,
+		"梳理设计需求，并比较两个可选方向。",
+		call("prepare", prepare),
+		call("apply", {
+			draft_json: JSON.stringify({ test_presentation: p1 }),
+		}),
+		modelResponse([
+			functionCall("scheme_preview", JSON.stringify({ preview }), {
+				callId: "call-failed-preview",
+			}),
+		]),
+		done("预览未完成。"),
+	);
+	const record = readSessionRecord(sessionId);
+	expect(JSON.stringify(record?.messages.at(-1))).toContain("Frozen fixture requirement.");
+	expect(record?.requirements?.displayed?.presentationId).toBe(p1);
+	expect(record?.exploration).toBeUndefined();
+});
+
+test("omitted parameters use message text while invalid arguments never reach the runner", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	for (const invalid of [
+		{ segment_start: "0" },
+		{ include_message: false },
+		{ sources: "null" },
+		{ sources: [{ path: "brief.md", revision: "false" }] },
+		{ unknown: true },
+	]) {
+		await turn(sessionId, "读取任务书", call("prepare", invalid), done("请核对参数"));
+		expect(executionLog()).toEqual([]);
+	}
+	await turn(sessionId, "设计搅拌罐", call("prepare", {}), done("已读取"));
+	expect(executionLog()[0]).toContain("--message-text=设计搅拌罐");
+	expect(executionLog()[0]).not.toContain("--segment-start");
+	for (const next_action of ["null", "none", "scheme_save_direction", false]) {
+		await turn(
+			sessionId,
+			"提交草案",
+			call("apply", { draft_json: JSON.stringify({ test_presentation: p1 }), next_action }),
+			done("请核对参数"),
+		);
+		expect(executionLog()).toHaveLength(1);
+	}
+	await turn(sessionId, "提交草案", apply(p1), done("已提交。"));
+	expect(readSessionRecord(sessionId)?.requirements?.displayed?.presentationId).toBe(p1);
+});
+
+function respondToApproval(approved: boolean) {
+	let approvals = 0;
+	setExtUiPublisher((request) => {
+		if (
+			request.kind !== "confirm" ||
+			!request.runId ||
+			request.revision === undefined ||
+			!request.toolCallId
+		)
+			return;
+		approvals++;
+		resolveExtUi({
+			id: request.id,
+			sessionId: request.sessionId,
+			runId: request.runId,
+			revision: request.revision,
+			toolCallId: request.toolCallId,
+			value: approved,
+		});
+	});
+	return () => approvals;
+}
+for (const approved of [false, true])
+	test(`ambiguous approval applies only ordinary displayed requirements: ${approved}`, async () => {
+		const skills = join(root, "data", "skills");
+		install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+		install(skills, "json-exporter", "json_exporter.py", "");
+		const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+		await turn(
+			sessionId,
+			"梳理需求",
+			call("prepare", {}),
+			call("apply", { draft_json: JSON.stringify({ test_presentation: p1, optional: true }) }),
+			done("请核对。"),
+		);
+		const approvals = respondToApproval(approved);
+		await turn(sessionId, "行", decide(p1), done(approved ? "已确认。" : "未确认。"));
+		expect(approvals()).toBe(1);
+		const decisions = executionLog().filter(([name]) => name === "decide");
+		expect(decisions).toHaveLength(approved ? 1 : 0);
+		if (approved) {
+			expect(decisions[0]).toContain("--message-text=行");
+			expect(decisions[0]).toContain(`requirement-${"a".repeat(32)}`);
+			expect(decisions[0]?.join(" ")).not.toContain("candidate-");
+		}
+	});
+
+test("new preparation clears an earlier unshown review in the same turn", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(
+		sessionId,
+		"请提取设计需求",
+		call("prepare", {}),
+		apply(p1),
+		call("prepare", {}),
+		done("等待补充"),
+	);
+	expect(executionLog().map(([name]) => name)).toEqual(["prepare", "apply", "prepare"]);
+	const record = readSessionRecord(sessionId);
+	expect(record?.requirements?.displayed).toBeUndefined();
+	expect(record?.messages.at(-1)).not.toHaveProperty("workflowReview");
+});
+
+test("inspection never republishes or replaces a review, explicit redisplay binds a new message", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(
+		sessionId,
+		"梳理需求",
+		call("prepare", {}),
+		apply(p1),
+		call("resume", {}),
+		done("请核对。"),
+	);
+	const initial = readSessionRecord(sessionId)?.requirements?.displayed;
+	expect(initial?.presentationId).toBe(p1);
+	await turn(sessionId, "进展如何？", call("resume", {}), done("待确认。"));
+	const inspected = readSessionRecord(sessionId);
+	expect(inspected?.requirements?.displayed).toEqual(initial);
+	expect(JSON.stringify(inspected?.messages.at(-1))).not.toContain("### 需求核对");
+	await turn(sessionId, "再看一下", call("resume", { redisplay: "true" }), done("参数需修正。"));
+	expect(readSessionRecord(sessionId)?.requirements?.displayed).toEqual(initial);
+	expect(executionLog().filter(([cmd]) => cmd === "resume")).toHaveLength(2);
+	await turn(sessionId, "重新展示", call("resume", { redisplay: true }), done("请再次核对。"));
+	const shown = readSessionRecord(sessionId);
+	expect(shown?.requirements?.displayed?.presentationId).toBe(p1);
+	expect(shown?.requirements?.displayed?.messageId).not.toBe(initial?.messageId);
+	expect(JSON.stringify(shown?.messages.at(-1))).toContain("### 需求核对");
+});
+
+test("read-view validation identifies fields without reflecting sensitive input", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(
+		sessionId,
+		"查看当前需求",
+		call("read_view", { path: "secret-source", offset: "sensitive-value", private_field: 1 }),
+		modelResponder(({ request }) => {
+			const feedback = JSON.stringify(request.input.at(-1));
+			expect(feedback).toContain("offset → number");
+			expect(feedback).toContain("sha256 → string");
+			expect(feedback).not.toMatch(/sensitive-value|secret-source|private_field/);
+			return done("请核对参数").response;
+		}),
+	);
+	expect(executionLog()).toEqual([]);
 });

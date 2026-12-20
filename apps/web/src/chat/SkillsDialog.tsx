@@ -396,6 +396,7 @@ export function SkillsDialog({
 				) : null}
 
 				<div className="relative max-h-[50vh] overflow-y-auto">
+					{entries && <DesignCapabilities entries={entries} />}
 					{entries === null ? (
 						<LoadingRegion rows={4} className="px-8 py-12" />
 					) : entries.length === 0 ? (
@@ -517,5 +518,47 @@ function SkillRow({
 				/>
 			)}
 		</div>
+	);
+}
+
+const workflowIssues = {
+	version: "chat.design.version",
+	"missing-entry": "chat.design.entry",
+	dependency: "chat.design.dependency",
+	python: "chat.design.python",
+	location: "chat.design.location",
+} satisfies Record<NonNullable<SkillCatalogEntry["workflowIssue"]>, MessageKey>;
+
+function DesignCapabilities({ entries }: { entries: SkillCatalogEntry[] }) {
+	const t = useT();
+	function capability(name: string) {
+		const entry = entries.find((item) => item.name === name && item.group === "application");
+		if (!entry)
+			return t(
+				entries.some((item) => item.name === name) ? "chat.design.location" : "chat.design.missing",
+			);
+		if (entry.decision === "disabled") return t("chat.design.disabled");
+		if (entry.decision === "pending-ack") return t("chat.design.approval");
+		if (entry.decision === "untrusted") return t("chat.design.trust");
+		if (entry.workflowIssue) return t(workflowIssues[entry.workflowIssue]);
+		return t("chat.design.ready");
+	}
+	const review = entries.find(
+		(item) => item.name === "mechanical-design" && item.group === "application",
+	);
+	return (
+		<section data-testid="design-capabilities" className="flex flex-col gap-4 px-8 py-8">
+			<h3 className="tr-text-eyebrow text-text-default">{t("chat.design.title")}</h3>
+			<dl className="grid grid-cols-2 gap-4 text-text-muted tr-text-metadata">
+				<dt>{t("chat.design.requirements")}</dt>
+				<dd>{capability("requirements-workflow-host")}</dd>
+				<dt>{t("chat.design.scheme")}</dt>
+				<dd>{capability("scheme-generation-workflow-host")}</dd>
+				<dt>{t("chat.design.selection")}</dt>
+				<dd>{capability("scheme-selection-workflow-host")}</dd>
+				<dt>{t("chat.design.review")}</dt>
+				<dd>{review?.reviewAvailable ? t("chat.design.ready") : t("chat.design.missing")}</dd>
+			</dl>
+		</section>
 	);
 }

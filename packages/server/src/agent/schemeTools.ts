@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { tool } from "@openai/agents";
 import { z } from "zod";
 import { readFile, resolveWorktreeFile } from "../fs";
 import {
@@ -10,8 +9,14 @@ import {
 	designReviewEvidence,
 	formatDesignReviewReport,
 } from "./designReviewInput";
+import {
+	createExplorationTools,
+	type ExplorationOptions,
+	explorationInstructions,
+} from "./explorationTools";
 import { requirementsSkill } from "./requirementsTools";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { workflowTool as tool } from "./workflowTool";
 
 export const schemeSkill = "scheme-generation-workflow-host";
 const exporterSkill = "json-exporter";
@@ -20,15 +25,21 @@ const sessionId = z.string().regex(/^session-[a-f0-9]{16}$/);
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-export const receipt = z.strictObject({
-	artifact_type: z.enum(["design_requirement_baseline", "concept_scheme_set"]),
-	artifact_id: id,
-	revision,
-	schema_version: z.literal("2.0"),
-	producer_skill: z.enum([requirementsSkill, schemeSkill]),
-	content_digest: digest,
-	committed: z.literal(true),
-});
+export const receipt = z
+	.strictObject({
+		artifact_type: z.enum(["design_requirement_baseline", "concept_scheme_set"]),
+		artifact_id: id,
+		revision,
+		schema_version: z.enum(["2.0", "2.1"]),
+		producer_skill: z.enum([requirementsSkill, schemeSkill]),
+		content_digest: digest,
+		committed: z.literal(true),
+	})
+	.refine((r) =>
+		r.artifact_type === "concept_scheme_set"
+			? r.schema_version === "2.1" && r.producer_skill === schemeSkill
+			: r.schema_version === "2.0" && r.producer_skill === requirementsSkill,
+	);
 const upstream = z.strictObject({
 	sessionId,
 	baselineId: id,
@@ -156,7 +167,8 @@ const candidateEligibility = z.strictObject({
 });
 const design = z.looseObject({
 	document_type: z.literal("concept_scheme_set"),
-	document_schema_version: z.literal("2.0"),
+	document_schema_version: z.literal("2.1"),
+	exploration_authorization: z.null(),
 	scheme_set_id: z.string().regex(/^set-[a-f0-9]{32}$/),
 	revision,
 	mode: z.literal("formal"),
@@ -213,7 +225,7 @@ const decisionContext = z.looseObject({
 	purposes: z.array(z.string()),
 });
 const snapshotSchema = z.looseObject({
-	format: z.literal(3),
+	format: z.literal(4),
 	session_id: sessionId,
 	run_id: id,
 	revision,
@@ -249,7 +261,7 @@ const calculation = z.union([
 	calculationBody.extend({ candidate_id: id, candidate_revision: revision }),
 ]);
 const reviewSnapshot = z.looseObject({
-	format: z.literal(3),
+	format: z.literal(4),
 	session_id: sessionId,
 	run_id: id,
 	revision,
@@ -345,6 +357,12 @@ function requestsUpdatedBaseline(text: string) {
 }
 
 export function schemeUserIntent(text: string) {
+	if (
+		/^(?:请)?(?:按(?:已确认的?|当前)?需求基线)?(?:把|将)?(?:当前|已保存的?)?(?:探索)?方案转(?:为)?正式(?:方案)?(?:并复核)?[。！]?$/u.test(
+			text.trim(),
+		)
+	)
+		return "revise";
 	const value = normalize(text);
 	if (chineseStart.test(value) || englishStart.test(value)) return "start";
 	if (
@@ -398,54 +416,34 @@ const inline = (text: string) =>
 	text.replace(/\s+/gu, " ").replace(/[\\`*_{}[\]<>()[\]!|&]/gu, "\\$&");
 
 function renderScheme(show: z.infer<typeof presentation>, base: z.infer<typeof upstream>) {
-	const sources = new Set([
-		...show.design.design_basis.functions.flatMap((item) => item.source_requirement_ids),
-		...show.design.design_basis.direct_constraints.flatMap((item) => item.source_requirement_ids),
-		...show.design.schemes.flatMap((item) =>
-			item.requirement_checks.map((check) => check.requirement_ref),
-		),
-	]);
 	const rows = [
-		`### Concept scheme review · v${show.revision}`,
-		"",
-		`Reference: \`${show.presentation_digest}\``,
-		`Requirements baseline: \`${base.baselineId}\` · v${base.receipt.revision} · \`${base.receipt.content_digest}\``,
-		`Source requirements: ${[...sources].map((source) => `\`${source}\``).join(", ")}`,
-		"",
-		`Stage: ${inline(show.design.exit_reason ?? "in progress")}${show.design.exit_detail ? ` · ${inline(show.design.exit_detail)}` : ""}`,
+		`### 正式方案 · 第 ${show.revision} 版`,
+		`依据：已确认需求基线第 ${base.receipt.revision} 版`,
+		inline(show.design.exit_detail),
 	];
-	for (const item of show.design.schemes) {
-		rows.push("", `- **${inline(item.name)}** · \`${item.concept_scheme_id}\` · v${item.revision}`);
-		rows.push(`  - ${inline(item.operating_principle)}`);
+	for (const [index, item] of show.design.schemes.entries()) {
 		const eligibility = show.design.candidate_eligibility.find(
 			(row) => row.concept_scheme_id === item.concept_scheme_id && row.revision === item.revision,
 		);
 		if (!eligibility) throw new Error("Missing frozen candidate eligibility");
 		rows.push(
-			`  - 优选资格：${eligibility.eligible ? "合格" : "不合格"}${eligibility.reasons.length ? ` · ${eligibility.reasons.map(inline).join("，")}` : ""}`,
+			"",
+			`**候选 ${index + 1} · ${inline(item.name)}**`,
+			inline(item.operating_principle),
+			eligibility.eligible ? "优选资格：合格" : "优选资格：不合格",
 		);
 		for (const check of item.requirement_checks)
 			rows.push(
-				`  - Requirement \`${check.requirement_ref}\` · ${inline(check.status)} · ${inline(check.rationale)}`,
+				`- ${check.status === "satisfied" ? "满足" : check.status === "not_satisfied" ? "未满足" : "待核实"}：${inline(check.rationale)}`,
 			);
 		for (const unknown of item.unknowns)
-			rows.push(
-				`  - Unknown \`${unknown.unknown_id}\` · ${inline(unknown.statement)} · ${inline(unknown.next_action)}`,
-			);
+			rows.push(`- 待核实：${inline(unknown.statement)}。下一步：${inline(unknown.next_action)}`);
 	}
 	for (const item of show.design.design_basis.unknowns)
-		rows.push(
-			`- Unknown \`${item.unknown_id}\` · ${inline(item.statement)} · ${inline(item.next_action)}`,
-		);
-	rows.push(
-		"",
-		"Reply “我确认当前展示的方案用于审阅。” or “I confirm the displayed concept scheme set for review.” to accept the displayed set for review.",
-	);
+		rows.push(`- 待核实：${inline(item.statement)}。下一步：${inline(item.next_action)}`);
+	rows.push("", "审阅请回复“我确认当前展示的方案用于审阅”。");
 	if (show.design.candidate_eligibility.filter((row) => row.eligible).length >= 2)
-		rows.push(
-			"",
-			"授权至少两个合格候选时，请回复“我授权候选 ID1、ID2 进入优选”，用展示中的实际 ID 替换示例。",
-		);
+		rows.push("授权优选请按展示序号指定两个以上合格候选，例如“我授权候选1、2进入优选”。");
 	return rows.join("\n");
 }
 
@@ -487,9 +485,11 @@ function nextStageInstruction(staged: z.infer<typeof stagedProgress>) {
 }
 
 export const schemeInstructions =
+	explorationInstructions +
+	" " +
 	"For a separate explicit request to generate a formal concept scheme from confirmed requirements in this chat, start with scheme_start. " +
 	"Leave requirements drafts unchanged during explicit scheme requests. Do not call requirements_prepare or requirements_apply as part of formal scheme generation. " +
-	"Wait for a separate scheme request after requirements confirmation. Immediately after scheme_start opens a first draft, stage only functions. For an explicit continuation, follow the last stage receipt or use scheme_status for the current binding. Apply the final staged digest. Follow the revision template for an existing scheme. " +
+	"Only formal generation requires a separate explicit request after requirements confirmation. For an open design brief preview directions in the same turn, even when requirements are pending. Immediately after scheme_start opens a first draft, stage only functions. For an explicit continuation, follow the last stage receipt or use scheme_status for the current binding. Apply the final staged digest. Follow the revision template for an existing scheme. " +
 	"A successful apply displays the actual frozen scheme automatically. Use scheme_status for status or an explicit redisplay request. Use scheme_revise for an explicit revision. " +
 	"For quantitative constraints call scheme_calculate using actual published or staged candidate values. Bind result_ref to that candidate’s analysis before apply. Use the updated draft_binding and staged digest from each calculation. Only a new explicit message permits scheme_review or scheme_authorize_selection. For selection after review, first redisplay via scheme_status on the user’s request. Use the literal presentation digest and explicit candidate IDs. " +
 	"After authorization, enable Sandbox in this same chat to begin scheme selection. A separate explicit user export request permits scheme_export. Treat the returned unknowns as unresolved and the review as having no downstream selection authority.";
@@ -499,7 +499,7 @@ export const schemeIndependentReviewInstructions =
 	"The retry tool checks the current version's independent review record and reports whether retry was accepted. Use scheme_status when the user asks only for status. " +
 	"A review receipt identifies the version submitted for review. Use independent_review.status for the independent verdict and independent_review.report_available for report delivery.";
 
-interface Options {
+interface Options extends ExplorationOptions {
 	host: WorkflowHost;
 	binding: () => SchemeBinding | undefined;
 	saveBinding: (binding: SchemeBinding) => void;
@@ -1035,6 +1035,7 @@ export function createSchemeWorkflow(options: Options) {
 	}
 
 	const tools = [
+		...createExplorationTools(options),
 		tool({
 			name: "scheme_start",
 			description:
@@ -1076,6 +1077,7 @@ export function createSchemeWorkflow(options: Options) {
 		}),
 		tool({
 			name: "scheme_stage",
+			isEnabled: () => options.binding()?.state.kind === "draft",
 			description:
 				"Save a small group of fields in the current first draft. Use null candidate_key for shared fields, or the same local_key for each part of a candidate. To discard a mistakenly keyed candidate, pass its key and fields_json containing null. Returns a digest and missing fields.",
 			parameters: z.object({
@@ -1109,6 +1111,7 @@ export function createSchemeWorkflow(options: Options) {
 		}),
 		tool({
 			name: "scheme_calculate",
+			isEnabled: () => Boolean(options.binding()),
 			description:
 				"Run the installed scheme Host calculation with its closed JSON request. For a staged candidate supply candidate_key, staged_digest and current draft_binding. For a published candidate supply candidate_id and candidate_revision. Incorporate result_ref into the matching analysis.",
 			parameters: z.object({
@@ -1206,6 +1209,7 @@ export function createSchemeWorkflow(options: Options) {
 
 		tool({
 			name: "scheme_apply",
+			isEnabled: () => options.binding()?.state.kind === "draft",
 			description:
 				"Validate and publish the current scheme. For the first draft pass draft_json with only draft_binding and the latest staged_digest. For an existing scheme pass draft_binding and revision edits. A successful apply displays the frozen review.",
 			parameters: z.object({
@@ -1313,6 +1317,7 @@ export function createSchemeWorkflow(options: Options) {
 		}),
 		tool({
 			name: "scheme_status",
+			isEnabled: () => Boolean(options.binding()),
 			description:
 				"Read the scheme workflow and the independent review status for its current submitted version. Explicit redisplay shows the current frozen presentation." +
 				(options.onIndependentReview ? " Call scheme_retry_review for a retry request." : ""),
@@ -1395,6 +1400,7 @@ export function createSchemeWorkflow(options: Options) {
 		}),
 		tool({
 			name: "scheme_revise",
+			isEnabled: () => Boolean(options.binding() || options.exploration()?.revision),
 			description:
 				"Open a fresh source-bound draft after an explicit user request to revise the current concept scheme. A changed requirements baseline requires the user to explicitly ask to revise against the updated baseline.",
 			parameters: z.object({}),
@@ -1402,6 +1408,36 @@ export function createSchemeWorkflow(options: Options) {
 			execute: (_input, _context, details) =>
 				perform(details?.signal, async () => {
 					const message = userText("revise");
+					const exploration = options.exploration();
+					if (
+						!options.binding() &&
+						exploration?.generationSessionId &&
+						/转为?正式/u.test(message)
+					) {
+						dependencies();
+						const current = await baseline(details?.signal);
+						const linked = await host.run(
+							schemeSkill,
+							"scheme_runner.py",
+							[
+								"task-bind",
+								"--design-task-id",
+								exploration.designTaskId,
+								"--requirements-session-id",
+								current.binding.sessionId,
+							],
+							details?.signal,
+						);
+						if (!linked.ok) throw new Error("请核对此方案与已确认需求的任务归属。");
+						const sid = exploration.generationSessionId;
+						const result = await withBaseline(current.exactPair, (input) =>
+							invoke(
+								["revise", "--session-id", sid, `--message-text=${message}`, ...input],
+								details?.signal,
+							),
+						);
+						return openDraft(result.value, current.binding, details?.signal);
+					}
 					const binding = bound();
 					dependencies();
 					const current = await baseline(details?.signal);
@@ -1427,6 +1463,7 @@ export function createSchemeWorkflow(options: Options) {
 		...(["review", "selection"] as const).map((purpose) =>
 			tool({
 				name: purpose === "review" ? "scheme_review" : "scheme_authorize_selection",
+				isEnabled: () => options.binding()?.state.kind === "presented",
 				description:
 					purpose === "review"
 						? "Commit the current displayed candidate set for review after explicit confirmation."
@@ -1459,9 +1496,12 @@ export function createSchemeWorkflow(options: Options) {
 							const match =
 								normalize(message).match(/^(?:我)?授权(?:候选)?\s*(.+?)\s*进入优选$/u) ??
 								normalize(message).match(/^I authorize (?:candidates? )?(.+?) for selection$/iu);
-							const stated = match?.[1]
-								?.split(/\s*[,、，]\s*|\s+and\s+/iu)
-								.map((part) => part.trim());
+							const stated = match?.[1]?.split(/\s*[,、，]\s*|\s+and\s+/iu).map((part) => {
+								const key = part.trim();
+								return /^\d+$/.test(key)
+									? frozen.candidates[Number(key) - 1]?.concept_scheme_id
+									: key;
+							});
 							const chosen = z
 								.array(id)
 								.min(2)
@@ -1613,6 +1653,7 @@ export function createSchemeWorkflow(options: Options) {
 			? [
 					tool({
 						name: "scheme_retry_review",
+						isEnabled: () => Boolean(schemeReview(options.binding())),
 						description:
 							"Call first when the user explicitly says “请重试当前方案的独立评审。” or asks to retry independent review of the current scheme. Checks the current version's independent review record and retries an interrupted review.",
 						parameters: z.object({}),
@@ -1637,6 +1678,7 @@ export function createSchemeWorkflow(options: Options) {
 			: []),
 		tool({
 			name: "scheme_export",
+			isEnabled: () => Boolean(options.binding()),
 			description:
 				"Deliver the committed formal scheme JSON after a separate explicit user export request. Verify the actual exported file against the committed review.",
 			parameters: z.object({}),
@@ -1647,7 +1689,7 @@ export function createSchemeWorkflow(options: Options) {
 					const binding = bound();
 					const committed = schemeReview(binding);
 					if (!committed) throw new Error("Only a committed current review can be delivered.");
-					host.installed(schemeSkill, [3, 3, 0]);
+					host.installed(schemeSkill, [3, 5, 0]);
 					await requireBaseline(binding, details?.signal);
 					currentPointer(binding);
 					const exporter = dirname(dirname(host.script(exporterSkill, "json_exporter.py")));

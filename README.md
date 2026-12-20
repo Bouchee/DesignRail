@@ -2,7 +2,7 @@
 
 DesignRail 是一个在浏览器里使用 AI 辅助工程设计的工作台。打开一个 Git 项目，你可以和智能体讨论任务，审批需要确认的操作，查看文件改动和交付文档。
 
-接入 [design-agent](https://github.com/Bouchee/design-agent) 的 Skills 后，可以从任务书整理并确认设计需求，生成和修订概念方案，也可以对提交的方案做独立复核。交付文件可以保存在项目工作区。
+接入 [design-agent](https://github.com/Bouchee/design-agent) 的 Skills 后，可以先比较设计方向，再保存选中的方向并修订。需求确认、探索方案和正式方案分别展示。正式交接前需要依据已确认的基线重新复核。技能面板显示工作流的安装和依赖状态。交付文件可以保存在项目工作区。
 
 ![DesignRail 浏览器工作台正在对比项目文档的修改](.github/readme-assets/workbench-dark.png)
 

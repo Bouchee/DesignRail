@@ -1,16 +1,20 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { basename, delimiter, isAbsolute, join } from "node:path";
-import { parse as parseYaml } from "yaml";
-import { z } from "zod";
+import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
 import { dataDir } from "../persistence";
 import { runBounded } from "../subprocess";
 import { modelKeyEnvironmentNames } from "./modelConfiguration";
 import { type ToolGrant, toolEnvironment } from "./sdkTools";
 import { readAdmittedSkill, type SkillToolOptions } from "./skillTools";
+import { requireWorkflowVersion, workflowPython } from "./workflowInstallation";
+
+export { workflowPython };
 
 export type WorkflowReview = (
-	| { workflow: "scheme" }
-	| { workflow: "requirements"; targets: Record<string, string>; comparisonRequest?: string }
+	| { workflow: "scheme" | "impact" }
+	| {
+			workflow: "requirements";
+			targets: Record<string, string>;
+	  }
 	| {
 			workflow: "selection";
 			kind: "policy" | "recommendation";
@@ -20,7 +24,6 @@ export type WorkflowReview = (
 	id: string;
 	markdown: string;
 	applyCallId?: string | undefined;
-	applyAccepted?: true | undefined;
 };
 
 export const workflowScratchPrefix = ".workflow-input-";
@@ -65,26 +68,7 @@ export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
 
 	function installed(name: string, minimum?: [number, number, number]) {
 		const skill = applicationWorkflowSkill(skills, name);
-		if (minimum) {
-			const header = readFileSync(join(skill.root, "SKILL.md"), "utf8").match(
-				/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/,
-			)?.[1];
-			const metadata = z
-				.object({ metadata: z.object({ version: z.string() }) })
-				.safeParse(header && parseYaml(header));
-			const version = metadata.success ? metadata.data.metadata.version : "unknown";
-			const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-			const [major, minor, patch] = minimum;
-			if (
-				!match ||
-				Number(match[1]) !== major ||
-				Number(match[2]) < minor ||
-				(Number(match[2]) === minor && Number(match[3]) < patch)
-			)
-				throw new Error(
-					`${name} installed version ${version}; requires ${minimum.join(".")} or later in major version ${major}.`,
-				);
-		}
+		if (minimum) requireWorkflowVersion(skill.root, name, minimum);
 		return skill;
 	}
 
@@ -109,7 +93,9 @@ export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
 			},
 		);
 		assertActive(signal);
-		if (output.launchFailed || output.timedOut || output.aborted || output.outputLimitExceeded)
+		if (output.timedOut)
+			throw new Error("设计命令执行超过 60 秒。请先恢复任务并核对已提交的结果。");
+		if (output.launchFailed || output.aborted || output.outputLimitExceeded)
 			throw new Error(
 				`${skill} runner did not finish. Check the current workflow before retrying.`,
 			);
@@ -128,15 +114,6 @@ export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
 	}
 
 	return { grant, assertActive, perform, installed, script, run, withScratch };
-}
-
-export function workflowPython(env: Record<string, string | undefined> = process.env) {
-	const path = (env.PATH ?? env.Path ?? "").split(delimiter).filter(isAbsolute).join(delimiter);
-	const python =
-		path && Bun.which(process.platform === "win32" ? "python" : "python3", { PATH: path });
-	if (!python)
-		throw new Error("Install Python 3.11 or later and add it to the DesignRail host PATH");
-	return realpathSync(python);
 }
 
 export type WorkflowHost = ReturnType<typeof createWorkflowHost>;

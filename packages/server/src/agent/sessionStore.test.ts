@@ -586,3 +586,20 @@ test("Earlier summarizes complete history Default skips, and Later defers Defaul
 		if (expected === "skipped") expect(store.record).toEqual(original);
 	}
 });
+
+test("auto summary uses measured context in preference to serialized history size", async () => {
+	for (const [tokensBefore, ratio, expected] of [
+		[1, 0.9, "skipped"],
+		[100000, 0.5, "compacted"],
+		[0, 0.9, "compacted"],
+	] as const) {
+		const store = new PersistentSession(record());
+		await store.addItems(completeHistory());
+		const result = await store.compact({
+			...compactOptions("measured", false),
+			tokensBefore,
+			tokenBudget: Math.ceil(estimateSessionTokens(store.record.history) / ratio),
+		});
+		expect(result.status).toBe(expected);
+	}
+});

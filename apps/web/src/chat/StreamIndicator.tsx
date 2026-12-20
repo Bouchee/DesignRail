@@ -2,6 +2,7 @@ import { type Translator, useT } from "@thinkrail/locales/react";
 import { useEffect, useState } from "react";
 import { RunningIcon } from "@/components/RunningIcon";
 import { formatElapsed } from "./SessionStatsBar";
+import { designLabel, designOperations } from "./tools/DesignReceipt";
 import type { ChatTurn, ToolResultState } from "./types";
 
 export const CHAT_STATUS_SLOT_HEIGHT = 40;
@@ -45,7 +46,9 @@ export function phaseLabel(t: Translator, { phase, toolName }: StreamStatus): st
 			return t("chat.stream.writing");
 		case "running-tool":
 			return toolName
-				? t("chat.stream.runningTool", { tool: toolName })
+				? t("chat.stream.runningTool", {
+						tool: designOperations.has(toolName) ? designLabel(t, toolName) : toolName,
+					})
 				: t("chat.stream.runningAnyTool");
 		case "compacting":
 			return t("chat.compaction.running");

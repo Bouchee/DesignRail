@@ -10,6 +10,10 @@ tags: [chat]
 
 ## DesignRail SDK execution contract
 
+The Skills dialog lists native design capabilities independently of optional skill visibility.
+Only application installations can enable them. Report review availability separately.
+
+
 The composer Sandbox toggle reads the saved per-chat choice from host session state. It sends the
 change through `session.setSandbox` and disables the control during a run or a pending setting
 request. Runtime start failures use the existing persistent run error. The control explains that
@@ -2134,3 +2138,7 @@ File opening uses only read/apply_patch's explicit path and existing specToolPat
 workspaceFileTarget and the normal onOpenFile callback. It never derives a path from result text.
 Stop only refocuses the composer before the existing SDK abort Ack request; queue IDs/images and
 host-owned durable queue semantics stay unchanged.
+
+Only assistant messages with `workflowReview === true` carry the localized read-only workflow
+snapshot label. Keep the marker when deriving transcript rows from restored messages. Render and
+copy the original Markdown normally. Never infer this label from text or tool names.

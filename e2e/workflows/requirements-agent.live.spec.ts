@@ -29,7 +29,11 @@ interface Source {
 	source_type: string;
 	locator: string;
 	quote: string;
-	sha256: string;
+	message_id?: string;
+	manifest_id?: string;
+	segment_id?: string;
+	revision_id?: string;
+	document_id?: string;
 }
 interface Requirement {
 	definition: {
@@ -47,6 +51,8 @@ interface Presentation {
 interface RunnerResult {
 	reason: string;
 	session_id?: string;
+	presentation_id?: string;
+	baseline_version?: number;
 	presentation?: Presentation;
 	pair?: {
 		document: {
@@ -101,7 +107,7 @@ function sentRequests(ledger: string) {
 		.filter(({ event }) => event === "sent");
 }
 
-function expectTerminalApply(
+function expectApplyContinuation(
 	turn: Awaited<ReturnType<typeof driveTurn>> & { requests: ReturnType<typeof sentRequests> },
 ) {
 	const callId = turn.log
@@ -115,11 +121,8 @@ function expectTerminalApply(
 		tools.includes("requirements_apply"),
 	);
 	expect(workspaceRequests.length).toBeGreaterThan(0);
-	for (const request of workspaceRequests)
-		expect(
-			request.startedAtMs,
-			`workspace provider request ${request.number} must precede apply`,
-		).toBeLessThan(applied.timestamp);
+	expect(workspaceRequests.some((request) => request.startedAtMs <= applied.timestamp)).toBe(true);
+	expect(workspaceRequests.some((request) => request.startedAtMs >= applied.timestamp)).toBe(true);
 	return { callId, appliedAtMs: applied.timestamp, lastWorkspaceRequest: workspaceRequests.at(-1) };
 }
 
@@ -152,12 +155,46 @@ function expectFacts(
 				ref.quote.includes(String(value)) &&
 				source.includes(ref.quote) &&
 				ref.locator.length > 0 &&
-				/^[a-f0-9]{64}$/.test(ref.sha256) &&
-				ref.source_type === (source === BRIEF ? "design_document" : "user_message"),
+				(source === BRIEF
+					? ref.source_type === "design_document" &&
+						ref.manifest_id &&
+						ref.document_id &&
+						ref.revision_id &&
+						ref.segment_id
+					: ref.source_type === "user_message" && ref.message_id),
 		);
 		expect(ref, `source of ${value} ${unit}`).toBeDefined();
-		if (displayed && ref) expect(displayed).toContain(`“${ref.quote.replace(/\s+/gu, " ")}”`);
+		if (displayed && ref) {
+			expect(displayed).toMatch(new RegExp(`\\b${value}\\s*${unit}\\b`, "u"));
+			if (!/^chars-\d+-\d+$/u.test(ref.locator))
+				expect(displayed.replaceAll("\\", "")).toContain(ref.locator);
+		}
 	}
+}
+
+function applyReceipt(log: EventLog) {
+	const result = resultOf(log, "requirements_apply", "required_user");
+	expect(result.presentation).toBeUndefined();
+	if (!result.presentation_id || typeof result.baseline_version !== "number")
+		throw new Error("Missing compact requirements receipt");
+	return { presentation_id: result.presentation_id, baseline_version: result.baseline_version };
+}
+
+function resumedReview(
+	log: EventLog,
+	receipt: ReturnType<typeof applyReceipt>,
+	redisplay: boolean,
+) {
+	const calls = log.toolCalls("requirements_resume");
+	if (redisplay) expect(calls.at(-1)?.args.redisplay).toBe(true);
+	else {
+		expect(calls.every((call) => call.args.redisplay !== true)).toBe(true);
+		expect(log.assistantTexts().join("\n")).not.toContain("### 需求核对");
+	}
+	const { presentation } = resultOf(log, "requirements_resume", "required_user");
+	if (!presentation) throw new Error("Missing current requirements review");
+	expect(presentation).toMatchObject(receipt);
+	return presentation;
 }
 
 function expectFrozenDisplay(
@@ -167,9 +204,13 @@ function expectFrozenDisplay(
 	source: string,
 ) {
 	const displayed = log.assistantTexts().at(-1) ?? "";
-	expect(displayed).toContain(`### Requirements review · v${presentation.baseline_version}`);
-	expect(displayed).toContain(`Reference: \`${presentation.presentation_id}\``);
-	expectFacts(presentation.requirements, load, source, displayed);
+	const heading = `### 需求核对（第 ${presentation.baseline_version} 版）`;
+	expect(displayed.split(heading)).toHaveLength(2);
+	expect(displayed).not.toContain(presentation.presentation_id);
+	expect(displayed).not.toMatch(/(?:presentation|session|requirement)-[a-f0-9]{16,}/u);
+	const review = displayed.slice(displayed.indexOf(heading));
+	expect(review).toContain("手推车");
+	expectFacts(presentation.requirements, load, source, review);
 }
 
 function namesUnder(cwd: string, name: string): string[] {
@@ -293,10 +334,8 @@ test(
 			);
 			const prepared = resultOf(before.log, "requirements_prepare", "semantic_draft");
 			expect(prepared.session_id).toMatch(/^session-[a-f0-9]{16}$/);
-			const first = resultOf(before.log, "requirements_apply", "required_user").presentation;
-			if (!first) throw new Error("The initial presentation is missing");
-			expectFrozenDisplay(before.log, first, 80, BRIEF);
-			proof.firstApplySettlement = expectTerminalApply(before);
+			const first = applyReceipt(before.log);
+			proof.firstApplySettlement = expectApplyContinuation(before);
 			const pointerPath = join(
 				session.cwd,
 				".requirements",
@@ -310,16 +349,16 @@ test(
 			expect(baselineFiles()).toEqual([]);
 
 			const progress = await prompt(session, "progress", "当前需求处理到哪一步了？只说明进度。");
-			resultOf(progress.log, "requirements_resume", "required_user");
+			const initial = resumedReview(progress.log, first, false);
+			expectFrozenDisplay(before.log, initial, 80, BRIEF);
 			expect(pointer()).toBe(initialPointer);
 
 			const revision = await prompt(session, "revisionTurn", REVISION);
-			const second = resultOf(revision.log, "requirements_apply", "required_user").presentation;
-			if (!second) throw new Error("The revised presentation is missing");
+			const second = applyReceipt(revision.log);
 			expect(second.presentation_id).not.toBe(first.presentation_id);
 			expect(second.baseline_version).toBeGreaterThan(first.baseline_version);
-			expectFrozenDisplay(revision.log, second, 90, REVISION);
-			proof.revisionApplySettlement = expectTerminalApply(revision);
+
+			proof.revisionApplySettlement = expectApplyContinuation(revision);
 			const revisedPointer = pointer();
 			expect(revisedPointer).not.toBe(initialPointer);
 
@@ -353,10 +392,9 @@ test(
 			proof.negativeEffects = { pointerHash: SHA256(pointer()), deliveryFiles: baselineFiles() };
 
 			const shownAgain = await prompt(session, "redisplay", "请再展示当前待确认的整版需求和来源。");
-			expect(resultOf(shownAgain.log, "requirements_resume", "required_user").presentation).toEqual(
-				second,
-			);
-			expectFrozenDisplay(shownAgain.log, second, 90, REVISION);
+			const revised = resumedReview(shownAgain.log, second, true);
+			expectFrozenDisplay(revision.log, revised, 90, REVISION);
+			expectFrozenDisplay(shownAgain.log, revised, 90, REVISION);
 			expect(pointer()).toBe(revisedPointer);
 			const prior = await wire.request("session.getMessages", session);
 			await wire.request("session.dispose", { sessionId: session.sessionId });

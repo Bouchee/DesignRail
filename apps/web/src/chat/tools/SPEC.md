@@ -17,6 +17,12 @@ collapsed-header summary + chrome/prominence — as a side-effect import of `Cha
 renderers are registered by the host's `extensions/registry.ts`. Unregistered tools fall back to
 `DefaultToolRenderer` and are treated as **routine** (they fold into activity groups).
 
+## Design workflow receipts
+
+Render the native design tools as compact localized receipts. Never render arguments,
+raw responses, internal IDs or failure dumps. Use the same presentation for streamed
+and restored calls. The assistant message owns the readable engineering detail.
+
 ## What's here
 
 - **Core pi tools** — `BashCard` (terminal block), `ReadCard`/`WriteCard` (project-relative path +

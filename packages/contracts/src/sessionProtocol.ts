@@ -67,6 +67,7 @@ export interface AssistantMessage {
 	usage: Usage;
 	stopReason: StopReason;
 	errorMessage?: string;
+	workflowReview?: true;
 	planReview?: PlanReviewOutput;
 	/** The SDK Handoff agent that wrote this message; present only in chats with a Handoff graph. */
 	agent?: string;
@@ -382,6 +383,8 @@ export interface SlashCommandInfo {
 export type SkillDecision = "load" | "untrusted" | "pending-ack" | "disabled";
 
 export interface SkillCatalogEntry {
+	workflowIssue?: "version" | "missing-entry" | "dependency" | "python" | "location";
+	reviewAvailable?: boolean;
 	name: string;
 	description?: string;
 	sourceInfo: SlashCommandSourceInfo;

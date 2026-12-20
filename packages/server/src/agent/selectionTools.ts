@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { tool } from "@openai/agents";
 import type { UnixLocalSandboxSession } from "@openai/agents/sandbox/local";
 import { z } from "zod";
 import {
@@ -15,6 +14,7 @@ import {
 } from "./schemeTools";
 import type { SelectionExecution } from "./selectionExecution";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { workflowTool as tool } from "./workflowTool";
 
 export const selectionSkill = "scheme-selection-workflow-host";
 const sid = z.string().regex(/^session-[a-f0-9]{16}$/);
@@ -170,7 +170,7 @@ const rejectedBeforeCommit = new Set([
 	"scheme_set_not_authorized_for_selection",
 ]);
 function installedRunner(host: WorkflowHost) {
-	const { root } = host.installed(selectionSkill, [1, 1, 0]);
+	const { root } = host.installed(selectionSkill, [1, 2, 0]);
 	for (const [skill, scripts] of Object.entries(installedSiblings)) {
 		for (const relative of ["SKILL.md", ...scripts.map((script) => `scripts/${script}`)]) {
 			const path = join(dirname(root), skill, relative);
@@ -203,26 +203,25 @@ function refOf(value: z.infer<typeof artifactReceipt>) {
 const inline = (value: string) =>
 	value.replace(/\s+/gu, " ").replace(/[\\`*_{}[\]<>()[\]!|&]/gu, "\\$&");
 function render(value: z.infer<typeof presentation>) {
-	const ref = `展示摘要 \`${value.presentation_digest}\``;
 	if (value.kind === "policy") {
-		const { criteria, policy: rules } = value.policy_definition;
+		const { criteria } = value.policy_definition;
+		const names = new Map(criteria.map((c) => [c.criterion_id, inline(c.name)]));
 		const rows = criteria.map(
-			(criterion) =>
-				`- ${inline(criterion.name)} \`${criterion.criterion_id}\` · ${inline(criterion.direction)} · ${inline(criterion.unit_or_scale)} · ${inline(JSON.stringify(criterion.measurement_rule))} · 基线 ${criterion.basis_refs.map((basis) => inline(basis.locator)).join("，")}`,
+			(c) =>
+				`- ${inline(c.name)} · ${c.direction === "benefit" ? "越大越好" : "越小越好"} · ${inline(c.unit_or_scale)}`,
 		);
 		const comparisons = value.comparisons.map(
-			(item) =>
-				`- ${item.left_criterion_id} / ${item.right_criterion_id} = ${item.value} · ${inline(item.rationale)}`,
+			(c) =>
+				`- ${names.get(c.left_criterion_id)} / ${names.get(c.right_criterion_id)} = ${c.value} · ${inline(c.rationale)}`,
 		);
 		return [
 			"### 方案优选政策",
-			ref,
 			"",
 			...rows,
 			"",
 			...comparisons,
 			"",
-			`一致性比率 CR = ${value.consistency.ahp.cr} · ${inline(JSON.stringify(rules))}`,
+			`一致性比率 CR = ${value.consistency.ahp.cr}`,
 			"",
 			value.decidable
 				? "采用当前政策时请回复“我确认当前评价政策”。"
@@ -234,16 +233,18 @@ function render(value: z.infer<typeof presentation>) {
 			(item) => item.concept_scheme_id === row.alternative_id,
 		);
 		if (!candidate) throw new Error("Ranking candidate is missing from the frozen display.");
-		return `${row.rank}. ${inline(candidate.name)} · \`${candidate.concept_scheme_id}\` · v${candidate.revision}`;
+		return `${row.rank}. ${inline(candidate.name)} · 第 ${candidate.revision} 版`;
 	});
 	return [
 		"### 方案优选排序",
-		ref,
 		"",
 		...rows,
 		"",
-		`推荐候选 ${value.recommendation.preferred_alternative_ids.map((candidate) => `\`${candidate}\``).join("、")}`,
-		"作出最终选择时请回复“我选择候选 ID”，用展示中的实际 ID 替换示例。",
+		`推荐候选：${value.candidates
+			.filter((c) => value.recommendation.preferred_alternative_ids.includes(c.concept_scheme_id))
+			.map((c) => inline(c.name))
+			.join("、")}`,
+		"按排名序号指定候选，例如“我选择候选 2”。",
 	].join("\n");
 }
 
@@ -688,6 +689,7 @@ export function createSelectionTools(options: Options) {
 		}),
 		tool({
 			name: "selection_status",
+			isEnabled: () => Boolean(options.binding()),
 			description:
 				"Read this chat’s selection phase. Redisplay a frozen policy or recommendation only when explicitly requested.",
 			parameters: z.object({ redisplay: z.boolean() }),
@@ -715,6 +717,7 @@ export function createSelectionTools(options: Options) {
 		}),
 		tool({
 			name: "selection_apply",
+			isEnabled: () => Boolean(options.binding()),
 			description: "Submit a policy draft from the current selection model view.",
 			parameters: z.object({
 				draft_json: z
@@ -748,6 +751,7 @@ export function createSelectionTools(options: Options) {
 		}),
 		tool({
 			name: "selection_decide",
+			isEnabled: () => Boolean(options.binding()),
 			description:
 				"Record the user’s explicit decision for the immediately preceding policy or recommendation display.",
 			parameters: z.object({
@@ -791,9 +795,13 @@ export function createSelectionTools(options: Options) {
 						)
 							throw new Error("Explicitly confirm the current decidable evaluation policy.");
 					} else {
-						const named =
+						const stated =
 							normalized.match(/^(?:我)?选择(?:候选)?\s*([^\s]+)$/u)?.[1] ??
 							normalized.match(/^(?:I )?(?:choose|select) (?:candidate )?([^\s]+)$/iu)?.[1];
+						const named =
+							stated && /^\d+$/.test(stated)
+								? shown.ranking[Number(stated) - 1]?.alternative_id
+								: stated;
 						if (
 							!named ||
 							named !== input.candidate_id ||
@@ -830,6 +838,7 @@ export function createSelectionTools(options: Options) {
 		}),
 		tool({
 			name: "selection_revise",
+			isEnabled: () => Boolean(options.binding()),
 			description:
 				"Open a fresh policy draft after an explicit user request to revise the current evaluation policy.",
 			parameters: z.object({}),

@@ -19,6 +19,7 @@ import {
 	assistantMessage,
 	functionCall,
 	modelResponder,
+	modelResponse,
 	ScriptedModel,
 	type ScriptedModelInput,
 } from "@openai/agents/testing";
@@ -39,6 +40,8 @@ import {
 	ensureSessionAttached,
 	getSessionMessages,
 	promptSession,
+	resolveExtUi,
+	setExtUiPublisher,
 	setSessionProjectResolver,
 	setSessionPublisher,
 	setSessionSandbox,
@@ -59,13 +62,7 @@ const limit = "导向端位移不大于 2 mm";
 const accept = "我确认当前展示的方案用于审阅。";
 const start = "按已确认的需求生成一个概念方案";
 const exportRequest = "请导出当前已审阅方案集的 JSON。";
-const prepared = {
-	sources: null,
-	include_message: true,
-	profile: null,
-	segment_start: null,
-	requirement_ids: null,
-};
+const prepared = {};
 let root: string, cwd: string;
 let previous: Record<string, string | undefined>;
 
@@ -104,6 +101,7 @@ afterEach(async () => {
 	configureAgentModelFactory();
 	setSessionProjectResolver(() => null);
 	setSessionPublisher(() => {});
+	setExtUiPublisher(() => {});
 	for (const [key, value] of Object.entries(previous)) {
 		if (value === undefined) delete process.env[key];
 		else process.env[key] = value;
@@ -247,6 +245,7 @@ function proposeRequirements(
 			);
 			return call("requirements_apply", { draft_json: draft });
 		}),
+		reply("已处理本轮请求。"),
 	);
 }
 
@@ -272,7 +271,12 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		expect(requirementsDisplay).toBeTruthy();
 		await turn(owner, start, call("scheme_start"), reply("Still pending"));
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
-		const redisplayed = await turn(owner, "请再展示需求", call("requirements_resume"));
+		const redisplayed = await turn(
+			owner,
+			"请再展示需求",
+			call("requirements_resume", { redisplay: true }),
+			reply("已处理本轮请求。"),
+		);
 		expect(redisplayed.requirements?.displayed?.presentationId).toBe(requirementsDisplay);
 		const confirmed = await turn(
 			owner,
@@ -399,13 +403,15 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			state: "draft",
 			staged: { digest: partialDigest },
 		});
-		const foreignWrite = await turn(
+		await turn(
 			foreign,
 			"请继续方案生成",
-			stage("wrong", { name: "not my scheme" }),
-			reply("No access"),
+			modelResponder(({ request }) => {
+				expect(request.tools.some((t) => t.name === "scheme_stage")).toBe(false);
+				return reply("No access");
+			}),
 		);
-		expect(toolError(foreignWrite, "scheme_stage")).toContain("No formal scheme is attached");
+		expect(readFileSync(stagedPointer)).toEqual(before);
 		const unauthorized = await turn(
 			owner,
 			"请说明方案进度",
@@ -463,6 +469,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			modelResponder(({ request }) =>
 				finalize(output(request.input, "scheme_stage").staged.digest),
 			),
+			reply("已处理本轮请求。"),
 		);
 		const actual = output(first.history, "scheme_apply");
 		const shown = actual.presentation;
@@ -474,15 +481,19 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			kind: "presented",
 			presentation: { messageId: visible?.id },
 		});
-		for (const text of [shown.presentation_digest, goalId, limitId, "Unverified-0", "进行实际测量"])
+		for (const text of [shown.presentation_digest, goalId, limitId])
+			expect(JSON.stringify(visible)).not.toContain(text);
+		for (const text of ["正式方案", "进行实际测量"])
 			expect(JSON.stringify(visible)).toContain(text);
 		const pointer = join(cwd, ".generation", actual.session_id, "current.json");
 		const frozen = readFileSync(pointer);
 		await turn(
 			foreign,
 			accept,
-			call("scheme_review", { presentation_digest: shown.presentation_digest }),
-			reply("No access"),
+			modelResponder(({ request }) => {
+				expect(request.tools.some((t) => t.name === "scheme_review")).toBe(false);
+				return reply("No access");
+			}),
 		);
 		await turn(owner, exportRequest, call("scheme_export"), reply("No committed review"));
 		const progress = await turn(
@@ -532,6 +543,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 					}),
 				});
 			}),
+			reply("已处理本轮请求。"),
 		);
 		const current = output(revisionRecord.history, "scheme_apply").presentation;
 		expect(current.presentation_digest).not.toBe(shown.presentation_digest);
@@ -549,7 +561,12 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			reply("Outdated review"),
 		);
 		expect(readFileSync(pointer)).toEqual(revisedPointer);
-		await turn(owner, "请再展示当前待审阅的方案及来源。", call("scheme_status"));
+		await turn(
+			owner,
+			"请再展示当前待审阅的方案及来源。",
+			call("scheme_status"),
+			reply("已处理本轮请求。"),
+		);
 		expect(readFileSync(pointer)).toEqual(revisedPointer);
 
 		await settleSessionsForShutdown();
@@ -783,6 +800,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 					}),
 				});
 			}),
+			reply("已处理本轮请求。"),
 		);
 		const replacement = await turn(
 			owner,
@@ -931,7 +949,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			"-B",
 			"-c",
 			"import json,sys; sys.path.insert(0,sys.argv[1]); from test_handoff import _design; print(json.dumps(_design(json.loads(sys.argv[2]))))",
-			testScripts,
+			join(dist, "skills", "scheme-selection-workflow-host/scripts"),
 			JSON.stringify(ids),
 		]);
 		if (fixture.exitCode !== 0) throw new Error(fixture.stderr.toString());
@@ -1189,6 +1207,7 @@ test.skipIf(!dist || process.platform === "win32")(
 					draft_json: JSON.stringify({ draft_binding: draftBinding, staged_digest: staged }),
 				});
 			}),
+			reply("已处理本轮请求。"),
 		);
 		const shown = output(record.history, "scheme_apply").presentation;
 		expect(
@@ -1214,7 +1233,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		);
 		const review = output(record.history, "scheme_review").pair;
 		expect(record.designReviews?.map((attempt) => attempt.status)).toEqual(["interrupted"]);
-		const authorization = `我授权候选 ${chosenIds.join("、")} 进入优选`;
+		const authorization = "我授权候选1、2进入优选";
 		record = await turn(
 			owner,
 			authorization,
@@ -1237,7 +1256,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		expect(toolError(record, "selection_start")).toContain("Authorize at least two");
 		expect(existsSync(join(cwd, ".selection"))).toBe(false);
 		setSessionSandbox(owner, false);
-		await turn(owner, "请重新展示当前方案", call("scheme_status"));
+		await turn(owner, "请重新展示当前方案", call("scheme_status"), reply("已处理本轮请求。"));
 		record = await turn(
 			owner,
 			`我授权候选 ${chosenIds[0]} 进入优选`,
@@ -1250,7 +1269,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		expect(toolError(record, "scheme_authorize_selection")).toContain(
 			"Name the exact eligible candidates",
 		);
-		await turn(owner, "请重新展示当前方案", call("scheme_status"));
+		await turn(owner, "请重新展示当前方案", call("scheme_status"), reply("已处理本轮请求。"));
 		record = await turn(
 			owner,
 			`我授权候选 ${chosenIds[0]}、${chosenIds[0]} 进入优选`,
@@ -1263,7 +1282,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		expect(toolError(record, "scheme_authorize_selection")).toContain(
 			"Name the exact eligible candidates",
 		);
-		await turn(owner, "请重新展示当前方案", call("scheme_status"));
+		await turn(owner, "请重新展示当前方案", call("scheme_status"), reply("已处理本轮请求。"));
 		record = await turn(
 			owner,
 			authorization,
@@ -1326,10 +1345,10 @@ test.skipIf(!dist || process.platform === "win32")(
 		const generatorMetadata = readFileSync(generatorSkill, "utf8");
 		writeFileSync(
 			generatorSkill,
-			generatorMetadata.replace('version: "3.3.0"', 'version: "3.2.0"'),
+			generatorMetadata.replace('version: "3.5.0"', 'version: "3.2.0"'),
 		);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Upgrade required."));
-		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 3.3.0");
+		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 3.5.0");
 		writeFileSync(generatorSkill, generatorMetadata);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Exported review."));
 		const file = output(record.history, "scheme_export").deliveries[0];
@@ -1376,11 +1395,11 @@ test.skipIf(!dist || process.platform === "win32")(
 		const selectionMetadata = readFileSync(selectionSkill, "utf8");
 		writeFileSync(
 			selectionSkill,
-			selectionMetadata.replace('version: "1.1.0"', 'version: "1.0.2"'),
+			selectionMetadata.replace('version: "1.2.0"', 'version: "1.0.2"'),
 		);
 		record = await turn(owner, "开始方案优选", call("selection_start"), reply("Upgrade required."));
 		expect(toolError(record, "selection_start")).toContain(
-			"installed version 1.0.2; requires 1.1.0",
+			"installed version 1.0.2; requires 1.2.0",
 		);
 		expect(record.selection).toBeUndefined();
 		writeFileSync(selectionSkill, selectionMetadata);
@@ -1510,6 +1529,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		});
 		const policyModel = new ScriptedModel([
 			call("selection_apply", { draft_json: JSON.stringify(policyDraft) }),
+			reply("已提交评价政策。"),
 		]);
 		configureAgentModelFactory(() => policyModel);
 		try {
@@ -1528,6 +1548,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			owner,
 			"请重新展示当前评价政策",
 			call("selection_status", { redisplay: true }),
+			reply("已处理本轮请求。"),
 		);
 		const policy = output(record.history, "selection_status").presentation;
 		expect(record.selection).toMatchObject({
@@ -1544,8 +1565,14 @@ test.skipIf(!dist || process.platform === "win32")(
 				presentation_digest: policy.presentation_digest,
 				candidate_id: null,
 			});
-		record = await turn(foreign, "我确认当前评价政策", policyDecision(), reply("No access."));
-		expect(toolError(record, "selection_decide")).toContain("No selection run");
+		await turn(
+			foreign,
+			"我确认当前评价政策",
+			modelResponder(({ request }) => {
+				expect(request.tools.some((t) => t.name === "selection_decide")).toBe(false);
+				return reply("No access.");
+			}),
+		);
 		record = await turn(owner, "请说明这个政策", policyDecision(), reply("Awaiting confirmation."));
 		expect(toolError(record, "selection_decide")).toContain("Explicitly confirm");
 		record = await turn(
@@ -1580,6 +1607,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			owner,
 			"提交修订后的评价政策",
 			call("selection_apply", { draft_json: JSON.stringify(revisedPolicyDraft) }),
+			reply("已处理本轮请求。"),
 		);
 		const revisedPolicy = output(record.history, "selection_apply").presentation;
 		record = await turn(
@@ -1590,6 +1618,7 @@ test.skipIf(!dist || process.platform === "win32")(
 				presentation_digest: revisedPolicy.presentation_digest,
 				candidate_id: null,
 			}),
+			reply("已处理本轮请求。"),
 		);
 		const recommendation = output(record.history, "selection_decide").presentation;
 		expect(recommendation.ranking).toHaveLength(2);
@@ -1616,7 +1645,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		const chosen = recommendation.ranking[1].alternative_id;
 		record = await turn(
 			owner,
-			`我选择候选 ${chosen}`,
+			"我选择候选 2",
 			call("selection_decide", {
 				purpose: "selection",
 				presentation_digest: recommendation.presentation_digest,
@@ -1627,7 +1656,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		expect(output(record.history, "selection_decide").selection).toMatchObject({
 			document: {
 				candidate_ref: { concept_scheme_id: chosen },
-				message_text: `我选择候选 ${chosen}`,
+				message_text: "我选择候选 2",
 			},
 			receipt: { artifact_type: "design_selection", committed: true },
 		});
@@ -1667,7 +1696,7 @@ test.skipIf(process.platform === "win32")(
 				"name: scheme-selection-workflow-host",
 				"description: Scheme selection host",
 				"metadata:",
-				'  version: "1.1.0"',
+				'  version: "1.2.0"',
 				"---",
 				"",
 				"# Selection host",
@@ -1751,13 +1780,12 @@ test.skipIf(!dist || process.platform === "win32")(
 				],
 			),
 		);
-		const testScripts = join(skills, "scheme-selection-workflow-host/scripts");
 		const fixture = Bun.spawnSync([
 			workflowPython(),
 			"-B",
 			"-c",
 			"import json,sys; sys.path.insert(0,sys.argv[1]); from test_handoff import _design; print(json.dumps(_design(json.loads(sys.argv[2]))))",
-			testScripts,
+			join(dist, "skills", "scheme-selection-workflow-host/scripts"),
 			JSON.stringify(ids),
 		]);
 		if (fixture.exitCode !== 0) throw new Error(fixture.stderr.toString());
@@ -1881,6 +1909,7 @@ test.skipIf(!dist || process.platform === "win32")(
 					draft_json: JSON.stringify({ draft_binding: draftBinding, staged_digest: staged }),
 				});
 			}),
+			reply("已处理本轮请求。"),
 		);
 		const shown = output(record.history, "scheme_apply").presentation;
 		expect(
@@ -1907,4 +1936,355 @@ test.skipIf(!dist || process.platform === "win32")(
 		);
 	},
 	45_000,
+);
+
+test.skipIf(!dist)(
+	"real exploration binds the settled preview, saves only the selected direction and restores it",
+	async () => {
+		if (!dist) throw new Error("Missing distribution");
+		const skills = join(root, "data", "skills");
+		for (const name of [
+			"scheme-generation-workflow-host",
+			"scheme-constraint-checker",
+			"fbs-transformer",
+			"requirements-workflow-host",
+			"json-exporter",
+		])
+			cpSync(join(dist, "skills", name), join(skills, name), { recursive: true });
+		const examples = join(dist, "skills/mechanical-design/examples");
+		const preview = JSON.parse(readFileSync(join(examples, "preview.json"), "utf8"));
+		delete preview.prompt;
+		const draft = JSON.parse(
+			readFileSync(join(examples, "bench-draft.json"), "utf8")
+				.replaceAll("$goal", "R-goal")
+				.replaceAll("$limit", "R-limit"),
+		);
+		draft.candidates = draft.candidates.slice(1);
+		const owner = (await createSession({ cwd, workspaceId: "worktree" })).sessionId;
+		const markdown = process.env.DESIGNRAIL_PREVIEW_MARKDOWN
+			? readFileSync(process.env.DESIGNRAIL_PREVIEW_MARKDOWN, "utf8")
+			: "## 需求记录（本轮共 9 条，均待确认）";
+		const invalid = await turn(
+			owner,
+			"设计一台渣浆搅拌罐",
+			call("scheme_preview", { preview: markdown }),
+			reply("请核对预览。"),
+		);
+		expect(toolError(invalid, "scheme_preview")).toContain("rendered_summary");
+		expect(toolError(invalid, "scheme_preview")).toContain("preview → object");
+		const missingTitle = await turn(
+			owner,
+			"设计一台渣浆搅拌罐",
+			call("scheme_preview", { preview: { ...preview, title: undefined } }),
+			reply("请补充预览标题。"),
+		);
+		expect(toolError(missingTitle, "scheme_preview")).toContain("preview.title");
+		expect(missingTitle.exploration).toBeUndefined();
+		expect(invalid.exploration).toBeUndefined();
+		expect(existsSync(join(cwd, ".design-tasks"))).toBe(false);
+		const previewed = await turn(
+			owner,
+			"设计一台渣浆搅拌罐",
+			call("scheme_preview", { preview }),
+			reply("已处理本轮请求。"),
+		);
+		expect(previewed.exploration?.messageId).toBe(previewed.messages.at(-1)?.id);
+		expect(existsSync(join(cwd, ".generation"))).toBe(false);
+		const approvals: string[] = [];
+		let allow = false;
+		setExtUiPublisher((request) => {
+			if (
+				request.kind !== "confirm" ||
+				!request.runId ||
+				request.revision === undefined ||
+				!request.toolCallId
+			)
+				throw new Error("Missing approval ownership");
+			approvals.push(request.title);
+			expect(request.message).toContain("任务版本");
+			expect(request.message).not.toContain("draft_json");
+			expect(readSessionRecord(owner)?.pendingApproval?.request.id).toBe(request.id);
+			resolveExtUi({
+				id: request.id,
+				sessionId: request.sessionId,
+				runId: request.runId,
+				revision: request.revision,
+				toolCallId: request.toolCallId,
+				value: allow,
+			});
+		});
+		const declined = await turn(
+			owner,
+			"我倾向于第二项，考虑保存第二项。",
+			call("scheme_save_direction", { select_index: 2, draft_json: JSON.stringify(draft) }),
+			reply("未保存。"),
+		);
+		expect(approvals).toEqual(["保存探索方向"]);
+		expect(declined.exploration?.version).toBe(previewed.exploration?.version);
+		expect(existsSync(join(cwd, ".generation"))).toBe(false);
+		const redisplayed = await turn(
+			owner,
+			"重新展示当前预览",
+			call("scheme_task_resume", { redisplay: true }),
+			reply("请核对当前预览。"),
+		);
+		const runner = join(skills, "scheme-generation-workflow-host", "scripts", "scheme_runner.py");
+		const original = readFileSync(runner, "utf8");
+		writeFileSync(
+			runner,
+			original.replace(
+				"result = design_tasks.run(argv)",
+				'result = design_tasks.run(argv)\n            if argv[0]=="save-direction" and result.get("saved") is False: raise ValueError("lost draft response")',
+			),
+		);
+		const saved = await turn(
+			owner,
+			"把第二个方向保存下来",
+			call("scheme_draft_contract"),
+			modelResponder(({ request }) => {
+				expect(output(request.input, "scheme_draft_contract").field_contract.required).toContain(
+					"candidates",
+				);
+				return call("scheme_save_direction", {
+					select_index: 2,
+					draft_json: JSON.stringify({
+						candidates: [{ local_key: draft.candidates[0].local_key }],
+					}),
+				});
+			}),
+			modelResponder(({ request }) => {
+				expect(JSON.stringify(request.input.at(-1))).toContain("invalid_draft");
+				writeFileSync(runner, original);
+				const current = readSessionRecord(owner)?.exploration;
+				expect(current?.messageId).toBe(redisplayed.exploration?.messageId);
+				expect(current?.version).toBeGreaterThan(previewed.exploration?.version ?? 0);
+				return call("scheme_save_direction", {
+					select_index: 2,
+					draft_json: JSON.stringify({
+						candidates: [{ local_key: draft.candidates[0].local_key }],
+					}),
+				});
+			}),
+			modelResponder(({ request }) => {
+				const feedback = JSON.stringify(request.input.at(-1));
+				expect(feedback).toContain("VAL_REQUIRED_FIELD_MISSING /");
+				expect(feedback).not.toContain("schema_path");
+				return call("scheme_save_direction", {
+					select_index: 2,
+					draft_json: "## 不完整的草案 dt-0011223344556677",
+				});
+			}),
+
+			modelResponder(({ request }) => {
+				const feedback = JSON.stringify(request.input.at(-1));
+
+				expect(request.tools.some(({ name }) => name === "scheme_save_direction")).toBe(true);
+				expect(feedback).toContain("local_key");
+				expect(feedback).not.toContain("dt-");
+				expect(readSessionRecord(owner)?.exploration?.revision).toBe(0);
+				return modelResponse([
+					functionCall(
+						"scheme_save_direction",
+						JSON.stringify({ select_index: 2, draft_json: JSON.stringify(draft) }),
+						{ callId: "call-repaired-save" },
+					),
+				]).response;
+			}),
+			reply("已保存探索方案。"),
+		);
+		expect(saved.exploration?.revision).toBe(1);
+		expect(saved.scheme).toBeUndefined();
+		expect(output(saved.history, "scheme_save_direction").operation.candidate_refs).toHaveLength(1);
+		const stale = await turn(
+			owner,
+			"把第二个方向保存下来",
+			call("scheme_save_direction", { select_index: 2, draft_json: JSON.stringify(draft) }),
+			reply("请先重新展示。"),
+		);
+		expect(toolError(stale, "scheme_save_direction")).toContain("重新展示");
+		const restored = await turn(
+			owner,
+			"重新展示当前预览",
+			call("scheme_task_resume", { redisplay: true }),
+			reply("已处理本轮请求。"),
+		);
+		expect(restored.exploration?.generationSessionId).toBe(saved.exploration?.generationSessionId);
+		expect(output(restored.history, "scheme_task_resume").operation_records).toHaveLength(1);
+		const cid = output(restored.history, "scheme_task_resume").preview_decision.saved_directions[0]
+			.concept_scheme_id;
+		const revision = {
+			candidate_id: cid,
+			revision_input: JSON.stringify({
+				kind: "parameter",
+				reason: "转速改为 100 rpm",
+				calculation_input: {
+					expression: "torque * omega",
+					variables: {
+						torque: { source_ref: "candidate", source_pointer: "/key_parameters/0", unit: "N·m" },
+						omega: { source_ref: "candidate", source_pointer: "/key_parameters/1", unit: "rad/s" },
+					},
+					output_unit: "W",
+					conditions: draft.candidates[0].analyses[0].conditions,
+					purpose: "合成台架稳态功率",
+					applicability: "台架稳态",
+				},
+				edits: [
+					{
+						candidate_id: cid,
+						path: ["key_parameters", "omega", "value"],
+						value: (100 * Math.PI) / 30,
+					},
+					{
+						candidate_id: cid,
+						path: ["analyses", "A-power", "result"],
+						value: "100 rpm 台架输入待计算。",
+					},
+				],
+			}),
+		};
+		const hypothesis = await turn(
+			owner,
+			"如果把第二项转速改为 100 rpm 呢？",
+			call("scheme_task_resume"),
+			modelResponder(({ request }) => {
+				expect(request.tools.some((t) => t.name === "scheme_impact")).toBe(true);
+				return call("scheme_impact", {
+					changes: JSON.stringify({
+						changes: [{ ref: "omega", before: "90 rpm", after: "100 rpm", basis: "假设转速变化" }],
+					}),
+				});
+			}),
+			reply("这是一次假设分析。"),
+		);
+		expect(output(hypothesis.history, "scheme_impact").findings.length).toBeGreaterThan(0);
+		expect(hypothesis.exploration).toEqual(restored.exploration);
+		expect(
+			JSON.stringify(
+				hypothesis.messages.slice(restored.messages.length).filter((m) => m.role === "assistant"),
+			),
+		).not.toContain("### 只读预览");
+		expect(JSON.stringify(hypothesis.messages.at(-2))).toContain("这是一次假设分析。");
+		expect(JSON.stringify(hypothesis.messages.at(-1))).toContain("变更影响");
+		const noPermission = await turn(
+			owner,
+			"把第二项转速改为 100 rpm",
+			modelResponder(({ request }) => {
+				expect(request.tools.some((t) => t.name === "scheme_revise_direction")).toBe(true);
+				return call("scheme_revise_direction", revision);
+			}),
+			reply("请确认是否需要重算。"),
+		);
+		expect(toolError(noPermission, "scheme_revise_direction")).toContain("是否重算");
+		const wrong = await turn(
+			owner,
+			"把第一项改为 100 rpm",
+			call("scheme_revise_direction", revision),
+			reply("请核对方向。"),
+		);
+		expect(toolError(wrong, "scheme_revise_direction")).toContain("已保存方向");
+		const denied = await turn(
+			owner,
+			"把第二项改为 100 rpm，不要重算",
+			call("scheme_revise_direction", revision),
+			reply("请核对计算要求。"),
+		);
+		expect(toolError(denied, "scheme_revise_direction")).toContain("是否重算");
+		expect(denied.exploration?.revision).toBe(1);
+		const revised = await turn(
+			owner,
+			"把第二项转速改为 100 rpm 并重算",
+			modelResponder(({ request }) => {
+				expect(request.tools.some((t) => t.name === "scheme_revise_direction")).toBe(true);
+				return call("scheme_revise_direction", revision);
+			}),
+			reply("已修订。"),
+		);
+		expect(revised.exploration?.revision).toBe(2);
+		expect(output(revised.history, "scheme_revise_direction").recalculation.status).toBe(
+			"executed",
+		);
+		const mixed = await turn(
+			owner,
+			"请再比较两个方向，并分析转速变化的影响。",
+			call("scheme_preview", { preview }),
+			call("scheme_impact", {
+				changes: JSON.stringify({
+					changes: [{ ref: "omega", before: "100 rpm", after: "110 rpm", basis: "假设转速变化" }],
+				}),
+			}),
+			reply("已比较并核对影响。"),
+		);
+		const displayed = JSON.stringify(
+			mixed.messages.slice(revised.messages.length).filter((m) => m.role === "assistant"),
+		);
+		expect(displayed).toContain("### 只读预览");
+		expect(displayed).toContain("### 变更影响");
+		expect(mixed.messages.at(-1)).toMatchObject({ workflowReview: true });
+		expect(mixed.exploration?.messageId).toBe(mixed.messages.at(-1)?.id);
+		expect(mixed.exploration?.previewDigest).toBe(
+			output(mixed.history, "scheme_preview").preview_digest,
+		);
+		await turn(
+			owner,
+			"重新展示当前预览",
+			call("scheme_task_resume", { redisplay: true }),
+			reply("已处理本轮请求。"),
+		);
+		for (const message of ["不要拒绝，保存第二项", "如果不保存会怎样"]) {
+			const ambiguous = await turn(
+				owner,
+				message,
+				call("scheme_reject_decision"),
+				reply("请确认。"),
+			);
+			expect(toolError(ambiguous, "scheme_reject_decision")).toContain("请明确拒绝");
+			await turn(
+				owner,
+				"重新展示当前预览",
+				call("scheme_task_resume", { redisplay: true }),
+				reply("已处理本轮请求。"),
+			);
+		}
+		expect(approvals).toEqual(["保存探索方向"]);
+		allow = true;
+		const rejected = await turn(
+			owner,
+			"我考虑过了，决定拒绝这次预览。",
+			call("scheme_reject_decision"),
+			reply("已拒绝。"),
+		);
+		expect(approvals).toEqual(["保存探索方向", "拒绝预览"]);
+		expect(output(rejected.history, "scheme_reject_decision").preview_decision.status).toBe(
+			"rejected",
+		);
+		const replayed = await turn(
+			owner,
+			"把第二个方向保存下来",
+			call("scheme_save_direction", { select_index: 2, draft_json: JSON.stringify(draft) }),
+			reply("需要新的预览。"),
+		);
+		expect(toolError(replayed, "scheme_save_direction")).toContain("重新展示");
+		expect(replayed.exploration?.revision).toBe(2);
+		const requirements = await proposeRequirements(owner, goal, limit, 2, "mm", "位移不大于 2 mm");
+		const presentation_id = requirements.requirements?.displayed?.presentationId;
+		expect(presentation_id).toBeTruthy();
+		const confirmed = await turn(
+			owner,
+			"我确认当前展示的需求。",
+			call("requirements_decide", { presentation_id, decision: "confirm" }),
+			reply("需求已确认。"),
+		);
+		expect(confirmed.scheme).toBeUndefined();
+		const formal = await turn(
+			owner,
+			"将当前探索方案转为正式方案并复核",
+			call("scheme_revise"),
+			reply("已打开正式草稿。"),
+		);
+		const producer = saved.exploration?.generationSessionId;
+		if (!producer) throw new Error("Missing saved generation session");
+		expect(formal.scheme?.sessionId).toBe(producer);
+		expect(formal.scheme?.state.kind).toBe("draft");
+	},
+	30000,
 );

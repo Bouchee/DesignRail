@@ -14,6 +14,7 @@ import { admissionContextFor } from "./skillAdmission";
 import {
 	formatSkillsForPrompt,
 	listProjectAliasSkillNames,
+	listSkillCatalog,
 	listSkillCommands,
 	loadSkillInventory,
 	parseSkillBlock,
@@ -223,4 +224,38 @@ test("staged launchers select physical host Skills and ignore unregistered exten
 		disabledExtensions: new Set(["web-access"]),
 	});
 	expect(disabled.entries.map(({ skill }) => skill.name)).toEqual(["staged-host"]);
+});
+
+test("workflow catalog reports native installation problems without invoking Skill code", async () => {
+	const app = join(root, "data");
+	const host = "requirements-workflow-host";
+	const path = join(app, "skills", host);
+	const inspect = async () =>
+		(await listSkillCatalog(cwd, admissionContextFor(undefined), options)).find(
+			(row) => row.name === host,
+		);
+	skill(join(path, "SKILL.md"), host, 'metadata:\n  version: "3.0.4"\n');
+	expect((await inspect())?.workflowIssue).toBe("version");
+	skill(join(path, "SKILL.md"), host, 'metadata:\n  version: "3.0.5"\n');
+	expect((await inspect())?.workflowIssue).toBe("missing-entry");
+	write(join(path, "scripts/requirements_runner.py"), "raise SystemExit(1)");
+	expect((await inspect())?.workflowIssue).toBe("dependency");
+	skill(
+		join(app, "skills/json-exporter/SKILL.md"),
+		"json-exporter",
+		'metadata:\n  version: "1.1.0"\n',
+	);
+	write(join(app, "skills/json-exporter/scripts/json_exporter.py"), "raise SystemExit(1)");
+	expect((await inspect())?.workflowIssue).toBe("python");
+});
+
+test("same-name project Skill cannot advertise a native workflow", async () => {
+	const host = "scheme-generation-workflow-host";
+	skill(join(cwd, ".designrail/skills", host, "SKILL.md"), host, 'metadata:\n  version: "3.5.0"\n');
+	const catalog = await listSkillCatalog(
+		cwd,
+		admissionContextFor({ trusted: true, resourceTrust: "granted" }),
+		options,
+	);
+	expect(catalog.find((row) => row.name === host)?.workflowIssue).toBe("location");
 });

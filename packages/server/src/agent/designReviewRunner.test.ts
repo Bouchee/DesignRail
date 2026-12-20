@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runDesignReview } from "./designReviewRunner";
@@ -22,6 +22,24 @@ test("rejects an SDK entry linked outside the trusted installation", async () =>
 				evidence: [],
 			}),
 		).rejects.toThrow("Invalid installed design review distribution");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("review distribution rejects stale catalogs before import", async () => {
+	const { reviewRoot } = await import("./workflowInstallation");
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "review-layout-")));
+	try {
+		mkdirSync(join(root, "design-review"));
+		mkdirSync(join(root, "distribution"));
+		for (const name of ["agents-sdk.mjs", "core.mjs", "review.mjs", "review-prompt.txt"])
+			writeFileSync(join(root, "design-review", name), "");
+		const manifest = join(root, "distribution", "active-skills.json");
+		writeFileSync(manifest, JSON.stringify({ catalog_version: "2.1.0", skills: [] }));
+		expect(() => reviewRoot(root)).toThrow("Invalid installed design review distribution");
+		writeFileSync(manifest, JSON.stringify({ catalog_version: "2.2.0", skills: [] }));
+		expect(reviewRoot(root)).toBe(root);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

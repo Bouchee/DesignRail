@@ -65,7 +65,14 @@ export type ChatRow =
 			maxAttempts: number;
 			delayMs: number;
 	  }
-	| { kind: "markdown"; id: string; text: string; planReview?: PlanReviewOutput; agent?: string }
+	| {
+			kind: "markdown";
+			id: string;
+			text: string;
+			workflowReview?: true;
+			planReview?: PlanReviewOutput;
+			agent?: string;
+	  }
 	| { kind: "backgroundCommandCompletion"; id: string; details: BackgroundCommandCompletionDetails }
 	| { kind: "subagentCompletion"; id: string; details: SubagentCompletionDetails; text: string }
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string }
@@ -260,6 +267,7 @@ export function deriveRows(
 						kind: "markdown",
 						id: `${turn.id}:text:${b}`,
 						text: block.text,
+						...(message.workflowReview === true ? { workflowReview: true as const } : {}),
 						...(message.agent ? { agent: message.agent } : {}),
 					});
 				} else if (block.type === "toolCall") {

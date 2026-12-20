@@ -18,6 +18,7 @@ import {
 	NATIVE_PROJECT_SKILL_ROOTS,
 	PROJECT_COMPATIBILITY_SKILL_ROOTS,
 } from "./skillSources";
+import { workflowCatalog } from "./workflowInstallation";
 
 export interface Skill {
 	name: string;
@@ -324,7 +325,11 @@ export async function listSkillCatalog(
 	admission: SkillAdmissionContext,
 	options: SkillLoadOptions = {},
 ): Promise<SkillCatalogEntry[]> {
-	return loadSkillInventory(cwd, admission, options).entries.map((entry) => entry.catalog);
+	return workflowCatalog(
+		loadSkillInventory(cwd, admission, options).entries,
+		options.applicationDir ?? dataDir(),
+		options.env ?? process.env,
+	);
 }
 
 export async function listSkillCommands(
