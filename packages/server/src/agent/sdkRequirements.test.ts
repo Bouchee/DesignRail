@@ -66,7 +66,7 @@ def run(command,args):
         other="dt-1111111111111111"
         if command=="scheme_tasks":
             ids=[tid,other] if Path("duplicate-title").exists() else [tid]
-            return dict(persistence_ready=True, tasks=[dict(design_task_id=i,title="渣浆搅拌罐",version=1,workflows={}) for i in ids])
+            return dict(persistence_ready=True, tasks=[dict(design_task_id=i,title="渣浆搅拌罐",version=2 if Path("task-changed").exists() else 1,workflows={}) for i in ids])
         if command=="scheme_preview" and Path("preview-failure").exists():
             return dict(ok=False,error=dict(code="invalid_preview",message="/private/fixture-secret"))
         digest="sha256:"+"a"*64
@@ -81,7 +81,7 @@ def run(command,args):
             base.update(saved=True, version=2)
             base["workflows"]["generation"]=dict(session_id="session-1111111111111111",revision=1,mode="exploratory")
         elif command=="scheme_impact":
-            base.update(impact="complete",confirmation="pending",delivery="none",findings=[dict(status="review_required",reason="需要重算")],restart_review=dict(targets=["启动转矩","传动能力"],required_basis=["沉积量"]))
+            base.update(impact="complete",confirmation="pending",delivery="none",findings=[dict(status="review_required",reason="需要重算")])
         return base
     raw = state.read_bytes() if state.exists() else b""
     presentation = loads(raw)["presentation_id"] if raw else None
@@ -212,7 +212,7 @@ function install(base: string, skill: string, script: string, content: string) {
 	mkdirSync(join(dir, "scripts"), { recursive: true });
 	writeFileSync(
 		join(dir, "SKILL.md"),
-		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "3.6.0"}"\n---\nTest fixture\n`,
+		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "4.0.0"}"\n---\nTest fixture\n`,
 	);
 	writeFileSync(join(dir, "scripts", script), content);
 	if (content === runner && base === join(root, "data", "skills")) {
@@ -692,7 +692,7 @@ function explore(action: string, args: Record<string, unknown>) {
 	]);
 }
 
-test("an ambiguous title cannot restore a task, and a mismatched response cannot bind it", async () => {
+test("cross-chat recovery requires approval for a listed ID and rejects mismatched results", async () => {
 	install(
 		join(root, "data", "skills"),
 		"scheme-generation-workflow-host",
@@ -701,11 +701,33 @@ test("an ambiguous title cannot restore a task, and a mismatched response cannot
 	);
 	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
 	const resume = () => explore("task_resume", { design_task_id: "dt-0123456789abcdef" });
+	const denied = respondToApproval(false);
 	writeFileSync(join(cwd, "duplicate-title"), "");
 	await turn(sessionId, "恢复渣浆搅拌罐", resume(), done("请明确任务。"));
+	expect(denied()).toBe(1);
 	expect(executionLog().map(([name]) => name)).toEqual(["scheme_tasks"]);
 	expect(readSessionRecord(sessionId)?.exploration).toBeUndefined();
-	rmSync(join(cwd, "duplicate-title"));
+	const allowed = respondToApproval(true);
+	await turn(
+		sessionId,
+		"restore",
+		explore("task_resume", { design_task_id: "dt-aaaaaaaaaaaaaaaa" }),
+		done("Unknown task."),
+	);
+	expect(allowed()).toBe(0);
+	expect(readSessionRecord(sessionId)?.exploration).toBeUndefined();
+	const moved = respondToApproval(true, (message) => {
+		expect(message).toContain("渣浆搅拌罐");
+		expect(message).toContain("dt-0123456789abcdef");
+		expect(message).toContain("版本 1");
+		writeFileSync(join(cwd, "task-changed"), "");
+	});
+	await turn(sessionId, "Restore this project", resume(), done("Changed."));
+	expect(moved()).toBe(1);
+	expect(executionLog().map(([name]) => name)).not.toContain("scheme_task_resume");
+	expect(readSessionRecord(sessionId)?.exploration).toBeUndefined();
+	rmSync(join(cwd, "task-changed"));
+	respondToApproval(true);
 	writeFileSync(join(cwd, "wrong-task"), "");
 	await turn(sessionId, "恢复渣浆搅拌罐", resume(), done("任务不符。"));
 	expect(executionLog().at(-1)?.[0]).toBe("scheme_task_resume");
@@ -721,6 +743,7 @@ test("a task recovery never exposes a pending workspace", async () => {
 		runner,
 	);
 	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	respondToApproval(true);
 	writeFileSync(join(cwd, "pending-save"), "");
 	await turn(
 		sessionId,
@@ -889,7 +912,7 @@ for (const text of [
 				.map(([name]) => name),
 		).toEqual(["apply", "scheme_impact"]);
 		const updated = readSessionRecord(sessionId);
-		expect(JSON.stringify(updated?.messages.at(-1))).toContain("启动转矩");
+		expect(JSON.stringify(updated?.messages.at(-1))).toContain("待复核：需要重算");
 		expect(updated?.requirements?.displayed?.presentationId).toBe(p2);
 		await turn(sessionId, "确认需求2.1", decide(p2), done("已记录"));
 		expect(executionLog().at(-1)?.[1].target_id).toContain(`requirement-${"a".repeat(32)}`);
@@ -1019,7 +1042,7 @@ test("omitted parameters use message text while invalid arguments never reach th
 	expect(readSessionRecord(sessionId)?.requirements?.displayed?.presentationId).toBe(p1);
 });
 
-function respondToApproval(approved: boolean) {
+function respondToApproval(approved: boolean, inspect?: (message: string) => void) {
 	let approvals = 0;
 	setExtUiPublisher((request) => {
 		if (
@@ -1029,6 +1052,7 @@ function respondToApproval(approved: boolean) {
 			!request.toolCallId
 		)
 			return;
+		inspect?.(request.message);
 		approvals++;
 		resolveExtUi({
 			id: request.id,

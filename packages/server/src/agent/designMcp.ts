@@ -9,7 +9,7 @@ import { createMcpConnection, type McpConnection } from "./mcp";
 import type { ToolGrant } from "./sdkTools";
 import { schemeIssues } from "./workflowJson";
 
-export const designCatalogVersion = "2.3.0";
+export const designCatalogVersion = "2.4.0";
 
 const schemas = {
 	design_capabilities: z.looseObject({

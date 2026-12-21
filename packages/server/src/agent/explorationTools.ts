@@ -78,9 +78,6 @@ const impact = z.object({
 			reason: z.string(),
 		}),
 	),
-	restart_review: z
-		.object({ targets: z.array(z.string()), required_basis: z.array(z.string()) })
-		.optional(),
 });
 const skill = "scheme-generation-workflow-host";
 const text = z.string().min(1);
@@ -146,7 +143,13 @@ function requireApproval(
 		throw new Error("请先在审批卡片确认当前操作。");
 }
 
+const listedTask = z.object({
+	design_task_id: taskId,
+	title: z.string().min(1),
+	version: z.number().int().positive(),
+});
 export interface ExplorationTurn {
+	restore?: z.infer<typeof listedTask>;
 	lastPreview?: { input: unknown; sid: string | undefined; taskId: string; version: number };
 }
 export function createExplorationTools(
@@ -189,8 +192,7 @@ export function createExplorationTools(
 				throw new Error(`${code}：请核对当前选择。已保存的方向请用 scheme_revise_direction 修订。`);
 			if (code === "operation_pending")
 				throw new Error("operation_pending：请恢复任务，完成或拒绝待处理的选择。");
-			if (code === "explicit_consent_required")
-				throw new Error("explicit_consent_required：请明确指定要保存或修订的方向。");
+
 			if (
 				code === "single_candidate_required" ||
 				code === "candidate_identity_required" ||
@@ -211,6 +213,14 @@ export function createExplorationTools(
 			throw new Error("无法核实保存结果，请先恢复任务。");
 		delete response.workspace;
 		return response;
+	}
+	async function lookup(id: string, signal?: AbortSignal) {
+		const list = await execute("scheme_tasks", {}, signal);
+		const rows = z
+			.array(z.looseObject({ design_task_id: taskId }))
+			.parse(list.tasks)
+			.filter((t) => t.design_task_id === id);
+		return rows.length === 1 ? listedTask.safeParse(rows[0]).data : undefined;
 	}
 	function publish(data: unknown, callId?: string, expected?: string) {
 		const value = task.parse(data);
@@ -381,7 +391,7 @@ export function createExplorationTools(
 		tool({
 			name: "scheme_task_resume",
 			description:
-				"Inspect current task and saved exploratory parameters with {} without presenting it. Only set redisplay=true for explicit redisplay. For a new chat supply the task chosen by the user.",
+				"Inspect current task and saved exploratory parameters with {} without presenting it. Only set redisplay=true for explicit redisplay. In a new chat propose a listed task ID for approval. Clarify ambiguous choices.",
 			strict: false,
 			parameters: {
 				type: "object",
@@ -390,7 +400,19 @@ export function createExplorationTools(
 				additionalProperties: true,
 			},
 			errorFunction: null,
-			execute: (raw, _, d) =>
+			needsApproval: async (_, raw) => {
+				if (o.exploration()) return false;
+				const id = resumeInput.safeParse(raw).data?.design_task_id;
+				if (!id) return false;
+				if (o.turn.restore?.design_task_id === id) return true;
+				return host.perform(undefined, async () => {
+					const selected = await lookup(id);
+					if (!selected) return false;
+					o.turn.restore = selected;
+					return true;
+				});
+			},
+			execute: (raw, context, d) =>
 				host.perform(d?.signal, async () => {
 					const parsed = resumeInput.safeParse(raw);
 					if (!parsed.success)
@@ -400,12 +422,14 @@ export function createExplorationTools(
 					const id = prior?.designTaskId ?? design_task_id;
 					if (!id || (design_task_id && id !== design_task_id)) throw new Error("请核对任务归属。");
 					if (!prior) {
-						const tasks = z
-							.object({ tasks: z.array(z.object({ design_task_id: taskId, title: z.string() })) })
-							.parse(await execute("scheme_tasks", {}, d?.signal)).tasks;
-						const matches = tasks.filter((t) => o.userText()?.includes(t.title));
-						if (matches.length !== 1 || matches[0]?.design_task_id !== id)
-							throw new Error("请明确指定唯一的任务名称。");
+						requireApproval(context, "scheme_task_resume", d?.toolCall?.callId);
+						const approved = o.turn.restore;
+						if (
+							!approved ||
+							approved.design_task_id !== id ||
+							!isDeepStrictEqual(approved, await lookup(id, d?.signal))
+						)
+							throw new Error("任务已变化，请重新选择。");
 					}
 					const response = await execute("scheme_task_resume", { design_task_id: id }, d?.signal);
 					const current = task.parse(response);
@@ -532,11 +556,6 @@ export function createExplorationTools(
 					);
 					const labels = { retained: "保留", invalidated: "失效", review_required: "待复核" };
 					const rows = result.findings.map((r) => `- ${labels[r.status]}：${r.reason}`);
-					if (result.restart_review)
-						rows.push(
-							`需复核：${result.restart_review.targets.join("、")}`,
-							`还需：${result.restart_review.required_basis.join("、")}`,
-						);
 					o.onPresentation({
 						workflow: "impact",
 						id: b.designTaskId,

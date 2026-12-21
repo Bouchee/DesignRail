@@ -1662,10 +1662,10 @@ test.skipIf(!dist || process.platform === "win32")(
 		const generatorMetadata = readFileSync(generatorSkill, "utf8");
 		writeFileSync(
 			generatorSkill,
-			generatorMetadata.replace('version: "3.6.0"', 'version: "3.2.0"'),
+			generatorMetadata.replace('version: "4.0.0"', 'version: "3.2.0"'),
 		);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Upgrade required."));
-		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 3.6.0");
+		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 4.0.0");
 		expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
 		writeFileSync(generatorSkill, generatorMetadata);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Exported review."));
@@ -2359,7 +2359,7 @@ function installExploration() {
 }
 
 test.skipIf(!mcpDist)(
-	"real exploration refuses ambiguous tasks and stale previews across chats",
+	"real exploration requires approval for exact task identity across chats and rejects stale previews",
 	async () => {
 		const { preview, draft, calls } = installExploration();
 		const chat = async () => (await createSession({ cwd, workspaceId: "worktree" })).sessionId;
@@ -2387,9 +2387,17 @@ test.skipIf(!mcpDist)(
 		const list = await turn(fresh, "列出设计任务", call("scheme_tasks"), reply("已列出。"));
 		expect(output(list.history, "scheme_tasks").tasks).toHaveLength(2);
 		const before = calls().length;
+		allow = false;
 		const ambiguous = await turn(fresh, `恢复任务：${preview.title}`, resume(), reply("请澄清。"));
 		expect(ambiguous.exploration).toBeUndefined();
 		expect(calls().slice(before)).not.toContain("scheme_task_resume");
+		expect(approvals.at(-1)).toBe("恢复设计任务");
+		allow = true;
+		const chosen = await turn(fresh, "Resume the selected task", resume(), reply("Restored."));
+		expect(chosen.exploration?.designTaskId).toBe(design_task_id);
+		const count = approvals.length;
+		await turn(fresh, "Inspect", call("scheme_task_resume", {}), reply("Inspected."));
+		expect(approvals).toHaveLength(count);
 	},
 	30000,
 );

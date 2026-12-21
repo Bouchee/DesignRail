@@ -844,8 +844,9 @@ function workflowApproval(
 	name: string,
 	args: Record<string, unknown>,
 	record: Entry["store"]["record"],
-	baselineVersion?: number,
+	turn?: SchemeTurn,
 ) {
+	const baselineVersion = turn?.baseline?.version;
 	const task = `任务版本 ${record.exploration?.version}`;
 	const scheme = `方案版本 ${record.scheme?.revision}`;
 	switch (name) {
@@ -868,6 +869,15 @@ function workflowApproval(
 				title: "导出需求",
 				message: `将已确认的需求基线交付到${args.path ? JSON.stringify(args.path) : "默认路径"}？`,
 			};
+		case "scheme_task_resume": {
+			const item = turn?.restore;
+			if (!item || item.design_task_id !== args.design_task_id)
+				throw new Error("Cannot verify the selected task.");
+			return {
+				title: "恢复设计任务",
+				message: `将任务 ${item.design_task_id}（版本 ${item.version}）恢复到此会话？恢复会核对未完成的操作。任务名称 ${JSON.stringify(item.title)}`,
+			};
+		}
 		case "scheme_task_bind":
 			return { title: "关联需求", message: `将当前需求关联到此探索任务？${task}` };
 		case "scheme_save_direction":
@@ -976,7 +986,7 @@ async function waitForApproval(
 		call.name,
 		run.toolCalls.get(call.callId)?.arguments ?? {},
 		entry.store.record,
-		run.schemeTurn?.baseline?.version,
+		run.schemeTurn,
 	);
 	if (
 		decision &&
