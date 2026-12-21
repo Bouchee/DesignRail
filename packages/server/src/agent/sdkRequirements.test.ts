@@ -19,6 +19,7 @@ import {
 	type ScriptedModelInput,
 } from "@openai/agents/testing";
 import { saveProjects, saveWorkspaces } from "../persistence";
+import { designCatalogVersion } from "./designMcp";
 import { configureAgentModelFactory } from "./modelConfiguration";
 
 import {
@@ -149,7 +150,7 @@ for line in stdin:
         reply=dict(tools=[dict(name=n,inputSchema=dict(type="object"),annotations=dict(readOnlyHint=n in ["design_capabilities","requirements_status","requirements_read_view","scheme_tasks","scheme_impact"])) for n in names])
     else:
         name=params["name"]
-        data=dict(catalog_version="2.2.0",available=names,missing=[]) if name=="design_capabilities" else run(name.removeprefix("requirements_"),params["arguments"])
+        data=dict(catalog_version="${designCatalogVersion}",available=names,missing=[]) if name=="design_capabilities" else run(name.removeprefix("requirements_"),params["arguments"])
         data.setdefault("ok",True)
         data["outcome_kind"]="failed" if not data["ok"] and (name.startswith("scheme_") or isinstance(data.get("error"),dict)) else "blocked" if not data["ok"] else "needs_user" if data.get("reason")=="required_user" else "ok"
         reply=dict(content=[dict(type="text",text=dumps(data))],structuredContent=data,isError=not data["ok"])

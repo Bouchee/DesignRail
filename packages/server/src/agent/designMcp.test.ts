@@ -9,7 +9,7 @@ import { parseWithExactNumbers } from "./workflowJson";
 
 test("engineering results require complete and consistent text and structured data", () => {
 	const text =
-		'{"ok":true,"outcome_kind":"ok","catalog_version":"2.2.0","available":[],"missing":[],"sample":[9007199254740993,15.0]}';
+		'{"ok":true,"outcome_kind":"ok","catalog_version":"2.3.0","available":[],"missing":[],"sample":[9007199254740993,15.0]}';
 	const result = {
 		content: [{ type: "text", text }],
 		structuredContent: JSON.parse(text),
@@ -17,6 +17,16 @@ test("engineering results require complete and consistent text and structured da
 	};
 	const { raw } = decodeDesignResult("design_capabilities", result);
 	expect(JSON.stringify(parseWithExactNumbers(raw))).toBe(text);
+	for (const version of ["2.2.0", "3.0.0"]) {
+		const other = text.replace("2.3.0", version);
+		expect(() =>
+			decodeDesignResult("design_capabilities", {
+				content: [{ type: "text", text: other }],
+				structuredContent: JSON.parse(other),
+				isError: false,
+			}),
+		).toThrow("Invalid engineering MCP contract");
+	}
 	for (const change of [
 		{ content: [] },
 		{ content: [{ type: "text", text: "测".repeat(700000) }] },

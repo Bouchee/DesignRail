@@ -4,7 +4,7 @@ import type { SkillCatalogEntry } from "@thinkrail/contracts";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { runBounded } from "../subprocess";
-import { inspectDesignService } from "./designMcp";
+import { designCatalogVersion, inspectDesignService } from "./designMcp";
 import type { Skill } from "./skills";
 
 type Minimum = [number, number, number];
@@ -121,7 +121,7 @@ export function reviewRoot(directory: string) {
 		if (!file(path)) throw new Error("Invalid installed design review distribution.");
 	}
 	const catalog = JSON.parse(readFileSync(manifest, "utf8"));
-	if (catalog.catalog_version !== "2.2.0" || !Array.isArray(catalog.skills))
+	if (catalog.catalog_version !== designCatalogVersion || !Array.isArray(catalog.skills))
 		throw new Error("Invalid installed design review distribution.");
 	return root;
 }

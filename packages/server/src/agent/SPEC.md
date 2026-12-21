@@ -558,7 +558,7 @@ exploration to its generation session. Use task-resume to reconcile interruption
 a save. Compare hypothetical changes through impact. Use explicit revision instructions for writes.
 An exploratory document may lack a baseline. A formal scheme set requires version 2.1, a committed
 baseline pair and null exploration authorization. Reassess it before asking for a fresh decision.
-Independent review checks the four review resources and distribution catalog 2.2.0 before loading code.
+MCP capability discovery and independent review both require catalog 2.3.0. Independent review also checks the four review resources before loading code.
 
 ## Formal concept scheme tools
 

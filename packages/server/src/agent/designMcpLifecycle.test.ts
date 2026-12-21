@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { designCatalogVersion } from "./designMcp";
 import { admissionContextFor } from "./skillAdmission";
 import { createWorkflowHost } from "./workflowHost";
 
@@ -22,7 +23,7 @@ for await (const line of createInterface({input:process.stdin})){
  if(id===undefined)continue;
  appendFileSync("calls",method+"\\n");
  while(existsSync(method==="initialize"?"hold-init":"hold-call")&&method!=="tools/list")await Bun.sleep(5);
- const data={ok:true,outcome_kind:"ok",catalog_version:"2.2.0",available:["design_capabilities"],missing:[]};
+ const data={ok:true,outcome_kind:"ok",catalog_version:"${designCatalogVersion}",available:["design_capabilities"],missing:[]};
  const result=method==="initialize"?{protocolVersion:params.protocolVersion,capabilities:{tools:{}},serverInfo:{name:"test",version:"1"}}:
  method==="tools/list"?{tools:[{name:"design_capabilities",inputSchema:{type:"object"},annotations:{readOnlyHint:true}}]}:
  {structuredContent:data,content:[{type:"text",text:JSON.stringify(data)}]};

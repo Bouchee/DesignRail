@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { designCatalogVersion } from "./designMcp";
 import { admissionContextFor } from "./skillAdmission";
 import {
 	formatSkillsForPrompt,
@@ -349,7 +350,7 @@ test.skipIf(!installed || process.platform === "win32")(
 		const review = join(app, "design-review-distribution");
 		write(
 			join(review, "distribution/active-skills.json"),
-			JSON.stringify({ catalog_version: "2.2.0", skills: [] }),
+			JSON.stringify({ catalog_version: designCatalogVersion, skills: [] }),
 		);
 		for (const name of ["agents-sdk.mjs", "core.mjs", "review.mjs", "review-prompt.txt"])
 			write(join(review, "design-review", name), "fixture");
