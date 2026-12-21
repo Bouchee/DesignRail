@@ -474,8 +474,13 @@ Generation and Sandbox selection still use their shared baseline reader pending 
 
 A progress query through requirements_resume or scheme_task_resume must not reissue a display
 or renew consent. Explicit redisplay uses redisplay=true. Keep impact findings separate from the
-preview in a combined turn. Only the preview binds a direction decision. A pending requirements
-review allows read-only exploration. Formal generation still requires confirmed requirements.
+preview in a combined turn. Only the preview binds a direction decision.
+For an identical retry in one turn, check task, requirements session, version and digest
+before returning the existing preview. Resume can reconcile a pending operation.
+For saved exploratory revisions, verify the service snapshot against the project pointer,
+check the design view digest and recheck the pointer before returning candidate parameters
+and analysis identifiers. Keep private generation references out of the model response.
+A pending requirements review allows read-only exploration. Formal generation still requires confirmed requirements.
 Report schema errors using validated field paths, failure rules and expected types only.
 For a failed requirements_apply, report invalid_arguments with an approved path and rule pair.
 Accept required errors for known operation fields and missing source arrays, enum errors for definition fields and minItems errors for source arrays.

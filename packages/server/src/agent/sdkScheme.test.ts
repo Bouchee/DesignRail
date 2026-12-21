@@ -2480,8 +2480,10 @@ test.skipIf(!mcpDist)(
 			owner,
 			"设计一台渣浆搅拌罐",
 			call("scheme_preview", { preview }),
+			call("scheme_preview", { preview }),
 			reply("已处理本轮请求。"),
 		);
+		expect(output(previewed.history, "scheme_preview").version).toBe(1);
 		expect(previewed.exploration?.messageId).toBe(previewed.messages.at(-1)?.id);
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
 		const inspection = await turn(
@@ -2600,6 +2602,14 @@ test.skipIf(!mcpDist)(
 		expect(output(restored.history, "scheme_task_resume").operation_records).toHaveLength(1);
 		const cid = output(restored.history, "scheme_task_resume").preview_decision.saved_directions[0]
 			.concept_scheme_id;
+		expect(
+			Object.keys(output(restored.history, "scheme_task_resume").workflows.generation).sort(),
+		).toEqual(["mode", "revision", "session_id"]);
+		expect(output(restored.history, "scheme_task_resume").saved_candidates[0]).toMatchObject({
+			concept_scheme_id: cid,
+			key_parameters: draft.candidates[0].key_parameters,
+			analyses: [expect.objectContaining({ analysis_id: "A-power" })],
+		});
 		const revision = {
 			candidate_id: cid,
 			revision_input: JSON.stringify({

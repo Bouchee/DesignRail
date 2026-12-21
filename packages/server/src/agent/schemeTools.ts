@@ -14,6 +14,7 @@ import {
 import {
 	createExplorationTools,
 	type ExplorationOptions,
+	type ExplorationTurn,
 	explorationBindingSchema,
 	explorationInstructions,
 } from "./explorationTools";
@@ -392,7 +393,7 @@ export const schemeIndependentReviewInstructions =
 	"Use scheme_retry_review for an explicit request to retry independent review. The retry tool checks the current version's independent review record and reports whether retry was accepted. Use scheme_status when the user asks only for status. " +
 	"A review receipt identifies the version submitted for review. Use independent_review.status for the independent verdict and independent_review.report_available for report delivery.";
 
-export interface SchemeTurn {
+export interface SchemeTurn extends ExplorationTurn {
 	editing?: boolean;
 	startAttempted?: boolean;
 	baseline?: { sid: string; hash: string; version: number };
@@ -583,7 +584,7 @@ export function createSchemeWorkflow(options: Options) {
 
 	async function readView(
 		sid: string,
-		kind: ReviewViewKind | "contexts" | "draft-progress",
+		kind: ReviewViewKind | "designs" | "contexts" | "draft-progress",
 		ref: z.infer<typeof storedReference> & { bytes?: number },
 		signal?: AbortSignal,
 	) {
@@ -1001,7 +1002,46 @@ export function createSchemeWorkflow(options: Options) {
 	}
 
 	const tools = [
-		...createExplorationTools(options),
+		...createExplorationTools(
+			options,
+			async ({ session_id: sid, revision: expected }, workflows, signal) => {
+				const pointer = workflowFile(`.generation/${sid}/current.json`, 4096);
+				const ref = storedReference.parse(JSON.parse(pointer.content));
+				const {
+					generation: { snapshot_ref, design_ref },
+				} = z
+					.object({
+						generation: z.object({ snapshot_ref: storedReference, design_ref: storedReference }),
+					})
+					.parse(workflows);
+				if (ref.path !== snapshot_ref.path || ref.sha256 !== snapshot_ref.sha256)
+					throw new Error("探索方案版本不一致。");
+				const saved = z
+					.object({
+						mode: z.literal("exploratory"),
+						revision,
+						schemes: z.array(
+							z.object({
+								concept_scheme_id: id,
+								name: z.string(),
+								key_parameters: z.array(object),
+								analyses: z.array(
+									z.object({
+										analysis_id: id,
+										conditions: z.unknown(),
+										subject: z.string(),
+										result: z.unknown(),
+									}),
+								),
+							}),
+						),
+					})
+					.parse((await readView(sid, "designs", design_ref, signal)).value);
+				if (saved.revision !== expected || pointer.hash !== pointerHash(sid))
+					throw new Error("探索方案在读取时发生变化。");
+				return saved.schemes;
+			},
+		),
 		tool({
 			name: "scheme_start",
 			description:

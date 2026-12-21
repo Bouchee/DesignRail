@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { RunContext } from "@openai/agents";
 import { z } from "zod";
 import type { ExplorationOperation } from "./designMcp";
@@ -145,7 +146,17 @@ function requireApproval(
 		throw new Error("请先在审批卡片确认当前操作。");
 }
 
-export function createExplorationTools(o: ExplorationOptions) {
+export interface ExplorationTurn {
+	lastPreview?: { input: unknown; sid: string | undefined; taskId: string; version: number };
+}
+export function createExplorationTools(
+	o: ExplorationOptions & { turn: ExplorationTurn },
+	savedCandidates: (
+		g: z.infer<typeof generation>,
+		workflows: unknown,
+		signal?: AbortSignal,
+	) => Promise<unknown[]>,
+) {
 	const { host } = o;
 	const bound = () => {
 		const binding = o.exploration();
@@ -321,6 +332,26 @@ export function createExplorationTools(o: ExplorationOptions) {
 				host.perform(d?.signal, async () => {
 					const prior = o.exploration();
 					const sid = o.requirementsSession();
+					const last = o.turn.lastPreview;
+					if (
+						prior &&
+						last &&
+						last.taskId === prior.designTaskId &&
+						last.version === prior.version &&
+						last.sid === sid &&
+						isDeepStrictEqual(preview, last.input)
+					) {
+						const current = task.parse(
+							await execute("scheme_task_resume", target(prior), d?.signal),
+						);
+						if (
+							current.design_task_id !== last.taskId ||
+							current.version !== last.version ||
+							current.preview_digest !== prior.previewDigest
+						)
+							throw new Error("预览已变化，请重新展示。");
+						return current;
+					}
 					const value = await execute(
 						"scheme_preview",
 						{
@@ -330,7 +361,14 @@ export function createExplorationTools(o: ExplorationOptions) {
 						},
 						d?.signal,
 					);
-					return publish(value, d?.toolCall?.callId, prior?.designTaskId);
+					const shown = publish(value, d?.toolCall?.callId, prior?.designTaskId);
+					o.turn.lastPreview = {
+						input: preview,
+						sid,
+						taskId: shown.design_task_id,
+						version: shown.version,
+					};
+					return shown;
 				}),
 		}),
 		tool({
@@ -343,7 +381,7 @@ export function createExplorationTools(o: ExplorationOptions) {
 		tool({
 			name: "scheme_task_resume",
 			description:
-				"Inspect current task with {} without presenting it. Only set redisplay=true for explicit redisplay. For a new chat supply the task chosen by the user.",
+				"Inspect current task and saved exploratory parameters with {} without presenting it. Only set redisplay=true for explicit redisplay. For a new chat supply the task chosen by the user.",
 			strict: false,
 			parameters: {
 				type: "object",
@@ -369,10 +407,12 @@ export function createExplorationTools(o: ExplorationOptions) {
 						if (matches.length !== 1 || matches[0]?.design_task_id !== id)
 							throw new Error("请明确指定唯一的任务名称。");
 					}
-					const current = task.parse(
-						await execute("scheme_task_resume", { design_task_id: id }, d?.signal),
-					);
+					const response = await execute("scheme_task_resume", { design_task_id: id }, d?.signal);
+					const current = task.parse(response);
 					if (current.design_task_id !== id) throw new Error("任务归属已改变。");
+					const g = current.workflows.generation;
+					if (g?.mode === "exploratory" && g.revision > 0)
+						current.saved_candidates = await savedCandidates(g, response.workflows, d?.signal);
 					if (prior && !redisplay) return current;
 					return publish(current, redisplay ? d?.toolCall?.callId : undefined, id);
 				}),
@@ -518,7 +558,7 @@ export function createExplorationTools(o: ExplorationOptions) {
 			},
 			isEnabled: () => Boolean(o.exploration()?.revision),
 			description:
-				"Revise one selected exploratory candidate. Supply its ID and JSON {kind,reason,edits}. Only for explicit recalculation include one optional calculation_input (expression, variables, output_unit, conditions, purpose, applicability) or tool_input (capability_id, operation, input, input_bindings, purpose) in that JSON. Host binds the candidate. Use scheme_impact for hypothetical questions.",
+				"Revise one selected exploratory candidate. Supply its ID and JSON {kind,reason,edits:[{candidate_id,path,value}]}. Use saved_candidates from scheme_task_resume. Paths are arrays of field names and stable item IDs, not array offsets. Only for explicit recalculation include one optional calculation_input (expression, variables, output_unit, conditions, purpose, applicability) or tool_input (capability_id, operation, input, input_bindings, purpose) in that JSON. Host binds the candidate. Use scheme_impact for hypothetical questions.",
 			parameters: z.object({ candidate_id: text, revision_input: text }),
 			errorFunction: null,
 			execute: ({ candidate_id, revision_input }, context, d) =>
