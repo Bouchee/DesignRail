@@ -1960,20 +1960,135 @@ test.skipIf(!dist || process.platform === "win32")(
 	45_000,
 );
 
+function installExploration() {
+	if (!mcpDist) throw new Error("Missing distribution");
+	installEngineeringSkills();
+	const examples = join(mcpDist, "design-mcp/examples");
+	const preview = JSON.parse(readFileSync(join(examples, "preview.json"), "utf8"));
+	delete preview.prompt;
+	const draft = JSON.parse(
+		readFileSync(join(examples, "bench-draft.json"), "utf8")
+			.replaceAll("$goal", "R-goal")
+			.replaceAll("$limit", "R-limit"),
+	);
+	draft.candidates = draft.candidates.slice(1);
+	const server = join(root, "data/design-mcp/server.py");
+	const source = readFileSync(server, "utf8");
+	const invoke = "result = await operations.call(name, arguments)";
+	expect(source).toContain(invoke);
+	writeFileSync(
+		server,
+		source.replace(
+			invoke,
+			`log=Path(__file__).with_name("calls")
+            with log.open("a") as out: print(name,file=out)
+            loss=log.with_name("loss")
+            phase=loss.read_text() if name=="scheme_save_direction" and loss.exists() else None
+            if phase=="before": __import__("os")._exit(0)
+            ${invoke}
+            if phase=="after": __import__("os")._exit(0)`,
+		),
+	);
+	const calls = () => readFileSync(join(root, "data/design-mcp/calls"), "utf8").trim().split("\n");
+	return { preview, draft, calls };
+}
+
+test.skipIf(!mcpDist)(
+	"real exploration refuses ambiguous tasks and stale previews across chats",
+	async () => {
+		const { preview, draft, calls } = installExploration();
+		const chat = async () => (await createSession({ cwd, workspaceId: "worktree" })).sessionId;
+		const first = await chat();
+		const other = await chat();
+		const show = (id: string, value: unknown) =>
+			turn(id, "比较两个方向", call("scheme_preview", { preview: value }), reply("请核对。"));
+		const firstView = await show(first, preview);
+		const design_task_id = firstView.exploration?.designTaskId;
+		expect(design_task_id).toBeTruthy();
+		const resume = () => call("scheme_task_resume", { design_task_id, redisplay: false });
+		const restored = await turn(other, `恢复任务：${preview.title}`, resume(), reply("请核对。"));
+		expect(restored.exploration?.designTaskId).toBe(design_task_id);
+		await show(other, { ...preview, rendered_summary: `${preview.rendered_summary}（更新）` });
+		const stale = await turn(
+			first,
+			"把第二个方向保存下来",
+			call("scheme_save_direction", { select_index: 2, draft_json: JSON.stringify(draft) }),
+			reply("请重新展示。"),
+		);
+		expect(toolError(stale, "scheme_save_direction")).toContain("重新展示");
+		expect(existsSync(join(cwd, ".generation"))).toBe(false);
+		await show(await chat(), preview);
+		const fresh = await chat();
+		const list = await turn(fresh, "列出设计任务", call("scheme_tasks"), reply("已列出。"));
+		expect(output(list.history, "scheme_tasks").tasks).toHaveLength(2);
+		const before = calls().length;
+		const ambiguous = await turn(fresh, `恢复任务：${preview.title}`, resume(), reply("请澄清。"));
+		expect(ambiguous.exploration).toBeUndefined();
+		expect(calls().slice(before)).not.toContain("scheme_task_resume");
+	},
+	30000,
+);
+
+for (const phase of ["before", "after"]) {
+	test.skipIf(!mcpDist)(
+		`real exploration recovers from MCP disconnect ${phase} saving without replay`,
+		async () => {
+			const { preview, draft, calls } = installExploration();
+			const owner = (await createSession({ cwd, workspaceId: "worktree" })).sessionId;
+			const previewed = await turn(
+				owner,
+				"比较两个方向",
+				call("scheme_preview", { preview }),
+				reply("请核对。"),
+			);
+			expect(calls()).toContain("scheme_preview");
+			const loss = join(root, "data/design-mcp/loss");
+			writeFileSync(loss, phase);
+			const choose = () =>
+				turn(
+					owner,
+					"把第二个方向保存下来",
+					call("scheme_save_direction", { select_index: 2, draft_json: JSON.stringify(draft) }),
+					reply("核对状态。"),
+				);
+			const interrupted = await choose();
+			expect(toolError(interrupted, "scheme_save_direction")).toBeTruthy();
+			rmSync(loss);
+			const recover = () =>
+				turn(
+					owner,
+					"重新展示当前预览",
+					call("scheme_task_resume", { redisplay: true }),
+					reply("请核对。"),
+				);
+			const status = await recover();
+			expect(status.exploration?.designTaskId).toBe(previewed.exploration?.designTaskId);
+			expect(output(status.history, "scheme_task_resume").operation_records).toHaveLength(
+				phase === "before" ? 0 : 1,
+			);
+			expect(calls().filter((n) => n === "scheme_save_direction")).toHaveLength(1);
+			if (phase === "before") await choose();
+			const settled = await recover();
+			const result = output(settled.history, "scheme_task_resume");
+			expect(result.operation_records).toHaveLength(1);
+			expect(
+				result.preview_decision.saved_directions.map(
+					(d: { select_index: number }) => d.select_index,
+				),
+			).toEqual([2]);
+			expect(settled.exploration?.revision).toBe(1);
+			expect(calls().filter((n) => n === "scheme_save_direction")).toHaveLength(
+				phase === "before" ? 2 : 1,
+			);
+		},
+		30000,
+	);
+}
+
 test.skipIf(!mcpDist)(
 	"real exploration binds the settled preview, saves only the selected direction and restores it",
 	async () => {
-		if (!mcpDist) throw new Error("Missing distribution");
-		const skills = installEngineeringSkills();
-		const examples = join(mcpDist, "design-mcp/examples");
-		const preview = JSON.parse(readFileSync(join(examples, "preview.json"), "utf8"));
-		delete preview.prompt;
-		const draft = JSON.parse(
-			readFileSync(join(examples, "bench-draft.json"), "utf8")
-				.replaceAll("$goal", "R-goal")
-				.replaceAll("$limit", "R-limit"),
-		);
-		draft.candidates = draft.candidates.slice(1);
+		const { preview, draft, calls } = installExploration();
 		const owner = (await createSession({ cwd, workspaceId: "worktree" })).sessionId;
 		const markdown = process.env.DESIGNRAIL_PREVIEW_MARKDOWN
 			? readFileSync(process.env.DESIGNRAIL_PREVIEW_MARKDOWN, "utf8")
@@ -2042,15 +2157,6 @@ test.skipIf(!mcpDist)(
 			call("scheme_task_resume", { redisplay: true }),
 			reply("请核对当前预览。"),
 		);
-		const runner = join(skills, "scheme-generation-workflow-host", "scripts", "scheme_runner.py");
-		const original = readFileSync(runner, "utf8");
-		writeFileSync(
-			runner,
-			original.replace(
-				"result = design_tasks.run(argv)",
-				'result = design_tasks.run(argv)\n            if argv[0]=="save-direction" and result.get("saved") is False: __import__("os")._exit(0)',
-			),
-		);
 		const saved = await turn(
 			owner,
 			"把第二个方向保存下来",
@@ -2068,7 +2174,6 @@ test.skipIf(!mcpDist)(
 			}),
 			modelResponder(({ request }) => {
 				expect(JSON.stringify(request.input.at(-1))).toContain("invalid_draft");
-				writeFileSync(runner, original);
 				const current = readSessionRecord(owner)?.exploration;
 				expect(current?.messageId).toBe(redisplayed.exploration?.messageId);
 				expect(current?.version).toBeGreaterThan(previewed.exploration?.version ?? 0);
@@ -2165,10 +2270,11 @@ test.skipIf(!mcpDist)(
 				],
 			}),
 		};
+		const priorImpact = projectSnapshot();
+		const startImpact = calls().length;
 		const hypothesis = await turn(
 			owner,
 			"如果把第二项转速改为 100 rpm 呢？",
-			call("scheme_task_resume"),
 			modelResponder(({ request }) => {
 				expect(request.tools.some((t) => t.name === "scheme_impact")).toBe(true);
 				return call("scheme_impact", {
@@ -2181,6 +2287,12 @@ test.skipIf(!mcpDist)(
 		);
 		expect(output(hypothesis.history, "scheme_impact").findings.length).toBeGreaterThan(0);
 		expect(hypothesis.exploration).toEqual(restored.exploration);
+		expect(projectSnapshot()).toEqual(priorImpact);
+		expect(
+			calls()
+				.slice(startImpact)
+				.filter((n) => n !== "design_capabilities"),
+		).toEqual(["scheme_impact"]);
 		expect(
 			JSON.stringify(
 				hypothesis.messages.slice(restored.messages.length).filter((m) => m.role === "assistant"),
@@ -2307,6 +2419,17 @@ test.skipIf(!mcpDist)(
 		const producer = saved.exploration?.generationSessionId;
 		if (!producer) throw new Error("Missing saved generation session");
 		expect(formal.scheme?.sessionId).toBe(producer);
+		for (const operation of [
+			"scheme_preview",
+			"scheme_task_resume",
+			"scheme_save_direction",
+			"scheme_revise_direction",
+			"scheme_impact",
+			"scheme_reject_decision",
+			"scheme_task_bind",
+			"scheme_draft_contract",
+		])
+			expect(calls()).toContain(operation);
 		expect(formal.scheme?.state.kind).toBe("draft");
 	},
 	30000,

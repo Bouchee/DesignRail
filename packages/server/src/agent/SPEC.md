@@ -516,7 +516,15 @@ Opening the chat never starts a new review.
 
 ## Project exploration
 
-Use the native generation Host 3.5.0 in the application Skill directory. Keep the displayed order,
+Require generation Host 3.5.0 or later in the admitted application package.
+Use the private MCP connection for exploration and for the task binding before formal revision.
+Verify the bound requirements and generation sessions before starting the formal handoff.
+Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only.
+A preview records the ordered display. Task recovery can reconcile a pending write.
+Never replay an uncertain write or use task recovery for a hypothetical change.
+Preserve numerical literals in drafts, revisions and recalculation inputs.
+Return only verified error codes and safe paths for draft repair. The service supplies the rules.
+Keep the displayed order,
 project task, preview digest and version together. A preview is not a requirement decision target.
 Only save an explicitly selected direction with its original user message. Bind a committed
 exploration to its generation session. Use task-resume to reconcile interruptions before repeating

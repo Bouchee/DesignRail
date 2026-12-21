@@ -69,6 +69,13 @@ test.skipIf(!data)(
 					}),
 				),
 			).rejects.toThrow("1 MiB");
+			await expect(
+				host.perform(undefined, () =>
+					host.exploration("scheme_preview", { input: { title: "测".repeat(350000) } }),
+				),
+			).rejects.toThrow("1 MiB");
+			const tasks = await host.perform(undefined, () => host.exploration("scheme_tasks", {}));
+			expect(tasks.data.tasks).toEqual([]);
 			expect(readdirSync(cwd)).toEqual([]);
 			const disabled = createWorkflowHost(grant, skills);
 			await expect(disabled.readDesign("design_capabilities")).rejects.toThrow("unavailable");
@@ -125,5 +132,36 @@ test("requirements responses distinguish pending approval, committed failures an
 		),
 	]) {
 		expect(() => decodeDesignResult("requirements_apply", value)).toThrow();
+	}
+});
+
+test("exploration preserves incomplete saves and strips private diagnostics", () => {
+	const packet = (data: Record<string, unknown>) => ({
+		structuredContent: data,
+		content: [{ type: "text", text: JSON.stringify(data) }],
+		isError: data.ok === false,
+	});
+	const partial = { ok: true, outcome_kind: "ok", saved: false, missing: ["draft"] };
+	expect(decodeDesignResult("scheme_save_direction", packet(partial)).data).toEqual(partial);
+	for (const kind of ["blocked", "failed"]) {
+		const result = decodeDesignResult(
+			"scheme_save_direction",
+			packet({
+				ok: false,
+				outcome_kind: kind,
+				...(kind === "blocked" ? { reason: "blocked" } : {}),
+				error: { code: "stale_preview", message: "private" },
+				retry: ["private"],
+			}),
+		);
+		expect(result.data.error).toEqual({ code: "stale_preview" });
+		expect(JSON.stringify(result.data)).not.toContain("private");
+	}
+	for (const value of [
+		{ ok: true, outcome_kind: "failed" },
+		{ ok: false, outcome_kind: "ok" },
+		{ ok: false, outcome_kind: "blocked", reason: "blocked", error: { code: "/private/file" } },
+	]) {
+		expect(() => decodeDesignResult("scheme_preview", packet(value))).toThrow();
 	}
 });

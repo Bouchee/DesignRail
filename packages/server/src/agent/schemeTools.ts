@@ -1402,19 +1402,24 @@ export function createSchemeWorkflow(options: Options) {
 					) {
 						dependencies();
 						const current = await baseline(details?.signal);
-						const linked = await host.run(
-							schemeSkill,
-							"scheme_runner.py",
-							[
-								"task-bind",
-								"--design-task-id",
-								exploration.designTaskId,
-								"--requirements-session-id",
-								current.binding.sessionId,
-							],
+						const { data: linked } = await host.exploration(
+							"scheme_task_bind",
+							{
+								design_task_id: exploration.designTaskId,
+								requirements_session_id: current.binding.sessionId,
+							},
 							details?.signal,
 						);
-						if (!linked.ok) throw new Error("请核对此方案与已确认需求的任务归属。");
+						if (
+							!linked.ok ||
+							!z
+								.object({
+									requirements: z.object({ session_id: z.literal(current.binding.sessionId) }),
+									generation: z.object({ session_id: z.literal(exploration.generationSessionId) }),
+								})
+								.safeParse(linked.workflows).success
+						)
+							throw new Error("请核对此方案与已确认需求的任务归属。");
 						const sid = exploration.generationSessionId;
 						const result = await withBaseline(current.exactPair, (input) =>
 							invoke(

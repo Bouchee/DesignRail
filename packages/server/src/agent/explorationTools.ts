@@ -1,7 +1,7 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { z } from "zod";
+import type { ExplorationOperation } from "./designMcp";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { inlineObject } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
 const taskId = z.string().regex(/^dt-[a-f0-9]{16}$/);
@@ -46,7 +46,11 @@ const task = z.looseObject({
 	version: z.number().int().positive(),
 	preview_digest: digest.nullable(),
 	preview: z
-		.looseObject({ rendered_summary: z.string().min(1) })
+		.looseObject({
+			rendered_summary: z.string().min(1),
+			design_task_id: taskId,
+			preview_digest: digest,
+		})
 		.nullable()
 		.optional(),
 	workflows: z.looseObject({ generation: generation.nullable() }),
@@ -106,11 +110,6 @@ export const previewHint =
 	"请将 preview 作为对象提交，填写 title、known_conditions、assumptions、open_items、directions 和 rendered_summary。Markdown 只放在 rendered_summary 中。方向从 1 连续编号，每组标识不得重复。";
 export const draftHint =
 	"尚未保存。请用当前所选方向补全 draft_json，提供有效的 JSON 对象，candidates 数组只包含一个带 local_key 的完整候选方案。";
-const rootRule = "非空 functions 只能有一个 parent_ref=null 的根功能，其他功能引用实际父功能。";
-const conditionRule =
-	"requirement_checks[].conditions 必须与引用的 expected_behaviors 或 direct_constraints 的 conditions 逐字段一致。只引用 analyses[].conditions 与检查项完全相同的分析。无匹配证据时填写 status=unknown、analysis_refs=[]。";
-const dispositionRule =
-	"每个 disposition 必须填写 action、target_refs、reason 和非空字符串 next_action。";
 const resumeInput = z.strictObject({
 	design_task_id: taskId.nullish(),
 	redisplay: z.boolean().optional(),
@@ -139,21 +138,7 @@ function draftIssues(missing: unknown) {
 			.slice(1, 10)
 			.map((part: string) => (/^(?:[a-z_]{1,40}|[0-9]{1,5})$/.test(part) ? part : "*"))
 			.join("/");
-		const fix =
-			item.code === "FUNCTION_ROOT_COUNT"
-				? rootRule
-				: [
-							"TARGET_CONDITIONS_CHANGED",
-							"CHECK_CONDITIONS_MISMATCH",
-							"CHECK_EVIDENCE_REQUIRED",
-							"UNKNOWN_CANNOT_PASS_OR_FAIL",
-							"SPECIFICATION_NOT_PERFORMANCE",
-						].includes(item.code)
-					? conditionRule
-					: /(?:dispositions|actions|next_action)/u.test(path)
-						? dispositionRule
-						: "";
-		issues.add(`${item.code} /${path}${fix ? `：${fix}` : ""}`);
+		issues.add(`${item.code} /${path}`);
 		if (issues.size === 8) break;
 	}
 	return [...issues].join("，");
@@ -175,6 +160,7 @@ function selectedDirection(message: string, index: number) {
 	);
 	return ordinals.length > 0 && ordinals.every((n) => n === index);
 }
+const hypothetical = /如果|假如|假设|要是|\b(?:if|suppose|hypothetical)\b/iu;
 function decisionIntent(message: string, action: "save" | "reject") {
 	const normalized = message.trim();
 	if (/如果|假如|假设|要是|是否|能否|[?？]|\b(?:if|suppose|maybe)\b/iu.test(normalized))
@@ -202,42 +188,19 @@ export function createExplorationTools(o: ExplorationOptions) {
 		if (!binding) throw new Error("请先恢复当前项目中的设计任务。");
 		return binding;
 	};
-	const target = (b: ExplorationBinding) => ["--design-task-id", b.designTaskId];
-	const requirements = () => {
-		const current = o.requirementsSession();
-		return current ? ["--requirements-session-id", current] : [];
-	};
+	const target = (b: ExplorationBinding) => ({ design_task_id: b.designTaskId });
 	async function execute(
-		args: string[],
+		name: ExplorationOperation,
+		args: Record<string, unknown>,
 		signal?: AbortSignal,
-		json?: string,
-		flag = "--input",
-		recalc?: { flag: string; request: Record<string, unknown> },
 	) {
 		host.installed(skill, [3, 5, 0]);
-		const invoke = (argv: string[]) => host.run(skill, "scheme_runner.py", argv, signal);
-		const response =
-			json === undefined
-				? await invoke(args)
-				: await host.withScratch(async (dir) => {
-						const path = `${dir}/request.json`;
-						JSON.parse(json);
-						writeFileSync(join(host.grant.cwd, path), json, { flag: "wx", mode: 0o600 });
-						const argv = [...args, flag, path];
-						if (recalc) {
-							const input = join(dir, "recalculate.json");
-							writeFileSync(join(host.grant.cwd, input), JSON.stringify(recalc.request), {
-								flag: "wx",
-								mode: 0o600,
-							});
-							argv.push(recalc.flag, input);
-						}
-						return invoke(argv);
-					});
+		const { data: response } = await host.exploration(name, args, signal);
 		if (!response.ok) {
-			const code = z.object({ error: z.object({ code: z.string() }) }).safeParse(response.data).data
+			const code = z.object({ error: z.object({ code: z.string() }) }).safeParse(response).data
 				?.error.code;
-			if (code === "invalid_preview") throw new Error(`invalid_preview: ${previewHint}`);
+			if (code === "invalid_preview" || (name === "scheme_preview" && code === "invalid_arguments"))
+				throw new Error(`invalid_preview: ${previewHint}`);
 			if (
 				code === "stale_preview" ||
 				code === "stale_preview_source" ||
@@ -266,11 +229,23 @@ export function createExplorationTools(o: ExplorationOptions) {
 			const safeCode = code && /^[a-z][a-z0-9_]{1,63}$/.test(code) ? `${code}：` : "";
 			throw new Error(`${safeCode}设计操作未完成，请核对当前项目、所见版本及输入后恢复任务。`);
 		}
-		return response.data;
+		if (name === "scheme_preview" && !response.preview) throw new Error("未取得当前预览。");
+		if (name === "scheme_revise_direction" && response.saved !== true)
+			throw new Error("方案未修订，请核对任务状态和本轮请求。");
+		if (name === "scheme_save_direction" && typeof response.saved !== "boolean")
+			throw new Error("无法核实保存结果，请先恢复任务。");
+		delete response.workspace;
+		return response;
 	}
 	function publish(data: unknown, callId?: string, expected?: string) {
 		const value = task.parse(data);
 		if (expected && expected !== value.design_task_id) throw new Error("任务归属已改变。");
+		if (
+			value.preview &&
+			(value.preview.design_task_id !== value.design_task_id ||
+				value.preview.preview_digest !== value.preview_digest)
+		)
+			throw new Error("预览与当前任务或摘要不一致。");
 		const g = value.workflows.generation;
 		const binding: ExplorationBinding = {
 			designTaskId: value.design_task_id,
@@ -307,7 +282,7 @@ export function createExplorationTools(o: ExplorationOptions) {
 	) {
 		host.assertActive(signal);
 		const current = publish(
-			await execute(["task-resume", ...target(previous)], signal),
+			await execute("scheme_task_resume", target(previous), signal),
 			undefined,
 			previous.designTaskId,
 		);
@@ -340,14 +315,12 @@ export function createExplorationTools(o: ExplorationOptions) {
 		return {
 			binding,
 			message,
-			args: [
+			args: {
 				...target(binding),
-				"--preview-digest",
-				binding.previewDigest,
-				"--expected-task-version",
-				String(binding.version),
-				`--message-text=${message}`,
-			],
+				preview_digest: binding.previewDigest,
+				expected_task_version: binding.version,
+				message_text: message,
+			},
 		};
 	}
 	const hasPreview = () => Boolean(o.exploration()?.previewDigest);
@@ -388,16 +361,29 @@ export function createExplorationTools(o: ExplorationOptions) {
 		tool({
 			name: "scheme_preview",
 			description:
-				"Display an ordered read-only preview. Use unique IDs within each group and consecutive order starting at 1. Pass the preview object directly. Include a title for the entire preview as well as a title for each direction.",
+				"Display an ordered preview recorded in the current project. Use unique IDs within each group and consecutive order starting at 1. Pass the preview object directly. Include a title for the entire preview as well as a title for each direction.",
 			parameters: z.strictObject({ preview: previewInput }),
 			errorFunction: null,
 			execute: ({ preview }, _, d) =>
 				host.perform(d?.signal, async () => {
 					const prior = o.exploration();
+					const message = o.userText() ?? "";
+					if (
+						hypothetical.test(message) &&
+						!/(?:请|同时|并)(?:再)?(?:比较|对比|展示|给出)(?:当前|新的|备选|多个|几个|[一二两三四五六七八九十0-9]+个?)?(?:方向|方案|预览)|\bplease (?:compare|show) (?:the )?(?:directions|options|preview)\b/iu.test(
+							message,
+						)
+					)
+						throw new Error("假设问题请直接调用 scheme_impact。");
+					const sid = o.requirementsSession();
 					const value = await execute(
-						["preview", ...(prior ? target(prior) : []), ...requirements()],
+						"scheme_preview",
+						{
+							input: preview,
+							...(prior ? target(prior) : {}),
+							...(sid ? { requirements_session_id: sid } : {}),
+						},
 						d?.signal,
-						JSON.stringify(preview),
 					);
 					return publish(value, d?.toolCall?.callId, prior?.designTaskId);
 				}),
@@ -407,7 +393,7 @@ export function createExplorationTools(o: ExplorationOptions) {
 			description: "List project design tasks. Do not guess which task to restore.",
 			parameters: z.object({}),
 			errorFunction: null,
-			execute: (_, __, d) => host.perform(d?.signal, () => execute(["tasks"], d?.signal)),
+			execute: (_, __, d) => host.perform(d?.signal, () => execute("scheme_tasks", {}, d?.signal)),
 		}),
 		tool({
 			name: "scheme_task_resume",
@@ -427,19 +413,35 @@ export function createExplorationTools(o: ExplorationOptions) {
 					if (!parsed.success)
 						throw new Error("查询任务请传 {}。明确要求重新展示时传 redisplay=true。");
 					const { design_task_id, redisplay } = parsed.data;
+					const message = o.userText()?.trim() ?? "";
+					if (hypothetical.test(message)) throw new Error("假设问题请直接调用 scheme_impact。");
+					let request = message;
 					const prior = o.exploration();
 					const id = prior?.designTaskId ?? design_task_id;
 					if (!id || (design_task_id && id !== design_task_id)) throw new Error("请核对任务归属。");
-					if (!prior) {
+					if (!prior || (redisplay && /[:：]/u.test(message))) {
 						const tasks = z
 							.object({ tasks: z.array(z.object({ design_task_id: taskId, title: z.string() })) })
-							.parse(await execute(["tasks"], d?.signal)).tasks;
+							.parse(await execute("scheme_tasks", {}, d?.signal)).tasks;
 						const matches = tasks.filter((t) => o.userText()?.includes(t.title));
 						if (matches.length !== 1 || matches[0]?.design_task_id !== id)
 							throw new Error("请明确指定唯一的任务名称。");
+						if (message.endsWith(matches[0].title))
+							request = message
+								.slice(0, -matches[0].title.length)
+								.trim()
+								.replace(/[:：]$/u, "")
+								.trim();
 					}
+					if (
+						redisplay &&
+						!/^(?:请)?(?:(?:重新|再)(?:展示|显示|查看)(?:当前)?(?:方案|方向)?预览|(?:please )?redisplay (?:the )?(?:current )?preview)[。.!！]?$/iu.test(
+							request,
+						)
+					)
+						throw new Error("请明确要求重新展示当前预览。");
 					const current = task.parse(
-						await execute(["task-resume", "--design-task-id", id], d?.signal),
+						await execute("scheme_task_resume", { design_task_id: id }, d?.signal),
 					);
 					if (current.design_task_id !== id) throw new Error("任务归属已改变。");
 					if (prior && !redisplay) return current;
@@ -455,9 +457,15 @@ export function createExplorationTools(o: ExplorationOptions) {
 			execute: (_, __, d) =>
 				host.perform(d?.signal, async () => {
 					const b = bound();
-					if (!requirements().length) throw new Error("当前会话没有已绑定需求。");
+					const sid = o.requirementsSession();
+					if (!sid) throw new Error("当前会话没有已绑定需求。");
+					if (hypothetical.test(o.userText() ?? "")) throw new Error("假设问题不得绑定任务。");
 					return publish(
-						await execute(["task-bind", ...target(b), ...requirements()], d?.signal),
+						await execute(
+							"scheme_task_bind",
+							{ ...target(b), requirements_session_id: sid },
+							d?.signal,
+						),
 						undefined,
 						b.designTaskId,
 					);
@@ -489,10 +497,10 @@ export function createExplorationTools(o: ExplorationOptions) {
 						!selectedDirection(message, select_index)
 					)
 						throw new Error("请明确要保存的方向序号。");
+					let draft: Record<string, unknown> | undefined;
 					if (draft_json !== null) {
-						let draft: unknown;
 						try {
-							draft = JSON.parse(draft_json);
+							draft = inlineObject(draft_json);
 						} catch {
 							throw new Error(draftHint);
 						}
@@ -503,31 +511,24 @@ export function createExplorationTools(o: ExplorationOptions) {
 						)
 							throw new Error(draftHint);
 					}
-					let result: ReturnType<typeof publish>;
-					try {
-						const data = await execute(
-							["save-direction", ...args, "--select-index", String(select_index)],
-							d?.signal,
-							draft_json ?? undefined,
-							"--draft",
-						);
-						result = publish(data, undefined, binding.designTaskId);
-					} catch (error) {
-						if (await recoverSave(binding, message, select_index, d?.signal)) {
-							const reason = error instanceof Error ? error.message : "";
-							if (/^[a-z][a-z0-9_]{1,63}[：:]/u.test(reason)) throw error;
-							throw new Error(
-								`invalid_draft：${draftHint} 当前操作仍待完成，请读取 scheme_draft_contract 核对字段后重试。`,
-							);
-						}
-						throw error;
-					}
+					const data = await execute(
+						"scheme_save_direction",
+						{ ...args, select_index, ...(draft ? { draft } : {}) },
+						d?.signal,
+					);
+					const result = publish(data, undefined, binding.designTaskId);
 					if (result.saved !== true) {
 						await recoverSave(binding, message, select_index, d?.signal);
-						if (draft_json !== null)
-							throw new Error(
-								`invalid_draft：${draftIssues(result.missing) || draftHint}。请按 scheme_draft_contract 修正同一候选。`,
-							);
+						if (draft_json === null)
+							return {
+								saved: false,
+								design_task_id: result.design_task_id,
+								version: result.version,
+								missing: ["draft"],
+							};
+						throw new Error(
+							`invalid_draft：${draftIssues(result.missing) || draftHint}。请按 scheme_draft_contract 修正同一候选。`,
+						);
 					}
 					return result;
 				}),
@@ -551,7 +552,7 @@ export function createExplorationTools(o: ExplorationOptions) {
 						throw new Error("请先在审批卡片确认当前操作。");
 					if (decisionIntent(message, "reject") === "deny") throw new Error("请明确拒绝本次预览。");
 					return publish(
-						await execute(["reject-decision", ...args], d?.signal),
+						await execute("scheme_reject_decision", args, d?.signal),
 						undefined,
 						binding.designTaskId,
 					);
@@ -567,14 +568,25 @@ export function createExplorationTools(o: ExplorationOptions) {
 			execute: ({ changes }, _, d) =>
 				host.perform(d?.signal, async () => {
 					const b = bound();
-					if (changes === null && requirements().length)
+					const sid = o.requirementsSession();
+					if (changes === null && hypothetical.test(o.userText() ?? ""))
+						throw new Error("假设问题请提供 changes，不得写入任务。");
+					if (changes === null && sid)
 						publish(
-							await execute(["task-bind", ...target(b), ...requirements()], d?.signal),
+							await execute(
+								"scheme_task_bind",
+								{ ...target(b), requirements_session_id: sid },
+								d?.signal,
+							),
 							undefined,
 							b.designTaskId,
 						);
 					const result = impact.parse(
-						await execute(["impact", ...target(b)], d?.signal, changes ?? undefined),
+						await execute(
+							"scheme_impact",
+							{ ...target(b), ...(changes === null ? {} : { input: inlineObject(changes) }) },
+							d?.signal,
+						),
 					);
 					const labels = { retained: "保留", invalidated: "失效", review_required: "待复核" };
 					const rows = result.findings.map((r) => `- ${labels[r.status]}：${r.reason}`);
@@ -603,8 +615,19 @@ export function createExplorationTools(o: ExplorationOptions) {
 				host.perform(d?.signal, async () => {
 					const b = bound();
 					const message = o.userText();
-					if (!message || !b.revision) throw new Error("请核对当前方案与修订要求。");
-					const current = task.parse(await execute(["task-resume", ...target(b)], d?.signal));
+					if (
+						!message ||
+						!b.revision ||
+						hypothetical.test(message) ||
+						/是否|能否|[?？]|(?:不|别|禁止|取消|无需|暂缓|拒绝).*(?:改|调整|修订|更新|替换)|\b(?:not|never|cancel)\b/iu.test(
+							message,
+						) ||
+						!/(?:修改|改为|改成|调整|修订|更改|更新|重算|重新计算|\b(?:change|revise|update|recalculate)\b)/iu.test(
+							message,
+						)
+					)
+						throw new Error("请核对当前方案与修订要求。");
+					const current = task.parse(await execute("scheme_task_resume", target(b), d?.signal));
 					const saved = current.preview_decision?.saved_directions ?? [];
 					const selected = saved.find((row) => row.concept_scheme_id === candidate_id);
 					const ordinals = Array.from(
@@ -622,7 +645,7 @@ export function createExplorationTools(o: ExplorationOptions) {
 					const request = z.record(z.string(), z.unknown()).optional();
 					const { calculation_input, tool_input, ...revision } = z
 						.looseObject({ calculation_input: request, tool_input: request })
-						.parse(JSON.parse(revision_input));
+						.parse(inlineObject(revision_input));
 					const input = calculation_input ?? tool_input;
 					if (
 						input &&
@@ -635,26 +658,18 @@ export function createExplorationTools(o: ExplorationOptions) {
 						throw new Error("请明确是否重算，并提供一种计算依据。");
 					return publish(
 						await execute(
-							[
-								"revise-direction",
+							"scheme_revise_direction",
+							{
 								...target(b),
-								"--candidate-id",
 								candidate_id,
-								"--expected-revision",
-								String(b.revision),
-								"--expected-task-version",
-								String(b.version),
-								`--message-text=${message}`,
-							],
+								expected_revision: b.revision,
+								expected_task_version: b.version,
+								message_text: message,
+								revision_input: revision,
+								...(calculation_input ? { calculation_input } : {}),
+								...(tool_input ? { tool_input } : {}),
+							},
 							d?.signal,
-							JSON.stringify(revision),
-							"--revision-input",
-							input
-								? {
-										flag: calculation_input ? "--calculation-input" : "--tool-input",
-										request: input,
-									}
-								: undefined,
 						),
 						undefined,
 						b.designTaskId,

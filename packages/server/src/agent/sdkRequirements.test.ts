@@ -60,6 +60,28 @@ def run(command,args):
     global presentation
     with Path("mcp-calls.jsonl").open("a", encoding="utf-8") as log:
         print(dumps([command,args], ensure_ascii=False),file=log)
+    if command.startswith("scheme_"):
+        tid="dt-0123456789abcdef"
+        other="dt-1111111111111111"
+        if command=="scheme_tasks":
+            ids=[tid,other] if Path("duplicate-title").exists() else [tid]
+            return dict(tasks=[dict(design_task_id=i,title="渣浆搅拌罐",version=1,workflows={}) for i in ids])
+        if command=="scheme_preview" and Path("preview-failure").exists():
+            return dict(ok=False,error=dict(code="invalid_preview",message="/private/fixture-secret"))
+        digest="sha256:"+"a"*64
+        base=dict(design_task_id=tid,version=1,preview_digest=digest,preview_decision=dict(status="pending",saved_directions=[]),workflows=dict(requirements=None,generation=None,selection=None))
+        if command=="scheme_preview":
+            base["preview"]=dict(args["input"],preview_digest=digest,design_task_id=tid)
+        elif command=="scheme_task_resume" and Path("pending-save").exists():
+            base.update(saved=False,workspace=dict(read_command="/private/scratch"),missing=["draft"])
+        elif command=="scheme_task_resume" and Path("wrong-task").exists():
+            base["design_task_id"]=other
+        elif command in ("scheme_save_direction","scheme_task_bind"):
+            base.update(saved=True, version=2)
+            base["workflows"]["generation"]=dict(session_id="session-1111111111111111",revision=1,mode="exploratory")
+        elif command=="scheme_impact":
+            base.update(impact="complete",confirmation="pending",delivery="none",findings=[dict(status="review_required",reason="需要重算")],restart_review=dict(targets=["启动转矩","传动能力"],required_basis=["沉积量"]))
+        return base
     raw = state.read_bytes() if state.exists() else b""
     presentation = loads(raw)["presentation_id"] if raw else None
     digest = sha256(raw).hexdigest()
@@ -113,6 +135,7 @@ def run(command,args):
     return result
 
 names=["design_capabilities"]+["requirements_"+n for n in ("prepare","apply","resume","read_view","status","decide","export")]
+names+=["scheme_"+n for n in ("preview","tasks","task_resume","task_bind","save_direction","reject_decision","impact","revise_direction")]
 for line in stdin:
     msg=loads(line)
     if "id" not in msg: continue
@@ -120,12 +143,12 @@ for line in stdin:
     if msg["method"]=="initialize":
         reply=dict(protocolVersion=params["protocolVersion"],capabilities=dict(tools={}),serverInfo=dict(name="test",version="1"))
     elif msg["method"]=="tools/list":
-        reply=dict(tools=[dict(name=n,inputSchema=dict(type="object"),annotations=dict(readOnlyHint=n in ["design_capabilities","requirements_status","requirements_read_view"])) for n in names])
+        reply=dict(tools=[dict(name=n,inputSchema=dict(type="object"),annotations=dict(readOnlyHint=n in ["design_capabilities","requirements_status","requirements_read_view","scheme_tasks","scheme_impact"])) for n in names])
     else:
         name=params["name"]
         data=dict(catalog_version="2.2.0",available=names,missing=[]) if name=="design_capabilities" else run(name.removeprefix("requirements_"),params["arguments"])
         data.setdefault("ok",True)
-        data["outcome_kind"]="blocked" if not data["ok"] else "needs_user" if data.get("reason")=="required_user" else "ok"
+        data["outcome_kind"]="failed" if not data["ok"] and name.startswith("scheme_") else "blocked" if not data["ok"] else "needs_user" if data.get("reason")=="required_user" else "ok"
         reply=dict(content=[dict(type="text",text=dumps(data))],structuredContent=data,isError=not data["ok"])
     print(dumps(dict(jsonrpc="2.0",id=msg["id"],result=reply)),flush=True)
 `;
@@ -639,26 +662,103 @@ const preview = {
 	})),
 	rendered_summary: "轴流循环与径向剪切，功率待定。",
 };
-const previewRunner = `
-from json import dumps, loads
-from sys import argv
-from pathlib import Path
-cmd, *args = argv[1:]
-tid="dt-0123456789abcdef"
-digest="sha256:"+"a"*64
-base=dict(ok=True,design_task_id=tid,version=1,preview_digest=digest,preview_decision=dict(status="pending",saved_directions=[]),workflows=dict(requirements=dict(session_id="${sid}"),generation=None,selection=None))
-if cmd=="preview":
-    item=loads(Path(args[args.index("--input")+1]).read_text())
-    base["preview"]=dict(item,preview_digest=digest,design_task_id=tid)
-elif cmd=="save-direction":
-    base.update(saved=True, version=2)
-    base["workflows"]["generation"]=dict(session_id="session-1111111111111111",revision=1,mode="exploratory")
-elif cmd=="impact":
-    base.update(impact="complete",confirmation="pending",delivery="none",findings=[dict(status="review_required",reason="需要重算")], restart_review=dict(targets=["启动转矩","传动能力"],required_basis=["沉积量"]))
-elif cmd not in ("task-bind","task-resume"):
-    raise AssertionError(cmd)
-print(dumps(base))
-`;
+function explore(action: string, args: Record<string, unknown>) {
+	return modelResponse([
+		functionCall(`scheme_${action}`, JSON.stringify(args), { callId: crypto.randomUUID() }),
+	]);
+}
+
+test("an ambiguous title cannot restore a task, and a mismatched response cannot bind it", async () => {
+	install(
+		join(root, "data", "skills"),
+		"scheme-generation-workflow-host",
+		"scheme_runner.py",
+		runner,
+	);
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	const resume = () => explore("task_resume", { design_task_id: "dt-0123456789abcdef" });
+	writeFileSync(join(cwd, "duplicate-title"), "");
+	await turn(sessionId, "恢复渣浆搅拌罐", resume(), done("请明确任务。"));
+	expect(executionLog().map(([name]) => name)).toEqual(["scheme_tasks"]);
+	expect(readSessionRecord(sessionId)?.exploration).toBeUndefined();
+	rmSync(join(cwd, "duplicate-title"));
+	writeFileSync(join(cwd, "wrong-task"), "");
+	await turn(sessionId, "恢复渣浆搅拌罐", resume(), done("任务不符。"));
+	expect(executionLog().at(-1)?.[0]).toBe("scheme_task_resume");
+	expect(readSessionRecord(sessionId)?.exploration).toBeUndefined();
+	expect(existsSync(join(cwd, "unexpected-cli"))).toBe(false);
+});
+
+test("a hypothetical request for findings cannot publish a preview or expose a pending workspace", async () => {
+	install(
+		join(root, "data", "skills"),
+		"scheme-generation-workflow-host",
+		"scheme_runner.py",
+		runner,
+	);
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(
+		sessionId,
+		"如果转速提高，请给出影响分析",
+		explore("preview", { preview }),
+		done("仅分析。"),
+	);
+	expect(executionLog()).toEqual([]);
+	writeFileSync(join(cwd, "pending-save"), "");
+	await turn(
+		sessionId,
+		"恢复渣浆搅拌罐",
+		explore("task_resume", { design_task_id: "dt-0123456789abcdef" }),
+		modelResponder(({ request }) => {
+			const text = JSON.stringify(request.input.at(-1));
+			expect(text).toContain("draft");
+			expect(text).not.toContain("/private/scratch");
+			return done("待补正。").response;
+		}),
+	);
+	expect(JSON.stringify(readSessionRecord(sessionId)?.messages)).not.toContain("/private/scratch");
+});
+
+test("a missing engineering entry cannot fall back to the scheme CLI", async () => {
+	install(
+		join(root, "data", "skills"),
+		"scheme-generation-workflow-host",
+		"scheme_runner.py",
+		runner,
+	);
+	rmSync(join(root, "data", "design-mcp", "design-mcp"));
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	const tools = await turn(
+		sessionId,
+		"比较方向",
+		explore("preview", { preview }),
+		done("请核对安装。"),
+	);
+	expect(tools).toContain("scheme_preview");
+	expect(existsSync(join(cwd, "unexpected-cli"))).toBe(false);
+	expect(readSessionRecord(sessionId)?.exploration).toBeUndefined();
+});
+
+test("denied direction approval never submits a save", async () => {
+	install(
+		join(root, "data", "skills"),
+		"scheme-generation-workflow-host",
+		"scheme_runner.py",
+		runner,
+	);
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(sessionId, "比较方向", explore("preview", { preview }), done("请核对。"));
+	const approvals = respondToApproval(false);
+	await turn(
+		sessionId,
+		"我倾向于第二项，考虑保存第二项。",
+		explore("save_direction", { select_index: 2, draft_json: null }),
+		done("未保存。"),
+	);
+	expect(approvals()).toBe(1);
+	expect(executionLog().map(([name]) => name)).toEqual(["scheme_preview"]);
+});
+
 for (const text of [
 	"请梳理设计需求，30 m³ 渣浆搅拌罐，需要离底悬浮与整罐循环。",
 	"梳理设计需求，并比较两个可选方向。",
@@ -667,7 +767,7 @@ for (const text of [
 		const skills = join(root, "data", "skills");
 		install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
 		install(skills, "json-exporter", "json_exporter.py", "");
-		install(skills, "scheme-generation-workflow-host", "scheme_runner.py", previewRunner);
+		install(skills, "scheme-generation-workflow-host", "scheme_runner.py", runner);
 		const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
 		const tools = await turn(
 			sessionId,
@@ -719,7 +819,7 @@ for (const text of [
 					"scheme_save_direction",
 					JSON.stringify({
 						select_index: 2,
-						draft_json: JSON.stringify({ candidates: [{ local_key: "second" }] }),
+						draft_json: '{"candidates":[{"local_key":"second","n":9007199254740993,"ratio":2.0}]}',
 					}),
 					{ callId: "call-save" },
 				),
@@ -728,6 +828,30 @@ for (const text of [
 		);
 
 		expect(readSessionRecord(sessionId)?.exploration?.revision).toBe(1);
+		expect(executionLog().at(-1)).toMatchObject([
+			"scheme_save_direction",
+			{
+				select_index: 2,
+				expected_task_version: 1,
+				preview_digest: `sha256:${"a".repeat(64)}`,
+				message_text: "只保存第二个方向",
+			},
+		]);
+		expect(readFileSync(join(cwd, "mcp-calls.jsonl"), "utf8")).toContain(
+			'"n": 9007199254740993, "ratio": 2.0',
+		);
+		const prior = executionLog().length;
+		const changes = [{ ref: "speed", before: 90, after: 100, basis: "假设" }];
+		await turn(
+			sessionId,
+			"假如转速变为100，会影响方案吗？",
+			explore("impact", { changes: JSON.stringify({ changes }) }),
+			done("仅分析。"),
+		);
+		expect(executionLog().slice(prior)).toEqual([
+			["scheme_impact", { design_task_id: "dt-0123456789abcdef", input: { changes } }],
+		]);
+		expect(existsSync(join(cwd, "unexpected-cli"))).toBe(false);
 		await turn(
 			sessionId,
 			"补充工况，停机 30 分钟后需要带沉积物重启，会影响当前方案吗？",
@@ -745,6 +869,11 @@ for (const text of [
 			}),
 			done("已核对变更。"),
 		);
+		expect(
+			executionLog()
+				.slice(-2)
+				.map(([name]) => name),
+		).toEqual(["scheme_task_bind", "scheme_impact"]);
 		const updated = readSessionRecord(sessionId);
 		expect(JSON.stringify(updated?.messages.at(-1))).toContain("启动转矩");
 		expect(updated?.requirements?.displayed?.presentationId).toBe(p2);
@@ -757,7 +886,7 @@ test("extraction alone ends without a preview even with generation installed", a
 	const skills = join(root, "data", "skills");
 	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
 	install(skills, "json-exporter", "json_exporter.py", "");
-	install(skills, "scheme-generation-workflow-host", "scheme_runner.py", previewRunner);
+	install(skills, "scheme-generation-workflow-host", "scheme_runner.py", runner);
 	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
 	await turn(
 		sessionId,
@@ -777,7 +906,8 @@ test("failed preview preserves frozen requirements and grants no display consent
 	const skills = join(root, "data", "skills");
 	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
 	install(skills, "json-exporter", "json_exporter.py", "");
-	install(skills, "scheme-generation-workflow-host", "scheme_runner.py", "raise SystemExit(1)");
+	install(skills, "scheme-generation-workflow-host", "scheme_runner.py", runner);
+	writeFileSync(join(cwd, "preview-failure"), "");
 	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
 	await turn(
 		sessionId,
@@ -791,12 +921,18 @@ test("failed preview preserves frozen requirements and grants no display consent
 				callId: "call-failed-preview",
 			}),
 		]),
-		done("预览未完成。"),
+		modelResponder(({ request }) => {
+			expect(JSON.stringify(request.input.at(-1))).not.toContain("fixture-secret");
+			return done("预览未完成。").response;
+		}),
 	);
 	const record = readSessionRecord(sessionId);
 	expect(JSON.stringify(record?.messages.at(-1))).toContain("Frozen fixture requirement.");
 	expect(record?.requirements?.displayed?.presentationId).toBe(p1);
 	expect(record?.exploration).toBeUndefined();
+	expect(JSON.stringify(record?.messages)).not.toContain("fixture-secret");
+	expect(executionLog().at(-1)?.[0]).toBe("scheme_preview");
+	expect(existsSync(join(cwd, "unexpected-cli"))).toBe(false);
 });
 
 test("omitted parameters use message text while invalid arguments never reach the runner", async () => {

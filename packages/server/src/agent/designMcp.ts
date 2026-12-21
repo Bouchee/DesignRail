@@ -30,7 +30,25 @@ const requirementOperations = {
 	requirements_export: false,
 };
 export type RequirementsOperation = keyof typeof requirementOperations;
-type Operation = ReadName | RequirementsOperation;
+const explorationOperations = {
+	scheme_tasks: true,
+	scheme_impact: true,
+	scheme_task_resume: false,
+	scheme_task_bind: false,
+	scheme_preview: false,
+	scheme_save_direction: false,
+	scheme_reject_decision: false,
+	scheme_revise_direction: false,
+};
+export type ExplorationOperation = keyof typeof explorationOperations;
+const operations = {
+	design_capabilities: true,
+	scheme_draft_contract: true,
+	...requirementOperations,
+	...explorationOperations,
+};
+type Operation = keyof typeof operations;
+const safeError = z.object({ code: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/) });
 const envelope = z.object({
 	content: z.tuple([z.object({ type: z.literal("text"), text: z.string() })]),
 	structuredContent: z.looseObject({ ok: z.boolean().optional(), outcome_kind: z.string() }),
@@ -57,12 +75,23 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 	if (name === "design_capabilities" || name === "scheme_draft_contract") {
 		if (!data.ok || data.outcome_kind !== "ok" || !schemas[name].safeParse(data).success)
 			throw new Error("Invalid engineering MCP contract");
+	} else if (Object.hasOwn(explorationOperations, name)) {
+		if (data.ok === false) {
+			const error = safeError.safeParse(data.error);
+			if (
+				!error.success ||
+				data.outcome_kind !== (data.reason === "blocked" ? "blocked" : "failed")
+			)
+				throw new Error("Invalid exploration MCP failure");
+			const safe: typeof data = { ok: false, error: error.data, outcome_kind: data.outcome_kind };
+			return { raw: JSON.stringify(safe), data: safe };
+		}
+		if (!data.ok || data.outcome_kind !== "ok" || data.reason === "blocked")
+			throw new Error("Invalid exploration MCP outcome");
 	} else if (data.outcome_kind === "blocked" && data.reason === "blocked" && data.ok === false) {
 		return { raw, data };
 	} else if (data.outcome_kind === "failed" && data.ok === false) {
-		const code = z
-			.object({ code: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/) })
-			.safeParse(data.error);
+		const code = safeError.safeParse(data.error);
 		throw new Error(
 			code.success
 				? `Engineering MCP request failed: ${code.data.code}`
@@ -138,10 +167,7 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 			check();
 			const tools = await current.connect();
 			check();
-			const readOnly =
-				name === "design_capabilities" ||
-				name === "scheme_draft_contract" ||
-				requirementOperations[name];
+			const readOnly = operations[name];
 			if (
 				!tools.some((t) => t.name === name && t.annotations?.readOnlyHint === readOnly) ||
 				!current.server.callToolResult
@@ -168,18 +194,41 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 			available = new Set(schemas.design_capabilities.parse(value.data).available);
 		return value;
 	}
-	async function requirements(
-		name: RequirementsOperation,
+	async function invoke(
+		name: RequirementsOperation | ExplorationOperation,
 		args: Record<string, unknown>,
 		signal?: AbortSignal,
 	) {
-		if (!Object.hasOwn(requirementOperations, name))
-			throw new Error("Unknown requirements operation");
 		if (Buffer.byteLength(JSON.stringify(args)) > 1024 * 1024)
 			throw new Error("Engineering MCP request exceeds 1 MiB");
 		if (!available) await read("design_capabilities", signal);
 		if (!available?.has(name)) throw new Error("Missing engineering MCP dependency");
 		return decodeDesignResult(name, await call(name, args, signal));
 	}
-	return { read, requirements, close };
+	function requirements(
+		name: RequirementsOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
+		if (!Object.hasOwn(requirementOperations, name))
+			throw new Error("Unknown requirements operation");
+		return invoke(name, args, signal);
+	}
+	async function exploration(
+		name: ExplorationOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
+		if (!Object.hasOwn(explorationOperations, name))
+			throw new Error("Unknown exploration operation");
+		const result = await invoke(name, args, signal);
+		if (
+			result.data.ok &&
+			args.design_task_id !== undefined &&
+			result.data.design_task_id !== args.design_task_id
+		)
+			throw new Error("Exploration task changed");
+		return result;
+	}
+	return { read, requirements, exploration, close };
 }
