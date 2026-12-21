@@ -28,12 +28,7 @@ import { z } from "zod";
 import { loadProjects, saveProjects, saveWorkspaces } from "../persistence";
 import { formatDesignReviewReport } from "./designReviewInput";
 import { configureAgentModelFactory } from "./modelConfiguration";
-import {
-	documentFingerprint,
-	requestedCandidateCount,
-	schemeReview,
-	schemeUserIntent,
-} from "./schemeTools";
+import { documentFingerprint, schemeReview } from "./schemeTools";
 import {
 	abortSession,
 	createSession,
@@ -97,6 +92,40 @@ beforeEach(() => {
 		},
 	]);
 	setSessionProjectResolver(() => "project");
+});
+
+const approvals: string[] = [];
+let allow = true;
+let denyTitle: string | undefined;
+let onApproval: ((title: string) => void) | undefined;
+beforeEach(() => {
+	approvals.length = 0;
+	denyTitle = undefined;
+	onApproval = undefined;
+	allow = true;
+	setExtUiPublisher((request) => {
+		if (
+			request.kind !== "confirm" ||
+			!request.runId ||
+			request.revision === undefined ||
+			!request.toolCallId
+		)
+			throw new Error("Missing approval ownership");
+		approvals.push(request.title);
+		if (request.title === "选择候选方案") expect(request.message).toContain("第 2 项");
+		onApproval?.(request.title);
+		if (request.title === "保存探索方向") expect(request.message).toContain("任务版本");
+		expect(request.message).not.toContain("draft_json");
+		expect(readSessionRecord(request.sessionId)?.pendingApproval?.request.id).toBe(request.id);
+		resolveExtUi({
+			id: request.id,
+			sessionId: request.sessionId,
+			runId: request.runId,
+			revision: request.revision,
+			toolCallId: request.toolCallId,
+			value: allow && request.title !== denyTitle,
+		});
+	});
 });
 
 afterEach(async () => {
@@ -167,33 +196,6 @@ async function turn(sessionId: string, text: string, ...script: ScriptedModelInp
 	expect(model.calls.filter((call) => call.streamed)).toHaveLength(script.length);
 	return record;
 }
-
-test("scheme authority accepts explicit approved user phrases and separates decisions from export", () => {
-	for (const entry of [
-		[start, "start"],
-		["按已确认的需求生成概念方案", "start"],
-		["请基于当前已确认的需求基线，生成一个正式概念方案。", "start"],
-		["请按新版需求基线修订当前方案：重新评估边界。", "revise"],
-		["请再展示当前待审阅的方案及来源。", "redisplay"],
-		["请继续方案生成：先补功能。", "continue"],
-		["Please continue the current scheme generation: use the staged fields.", "continue"],
-		["不要继续方案生成：先补功能。", undefined],
-		["请继续方案生成吗？", undefined],
-		["请继续方案生成：先补功能吗？", undefined],
-		["请继续方案生成并导出", undefined],
-		["请继续方案生成：先补功能，然后导出。", "continue"],
-		[accept, "review"],
-		["请重试当前方案的独立评审。", "retry_review"],
-		[exportRequest, "export"],
-		["请只说明当前方案进度。", undefined],
-		["不要确认当前方案用于审阅", undefined],
-		["确认旧方案用于审阅", undefined],
-		["确认当前展示的方案并导出", undefined],
-	])
-		expect(schemeUserIntent(entry[0] ?? "")).toBe(entry[1]);
-	expect(requestedCandidateCount("请生成正式概念方案：把手生成３个加强筋")).toBeUndefined();
-	expect(requestedCandidateCount("请生成２个正式概念方案。")).toBe(2);
-});
 
 function proposeRequirements(
 	owner: string,
@@ -319,6 +321,46 @@ function projectSnapshot() {
 		.sort();
 }
 
+test.skipIf(!mcpDist)(
+	"formal start requires task persistence before creating a generation session",
+	async () => {
+		installEngineeringSkills();
+		expect(Bun.spawnSync(["git", "init", "-q"], { cwd }).exitCode).toBe(0);
+		const calls = traceEngineeringCalls();
+		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
+		const requirements = await proposeRequirements(owner, goal, limit, 2, "mm", "位移不大于 2 mm");
+		await turn(
+			owner,
+			"我确认当前展示的需求。",
+			call("requirements_decide", {
+				presentation_id: requirements.requirements?.displayed?.presentationId,
+				decision: "confirm",
+			}),
+			reply("Confirmed"),
+		);
+		const blocked = await turn(
+			owner,
+			start,
+			call("scheme_start", { candidate_count: 1 }),
+			reply("请检查任务目录。"),
+		);
+		expect(toolError(blocked, "scheme_start")).toContain("/.design-tasks/");
+		expect(calls()).not.toContain("scheme_start");
+		expect(existsSync(join(cwd, ".generation"))).toBe(false);
+		expect(existsSync(join(cwd, ".gitignore"))).toBe(false);
+		writeFileSync(join(cwd, ".gitignore"), "/.design-tasks/\n");
+		const started = await turn(
+			owner,
+			start,
+			call("scheme_start", { candidate_count: 1 }),
+			reply("已创建。"),
+		);
+		expect(started.scheme?.designTaskId).toBeTruthy();
+		expect(calls().filter((name) => name === "scheme_start")).toHaveLength(1);
+	},
+	30000,
+);
+
 for (const operation of ["scheme_start", "scheme_task_bind"] as const) {
 	test.skipIf(!mcpDist)(
 		`real formal start does not replay or bind a session after losing ${operation} response`,
@@ -347,8 +389,8 @@ for (const operation of ["scheme_start", "scheme_task_bind"] as const) {
 			const interrupted = await turn(
 				owner,
 				start,
-				call("scheme_start"),
-				call("scheme_start"),
+				call("scheme_start", { candidate_count: 1 }),
+				call("scheme_start", { candidate_count: 1 }),
 				reply("核对状态。"),
 			);
 			expect(toolError(interrupted, "scheme_start")).toContain("不要自动重试");
@@ -375,12 +417,17 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		const calls = traceEngineeringCalls();
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
-		await turn(owner, start, call("scheme_start"), reply("Needs confirmation"));
+		await turn(
+			owner,
+			start,
+			call("scheme_start", { candidate_count: 1 }),
+			reply("Needs confirmation"),
+		);
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
 		const requirements = await proposeRequirements(owner, goal, limit, 2, "mm", "位移不大于 2 mm");
 		const requirementsDisplay = requirements.requirements?.displayed?.presentationId;
 		expect(requirementsDisplay).toBeTruthy();
-		await turn(owner, start, call("scheme_start"), reply("Still pending"));
+		await turn(owner, start, call("scheme_start", { candidate_count: 1 }), reply("Still pending"));
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
 		const priorRequirements = projectSnapshot();
 		const requirementProgress = await turn(
@@ -397,6 +444,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			requirementProgress.messages.at(-1)?.id,
 		);
 		expect(projectSnapshot()).toEqual(priorRequirements);
+		allow = true;
 		const redisplayed = await turn(
 			owner,
 			"请再展示需求",
@@ -406,13 +454,15 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		expect(redisplayed.requirements?.displayed?.presentationId).toBe(requirementsDisplay);
 		expect(redisplayed.requirements?.displayed?.messageId).toBe(redisplayed.messages.at(-1)?.id);
 		expect(projectSnapshot()).toEqual(priorRequirements);
+		denyTitle = "生成正式方案";
 		const confirmed = await turn(
 			owner,
 			"我确认当前展示的需求。",
 			call("requirements_decide", { presentation_id: requirementsDisplay, decision: "confirm" }),
-			call("scheme_start"),
+			call("scheme_start", { candidate_count: 1 }),
 			reply("Baseline confirmed"),
 		);
+		denyTitle = undefined;
 		const baseline = output(confirmed.history, "requirements_decide").pair;
 		const requirementsPointer = join(
 			cwd,
@@ -427,6 +477,25 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		expect(readFileSync(join(cwd, snapshot.pair_ref.path), "utf8")).toContain('"normalized":2.0');
 		expect(baseline.receipt.committed).toBe(true);
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
+		if (!independent) {
+			onApproval = (title) => {
+				if (title === "生成正式方案")
+					writeFileSync(
+						requirementsPointer,
+						Buffer.concat([confirmedRequirementsBytes, Buffer.from(" ")]),
+					);
+			};
+			const changed = await turn(
+				owner,
+				start,
+				call("scheme_start", { candidate_count: 1 }),
+				reply("请核对需求版本。"),
+			);
+			expect(toolError(changed, "scheme_start")).toContain("changed while awaiting approval");
+			expect(existsSync(join(cwd, ".generation"))).toBe(false);
+			writeFileSync(requirementsPointer, confirmedRequirementsBytes);
+			onApproval = undefined;
+		}
 		const idOf = (role: string) =>
 			baseline.document.requirements.find(
 				(row: { definition: { content_role: string } }) => row.definition.content_role === role,
@@ -488,7 +557,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		const partial = await turn(
 			owner,
 			start,
-			call("scheme_start"),
+			call("scheme_start", { candidate_count: 1 }),
 			modelResponder(({ request }) => {
 				const value = output(request.input, "scheme_start");
 				expect(value.view.baseline.receipt).toEqual(baseline.receipt);
@@ -527,7 +596,12 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		expect(await ensureSessionAttached(owner, "worktree", cwd)).toBe(true);
 		expect(await ensureSessionAttached(foreign, "worktree", cwd)).toBe(true);
 		const beforeStatus = projectSnapshot();
-		const duplicate = await turn(owner, start, call("scheme_start"), reply("Already started"));
+		const duplicate = await turn(
+			owner,
+			start,
+			call("scheme_start", { candidate_count: 1 }),
+			reply("Already started"),
+		);
 		expect(toolError(duplicate, "scheme_start")).toContain("already has a formal scheme");
 		expect(calls().filter((name) => name === "scheme_start")).toHaveLength(1);
 		expect(projectSnapshot()).toEqual(beforeStatus);
@@ -556,13 +630,15 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			}),
 		);
 		expect(readFileSync(stagedPointer)).toEqual(before);
-		const unauthorized = await turn(
+		allow = false;
+		await turn(
 			owner,
 			"请说明方案进度",
 			stage("wrong", { name: "not an edit request" }),
 			reply("Read only"),
 		);
-		expect(toolError(unauthorized, "scheme_stage")).toContain("No current authorized scheme draft");
+		expect(approvals.at(-1)).toBe("继续方案工作");
+		allow = true;
 		expect(readFileSync(stagedPointer)).toEqual(before);
 		const missing = await turn(
 			owner,
@@ -699,17 +775,19 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		});
 		const revisedPointer = readFileSync(pointer);
 		const beforeDecision = calls().length;
+		const beforeStale = approvals.length;
 		await turn(
 			owner,
 			accept,
 			call("scheme_review", { presentation_digest: shown.presentation_digest }),
 			reply("Outdated review"),
 		);
+		expect(approvals).toHaveLength(beforeStale);
 		expect(readFileSync(pointer)).toEqual(revisedPointer);
 		await turn(
 			owner,
 			"请再展示当前待审阅的方案及来源。",
-			call("scheme_status"),
+			call("scheme_status", { redisplay: true }),
 			reply("已处理本轮请求。"),
 		);
 		expect(readFileSync(pointer)).toEqual(revisedPointer);
@@ -730,10 +808,15 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 				cpSync(join(dist, file), join(reviewRoot, file));
 		}
 		if (!independent) mkdirSync(reviewRoot, { recursive: true });
+		denyTitle = "导出方案";
 		const reviewed = independent
 			? await turn(owner, accept, submit)
 			: await turn(owner, accept, submit, call("scheme_export"), reply("Review saved"));
-		if (!independent) expect(reviewed.designReviews ?? []).toHaveLength(0);
+		denyTitle = undefined;
+		if (!independent) {
+			expect(approvals.at(-1)).toBe("导出方案");
+			expect(reviewed.designReviews ?? []).toHaveLength(0);
+		}
 		const pair = output(reviewed.history, "scheme_review").pair;
 		expect(
 			calls()
@@ -761,9 +844,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			};
 			const stoppedModel = new ScriptedModel([
 				modelResponder(({ request }) => {
-					expect(request.systemInstructions).toContain(
-						"call scheme_retry_review immediately as the first action",
-					);
+					expect(request.systemInstructions).toContain("scheme_retry_review");
 					return call("scheme_status");
 				}),
 				modelResponder(({ request }) => {
@@ -771,7 +852,6 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 						state: "presented",
 						revision: pair.receipt.revision,
 						independent_review: { status: "interrupted", report_available: false },
-						tool_instruction: expect.stringContaining("Call scheme_retry_review now"),
 					});
 					return call("scheme_retry_review");
 				}),
@@ -1031,13 +1111,15 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			reply("Review is out of date"),
 		);
 		expect(toolError(staleExport, "scheme_export")).toContain("requirements baseline has changed");
-		const negatedRebind = await turn(
+		allow = false;
+		await turn(
 			owner,
 			"请修订当前方案：不要按新版需求基线，继续按旧版。",
 			call("scheme_revise"),
 			reply("Rebinding requires a new request"),
 		);
-		expect(toolError(negatedRebind, "scheme_revise")).toContain("Explicitly request revision");
+		expect(approvals.at(-1)).toBe("修订正式方案");
+		allow = true;
 		const staleStatus = await turn(
 			owner,
 			"请只说明当前方案进度。",
@@ -1268,7 +1350,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		record = await turn(
 			owner,
 			"按已确认的需求生成2个概念方案",
-			call("scheme_start"),
+			call("scheme_start", { candidate_count: 2 }),
 			modelResponder(({ request }) => {
 				draftBinding = output(request.input, "scheme_start").draft_binding;
 				return stage(null, shared);
@@ -1471,7 +1553,13 @@ test.skipIf(!dist || process.platform === "win32")(
 		expect(toolError(record, "selection_start")).toContain("Authorize at least two");
 		expect(existsSync(join(cwd, ".selection"))).toBe(false);
 		setSessionSandbox(owner, false);
-		await turn(owner, "请重新展示当前方案", call("scheme_status"), reply("已处理本轮请求。"));
+		await turn(
+			owner,
+			"请重新展示当前方案",
+			call("scheme_status", { redisplay: true }),
+			reply("已处理本轮请求。"),
+		);
+		allow = false;
 		record = await turn(
 			owner,
 			`我授权候选 ${chosenIds[0]} 进入优选`,
@@ -1481,10 +1569,17 @@ test.skipIf(!dist || process.platform === "win32")(
 			}),
 			reply("Mismatch."),
 		);
-		expect(toolError(record, "scheme_authorize_selection")).toContain(
-			"Name the exact eligible candidates",
+		expect(approvals.at(-1)).toBe("授权优选");
+		expect(
+			record.scheme?.state.kind === "presented" && record.scheme.state.selection,
+		).toBeUndefined();
+		allow = true;
+		await turn(
+			owner,
+			"请重新展示当前方案",
+			call("scheme_status", { redisplay: true }),
+			reply("已处理本轮请求。"),
 		);
-		await turn(owner, "请重新展示当前方案", call("scheme_status"), reply("已处理本轮请求。"));
 		record = await turn(
 			owner,
 			`我授权候选 ${chosenIds[0]}、${chosenIds[0]} 进入优选`,
@@ -1495,9 +1590,14 @@ test.skipIf(!dist || process.platform === "win32")(
 			reply("Duplicate."),
 		);
 		expect(toolError(record, "scheme_authorize_selection")).toContain(
-			"Name the exact eligible candidates",
+			"Choose distinct eligible candidates",
 		);
-		await turn(owner, "请重新展示当前方案", call("scheme_status"), reply("已处理本轮请求。"));
+		await turn(
+			owner,
+			"请重新展示当前方案",
+			call("scheme_status", { redisplay: true }),
+			reply("已处理本轮请求。"),
+		);
 		record = await turn(
 			owner,
 			authorization,
@@ -1562,10 +1662,10 @@ test.skipIf(!dist || process.platform === "win32")(
 		const generatorMetadata = readFileSync(generatorSkill, "utf8");
 		writeFileSync(
 			generatorSkill,
-			generatorMetadata.replace('version: "3.5.0"', 'version: "3.2.0"'),
+			generatorMetadata.replace('version: "3.6.0"', 'version: "3.2.0"'),
 		);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Upgrade required."));
-		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 3.5.0");
+		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 3.6.0");
 		expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
 		writeFileSync(generatorSkill, generatorMetadata);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Exported review."));
@@ -1862,7 +1962,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			call("selection_decide", {
 				purpose: "policy",
 				presentation_digest: policy.presentation_digest,
-				candidate_id: null,
+				rank: null,
 			});
 		await turn(
 			foreign,
@@ -1872,8 +1972,13 @@ test.skipIf(!dist || process.platform === "win32")(
 				return reply("No access.");
 			}),
 		);
+		allow = false;
 		record = await turn(owner, "请说明这个政策", policyDecision(), reply("Awaiting confirmation."));
-		expect(toolError(record, "selection_decide")).toContain("Explicitly confirm");
+		expect(approvals.at(-1)).toBe("确认评价政策");
+		expect(record.selection?.kind === "active" && record.selection.displayed?.digest).toBe(
+			policy.presentation_digest,
+		);
+		allow = true;
 		record = await turn(
 			owner,
 			"我确认当前评价政策",
@@ -1915,7 +2020,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			call("selection_decide", {
 				purpose: "policy",
 				presentation_digest: revisedPolicy.presentation_digest,
-				candidate_id: null,
+				rank: null,
 			}),
 			reply("已处理本轮请求。"),
 		);
@@ -1943,13 +2048,14 @@ test.skipIf(!dist || process.platform === "win32")(
 		expect(JSON.parse(cli.stdout.toString()).artifact.ranking).toEqual(recommendation.ranking);
 		expect(readFileSync(join(cwd, evaluated.evaluation_request.path))).toEqual(evaluationRequest);
 		const chosen = recommendation.ranking[1].alternative_id;
+		expect(JSON.stringify(record.messages.at(-1))).not.toContain(chosen);
 		record = await turn(
 			owner,
 			"我选择候选 2",
 			call("selection_decide", {
 				purpose: "selection",
 				presentation_digest: recommendation.presentation_digest,
-				candidate_id: chosen,
+				rank: 2,
 			}),
 			reply("Final choice committed."),
 		);
@@ -2178,7 +2284,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		record = await turn(
 			owner,
 			"按已确认的需求生成2个概念方案",
-			call("scheme_start"),
+			call("scheme_start", { candidate_count: 2 }),
 			modelResponder(({ request }) => {
 				draftBinding = output(request.input, "scheme_start").draft_binding;
 				return stage(null, shared);
@@ -2394,29 +2500,7 @@ test.skipIf(!mcpDist)(
 			call("scheme_task_resume", { redisplay: true }),
 			reply("请核对。"),
 		);
-		const approvals: string[] = [];
-		let allow = false;
-		setExtUiPublisher((request) => {
-			if (
-				request.kind !== "confirm" ||
-				!request.runId ||
-				request.revision === undefined ||
-				!request.toolCallId
-			)
-				throw new Error("Missing approval ownership");
-			approvals.push(request.title);
-			expect(request.message).toContain("任务版本");
-			expect(request.message).not.toContain("draft_json");
-			expect(readSessionRecord(owner)?.pendingApproval?.request.id).toBe(request.id);
-			resolveExtUi({
-				id: request.id,
-				sessionId: request.sessionId,
-				runId: request.runId,
-				revision: request.revision,
-				toolCallId: request.toolCallId,
-				value: allow,
-			});
-		});
+		allow = false;
 		const declined = await turn(
 			owner,
 			"我倾向于第二项，考虑保存第二项。",
@@ -2426,6 +2510,7 @@ test.skipIf(!mcpDist)(
 		expect(approvals).toEqual(["保存探索方向"]);
 		expect(declined.exploration?.version).toBe(previewed.exploration?.version);
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
+		allow = true;
 		const redisplayed = await turn(
 			owner,
 			"重新展示当前预览",
@@ -2545,6 +2630,14 @@ test.skipIf(!mcpDist)(
 				],
 			}),
 		};
+		const beforeInvalid = approvals.length;
+		await turn(
+			owner,
+			"修订这个方向",
+			call("scheme_revise_direction", { candidate_id: cid, revision_input: "{" }),
+			reply("参数需要更正。"),
+		);
+		expect(approvals).toHaveLength(beforeInvalid);
 		const priorImpact = projectSnapshot();
 		const startImpact = calls().length;
 		const hypothesis = await turn(
@@ -2575,6 +2668,7 @@ test.skipIf(!mcpDist)(
 		).not.toContain("### 只读预览");
 		expect(JSON.stringify(hypothesis.messages.at(-2))).toContain("这是一次假设分析。");
 		expect(JSON.stringify(hypothesis.messages.at(-1))).toContain("变更影响");
+		allow = false;
 		const noPermission = await turn(
 			owner,
 			"把第二项转速改为 100 rpm",
@@ -2584,21 +2678,24 @@ test.skipIf(!mcpDist)(
 			}),
 			reply("请确认是否需要重算。"),
 		);
-		expect(toolError(noPermission, "scheme_revise_direction")).toContain("是否重算");
+		expect(noPermission.exploration?.revision).toBe(1);
+		allow = true;
 		const wrong = await turn(
 			owner,
 			"把第一项改为 100 rpm",
-			call("scheme_revise_direction", revision),
+			call("scheme_revise_direction", { ...revision, candidate_id: "other" }),
 			reply("请核对方向。"),
 		);
 		expect(toolError(wrong, "scheme_revise_direction")).toContain("已保存方向");
+		allow = false;
 		const denied = await turn(
 			owner,
 			"把第二项改为 100 rpm，不要重算",
 			call("scheme_revise_direction", revision),
 			reply("请核对计算要求。"),
 		);
-		expect(toolError(denied, "scheme_revise_direction")).toContain("是否重算");
+		expect(approvals.at(-1)).toBe("修订探索方向");
+		allow = true;
 		expect(denied.exploration?.revision).toBe(1);
 		const revised = await turn(
 			owner,
@@ -2640,22 +2737,21 @@ test.skipIf(!mcpDist)(
 			call("scheme_task_resume", { redisplay: true }),
 			reply("已处理本轮请求。"),
 		);
-		for (const message of ["不要拒绝，保存第二项", "如果不保存会怎样"]) {
-			const ambiguous = await turn(
-				owner,
-				message,
-				call("scheme_reject_decision"),
-				reply("请确认。"),
-			);
-			expect(toolError(ambiguous, "scheme_reject_decision")).toContain("请明确拒绝");
-			await turn(
-				owner,
-				"重新展示当前预览",
-				call("scheme_task_resume", { redisplay: true }),
-				reply("已处理本轮请求。"),
-			);
-		}
-		expect(approvals).toEqual(["保存探索方向"]);
+		allow = false;
+		const refused = await turn(
+			owner,
+			"不要拒绝，保存第二项",
+			call("scheme_reject_decision"),
+			reply("请确认。"),
+		);
+		expect(refused.exploration?.version).toBe(mixed.exploration?.version);
+		expect(approvals.at(-1)).toBe("拒绝预览");
+		await turn(
+			owner,
+			"重新展示当前预览",
+			call("scheme_task_resume", { redisplay: true }),
+			reply("已处理本轮请求。"),
+		);
 		allow = true;
 		const rejected = await turn(
 			owner,
@@ -2663,7 +2759,7 @@ test.skipIf(!mcpDist)(
 			call("scheme_reject_decision"),
 			reply("已拒绝。"),
 		);
-		expect(approvals).toEqual(["保存探索方向", "拒绝预览"]);
+		expect(approvals.at(-1)).toBe("拒绝预览");
 		expect(output(rejected.history, "scheme_reject_decision").preview_decision.status).toBe(
 			"rejected",
 		);

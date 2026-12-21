@@ -162,6 +162,7 @@ import {
 import {
 	createSchemeWorkflow,
 	type SchemeBinding,
+	type SchemeTurn,
 	schemeIndependentReviewInstructions,
 	schemeInstructions,
 	schemeReview,
@@ -217,6 +218,7 @@ interface PendingDesignReview {
 
 interface ActiveRun {
 	closeDesign?: () => Promise<void>;
+	schemeTurn?: SchemeTurn;
 	interruptionAnchor?: InterruptionAnchor;
 	designReview?: PendingDesignReview;
 	state?: RunState<SessionContext, SessionAgent>;
@@ -838,6 +840,119 @@ function projectStream(entry: Entry, run: ActiveRun, event: RunStreamEvent): voi
 	}
 }
 
+function workflowApproval(
+	name: string,
+	args: Record<string, unknown>,
+	record: Entry["store"]["record"],
+	baselineVersion?: number,
+) {
+	const task = `任务版本 ${record.exploration?.version}`;
+	const scheme = `方案版本 ${record.scheme?.revision}`;
+	switch (name) {
+		case "requirements_resume":
+			return { title: "恢复需求草稿", message: "恢复当前会话的需求草稿并更新工作区？" };
+		case "requirements_decide": {
+			const action =
+				args.decision === "confirm" ? "确认" : args.decision === "reject" ? "拒绝" : "暂缓";
+			const labels =
+				Array.isArray(args.labels) && args.labels.length
+					? args.labels.join("、")
+					: "全部待确认普通需求";
+			return {
+				title: `${action}需求`,
+				message: `${action}当前展示的${labels}${args.include_ordinary ? "及全部待确认普通需求" : ""}？完成确认后将交付需求基线。`,
+			};
+		}
+		case "requirements_export":
+			return {
+				title: "导出需求",
+				message: `将已确认的需求基线交付到${args.path ? JSON.stringify(args.path) : "默认路径"}？`,
+			};
+		case "scheme_task_bind":
+			return { title: "关联需求", message: `将当前需求关联到此探索任务？${task}` };
+		case "scheme_save_direction":
+			return {
+				title: "保存探索方向",
+				message: `确认保存当前预览第 ${args.select_index} 项？${task}`,
+			};
+		case "scheme_reject_decision":
+			return { title: "拒绝预览", message: `确认拒绝当前预览？${task}` };
+		case "scheme_revise_direction": {
+			let revision: Record<string, unknown>;
+			try {
+				revision = JSON.parse(String(args.revision_input));
+			} catch {
+				throw new Error("Invalid revision input for approval.");
+			}
+			const calculate = revision?.calculation_input || revision?.tool_input;
+			return {
+				title: "修订探索方向",
+				message: `修订已保存的方向 ${JSON.stringify(args.candidate_id)}${calculate ? "并重算" : ""}？${task}`,
+			};
+		}
+		case "scheme_start":
+			return {
+				title: "生成正式方案",
+				message: `按第 ${baselineVersion} 版需求基线创建正式草稿？候选数量为 ${args.candidate_count ?? "默认值"}。`,
+			};
+		case "scheme_revise":
+			return record.scheme
+				? {
+						title: "修订正式方案",
+						message: `按第 ${baselineVersion} 版需求基线修订方案？若基线有更新，将采用新版。${scheme}`,
+					}
+				: {
+						title: "转为正式方案",
+						message: `按第 ${baselineVersion} 版需求基线将保存的探索方案转为正式草稿？${task}`,
+					};
+		case "scheme_stage":
+		case "scheme_apply":
+		case "scheme_calculate":
+			return {
+				title: "继续方案工作",
+				message:
+					record.scheme?.state.kind === "draft"
+						? `允许本轮编辑、计算和提交当前草稿？${scheme}`
+						: `对当前方案执行计算？${scheme}`,
+			};
+		case "scheme_review":
+			return { title: "提交审阅", message: `提交当前展示的方案并启动独立评审？${scheme}` };
+		case "scheme_authorize_selection": {
+			const state = record.scheme?.state;
+			const candidates = state?.kind === "presented" ? state.presentation.candidates : [];
+			const selected = Array.isArray(args.candidate_ids)
+				? args.candidate_ids.map((id) => {
+						const index = candidates.findIndex((ref) => ref.concept_scheme_id === id);
+						return index < 0 ? "未知候选" : `第 ${index + 1} 项`;
+					})
+				: [];
+			return {
+				title: "授权优选",
+				message: `授权以下候选进入优选？${scheme}，候选 ${selected.join("、")}`,
+			};
+		}
+		case "scheme_retry_review":
+			return { title: "重试独立评审", message: `重新发起当前方案的独立评审？${scheme}` };
+		case "scheme_export":
+			return {
+				title: "导出方案",
+				message: `将已提交的方案集导出到项目的 scheme-outputs 目录？${scheme}`,
+			};
+		case "selection_start":
+			return { title: "启动优选", message: `在沙箱中启动或恢复已授权的优选？${scheme}` };
+		case "selection_revise":
+			return { title: "修订评价政策", message: "重新打开当前优选的政策草稿？" };
+		case "selection_decide":
+			return args.purpose === "policy"
+				? { title: "确认评价政策", message: "确认当前展示的评价政策并执行评价？" }
+				: {
+						title: "选择候选方案",
+						message: `确认选择当前排序第 ${args.rank} 项？`,
+					};
+	}
+	return undefined;
+}
+
 async function waitForApproval(
 	entry: Entry,
 	run: ActiveRun,
@@ -857,27 +972,17 @@ async function waitForApproval(
 	const consent = state && sessionMcpApproval(entry.store.record.sessionId, call.name);
 	if (saved?.policyFingerprint && saved.policyFingerprint !== consent?.fingerprint)
 		throw new Error("MCP approval configuration changed");
-	const selected = run.toolCalls.get(call.callId)?.arguments.select_index;
-	const version = entry.store.record.exploration?.version;
-	const decision =
-		call.name === "scheme_save_direction"
-			? {
-					title: "保存探索方向",
-					message: `确认保存当前预览第 ${selected} 项？任务版本 ${version}`,
-				}
-			: call.name === "scheme_reject_decision"
-				? { title: "拒绝预览", message: `确认拒绝当前预览？任务版本 ${version}` }
-				: call.name === "scheme_revise"
-					? {
-							title: "转为正式方案",
-							message: `确认按当前已确认的需求将保存的探索方案转为正式草稿？任务版本 ${version}`,
-						}
-					: call.name === "requirements_decide"
-						? {
-								title: "确认需求",
-								message: "确认当前展示的全部待确认普通需求？不采纳候选或授权假设。",
-							}
-						: undefined;
+	const decision = workflowApproval(
+		call.name,
+		run.toolCalls.get(call.callId)?.arguments ?? {},
+		entry.store.record,
+		run.schemeTurn?.baseline?.version,
+	);
+	if (
+		decision &&
+		!isDeepStrictEqual(run.toolCalls.get(call.callId)?.arguments, JSON.parse(call.arguments))
+	)
+		throw new Error("Cannot verify the engineering approval arguments.");
 	const request: ApprovalRequest =
 		saved?.runId === run.id && saved.toolCallId === call.callId
 			? saved
@@ -3133,9 +3238,11 @@ async function buildSessionAgent(
 		: [];
 	const reviewDistribution = join(dataDir(), "design-review-distribution");
 	const independentReview = nativeScheme && reviewAvailable(reviewDistribution);
+	run.schemeTurn ??= {};
 	const schemeWorkflow =
 		nativeScheme || nativeSelection
 			? createSchemeWorkflow({
+					turn: run.schemeTurn,
 					...workflowTurn,
 					onPresentation: present("scheme"),
 					exploration: () => entry.store.record.exploration,
@@ -3832,7 +3939,12 @@ async function executeRun(
 	let streamFailed = false;
 	let sandboxWorktree: string | undefined;
 	let selectionDisplay:
-		| { kind: "policy" | "recommendation"; digest: string; messageId: string; runId: string }
+		| {
+				kind: "policy" | "recommendation";
+				digest: string;
+				messageId: string;
+				runId: string;
+		  }
 		| undefined;
 	try {
 		assertActive(entry, run);

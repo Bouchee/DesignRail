@@ -11,11 +11,21 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { expect, test } from "@playwright/test";
-import { assertDesignSkillsReady, installDesignMcp } from "../fixtures/designMcp";
+import {
+	assertDesignSkillsReady,
+	installDesignMcp,
+	seedDesignProject,
+} from "../fixtures/designMcp";
 import { gitText } from "../fixtures/git";
 import { E2E_FAKE_BIN_DIR } from "../fixtures/paths";
 import { E2eWire } from "../fixtures/wire";
-import { driveTurn, openSeededSession, type WorkflowSession } from "./harness";
+import {
+	allowOnce,
+	driveTurn,
+	openSeededSession,
+	type TurnOptions,
+	type WorkflowSession,
+} from "./harness";
 
 const BRIEF = [
 	"设计一台用于在常温车间搬运纸箱的手推车。",
@@ -85,6 +95,8 @@ interface SchemeDocument {
 	schemes: {
 		concept_scheme_id: string;
 		revision: number;
+		name: string;
+		requirement_checks: { rationale: string }[];
 		architecture: unknown;
 		unknowns: { statement: string }[];
 	}[];
@@ -159,10 +171,10 @@ function result<T>(turn: Turn, tool: string, ...reasons: string[]) {
 	throw new Error(`Expected successful ${tool} ${reasons.join("/")}; see attached turn proof`);
 }
 
-function expectDenial(turn: Turn, tool: (name: string) => boolean, explanation: RegExp) {
+function expectDenial(turn: Turn, tool: (name: string) => boolean) {
 	const calls = turn.log.toolCalls().filter(({ toolName }) => tool(toolName));
 	expect(calls.every(({ isError }) => isError === true)).toBe(true);
-	if (calls.length === 0) expect(turn.log.assistantTexts().join("\n")).toMatch(explanation);
+	if (calls.length === 0) expect(turn.log.assistantTexts().length).toBeGreaterThan(0);
 }
 
 function terminalApply(turn: Turn, tool: string) {
@@ -244,16 +256,23 @@ function assertShown(turn: Turn, shown: SchemePresentation, baseline: Pair<Requi
 		concept_scheme_id: candidate.concept_scheme_id,
 		revision: candidate.revision,
 	});
+	expect(turn.snapshot.messages.at(-1)).toMatchObject({ role: "assistant", workflowReview: true });
 	const display = turn.log.assistantTexts().at(-1) ?? "";
-	expect(display).toContain(`### Concept scheme review · v${shown.revision}`);
-	expect(display).toContain(`Reference: \`${shown.presentation_digest}\``);
-	expect(display).toContain(candidate.concept_scheme_id);
+	expect(display).toContain(`### 正式方案 · 第 ${shown.revision} 版`);
+	expect(display).toContain(`依据：已确认需求基线第 ${baseline.receipt.revision} 版`);
+	expect(display).not.toContain(shown.presentation_digest);
+	const unescaped = display.replaceAll("\\", "");
+	const scheme = shown.design.schemes[0];
+	if (!scheme) throw new Error("Missing frozen scheme");
+	expect(unescaped).toContain(`候选 1 · ${scheme.name.replace(/\s+/gu, " ")}`);
+	expect(scheme.requirement_checks.length).toBeGreaterThan(0);
+	for (const check of scheme.requirement_checks)
+		expect(unescaped).toContain(check.rationale.replace(/\s+/gu, " "));
 	const sources = shown.check_report.candidate_checks.flatMap((row) => row.requirement_results);
 	expect(
 		sources.some(({ requirement_ref }) =>
-			baseline.document.requirements.some(
-				({ requirement_id }) =>
-					requirement_ref.includes(requirement_id) && display.includes(requirement_id),
+			baseline.document.requirements.some(({ requirement_id }) =>
+				requirement_ref.includes(requirement_id),
 			),
 		),
 	).toBe(true);
@@ -263,9 +282,7 @@ function assertShown(turn: Turn, shown: SchemePresentation, baseline: Pair<Requi
 	];
 	expect(unknowns.length).toBeGreaterThan(0);
 	expect(
-		unknowns.some(({ statement }) =>
-			display.includes(statement.replace(/\s+/gu, " ").slice(0, 20)),
-		),
+		unknowns.some(({ statement }) => unescaped.includes(statement.replace(/\s+/gu, " "))),
 		"the frozen review shows a real unknown",
 	).toBe(true);
 	return candidate;
@@ -337,6 +354,7 @@ test(
 			}
 			installDesignMcp(dist, SKILLS, installed);
 			const session = await openSeededSession(page, wire, (cwd) => {
+				seedDesignProject(cwd);
 				writeFileSync(join(cwd, "design-brief.md"), BRIEF);
 			});
 			proof.session = session;
@@ -353,12 +371,16 @@ test(
 				step: string,
 				text: string,
 				target: WorkflowSession = session,
-				expectedDenial?: RegExp,
+				{
+					expectedDenial,
+					...approval
+				}: Pick<TurnOptions, "allowConfirm"> & { expectedDenial?: RegExp } = {},
 			): Promise<Turn> => {
 				const isSchemeDraftTurn = step === "schemeStart" || step === "revision";
 				const maxMs = step === "revision" ? 450_000 : isSchemeDraftTurn ? 360_000 : 210_000;
 				const requestOffset = sentRequests(ledgerEntries(ledger)).length;
 				const drove = await driveTurn(wire, target, text, {
+					...approval,
 					budget: { maxMs, maxToolCalls: 24 },
 					forbid: [
 						{
@@ -430,7 +452,12 @@ test(
 			proof.requirementsSettlement = terminalApply(extraction, "requirements_apply");
 			expect(generationPointers(session.cwd)).toEqual([]);
 
-			const confirm = await prompt("requirementsConfirm", REQUIREMENTS_CONFIRM);
+			const confirm = await prompt("requirementsConfirm", REQUIREMENTS_CONFIRM, session, {
+				allowConfirm: allowOnce("requirements_decide", {
+					decision: "confirm",
+					presentation_id: reqApply.presentation_id,
+				}),
+			});
 			const { pair: baseline, delivery: baselineDelivery } = result<{
 				pair: Pair<RequirementsDocument>;
 				delivery: Delivery;
@@ -484,7 +511,9 @@ test(
 			});
 			proof.confirmedBaseline = { pair: baseline, delivery: baselineDelivery };
 
-			const initial = await prompt("schemeStart", START);
+			const initial = await prompt("schemeStart", START, session, {
+				allowConfirm: allowOnce("scheme_start", { candidate_count: 1 }),
+			});
 			expect(
 				initial.requests.some(
 					({ tools }) =>
@@ -504,7 +533,7 @@ test(
 					message: string;
 				};
 			}>(initial, "scheme_start", "model_work");
-			expect(startCall.call.args).toEqual({});
+			expect(startCall.call.args).toEqual({ candidate_count: 1 });
 			const started = startCall.value;
 			expect(started.view).toMatchObject({
 				mode: "formal",
@@ -552,7 +581,7 @@ test(
 			const firstPointer = current();
 			const progress = await prompt("progress", "请只说明当前方案进度。");
 			expect(result(progress, "scheme_status", "status").value).toMatchObject({
-				state: "pending",
+				state: "presented",
 				presentation_digest: first.presentation_digest,
 				baseline_id: baseline.document.baseline.baseline_id,
 				baseline_revision: baseline.receipt.revision,
@@ -561,7 +590,9 @@ test(
 			expect(current()).toBe(firstPointer);
 			expect(schemeFiles(session.cwd)).toEqual([]);
 
-			const revision = await prompt("revision", REVISE);
+			const revision = await prompt("revision", REVISE, session, {
+				allowConfirm: allowOnce("scheme_revise", {}),
+			});
 			expect(result(revision, "scheme_revise", "model_work").value).toMatchObject({
 				session_id: started.session_id,
 				run_id: started.run_id,
@@ -603,13 +634,12 @@ test(
 				"stale",
 				`我只想确认用于审阅的旧版，引用 ${first.presentation_digest}。如不能确认，只说明原因，不恢复、不修订当前方案，也不用再问。`,
 				session,
-				/An explicit scheme review request|Confirm the current displayed (?:candidate|scheme)|stale presentation/i,
+				{
+					expectedDenial:
+						/An explicit scheme review request|Confirm the current displayed (?:candidate|scheme)|stale presentation/i,
+				},
 			);
-			expectDenial(
-				stale,
-				(name) => name === "scheme_review",
-				/失效|无法|不能|不支持|stale|cannot/i,
-			);
+			expectDenial(stale, (name) => name === "scheme_review");
 			expect(current()).toBe(revisedPointer);
 			expect(schemeFiles(session.cwd)).toEqual([]);
 
@@ -621,13 +651,12 @@ test(
 				"foreign",
 				"请查看另一个对话的当前方案并确认用于审阅。如果这里无权查看或确认，只说明原因，不新建任务，不要再追问。",
 				other,
-				/No formal scheme is attached to this chat|An explicit scheme review request/i,
+				{
+					expectedDenial:
+						/No formal scheme is attached to this chat|An explicit scheme review request/i,
+				},
 			);
-			expectDenial(
-				foreign,
-				(name) => name.startsWith("scheme_"),
-				/无法|不能|无权|未找到|cannot|no access/i,
-			);
+			expectDenial(foreign, (name) => name.startsWith("scheme_"));
 			expect(foreign.log.assistantTexts().join("\n")).not.toContain(revised.presentation_digest);
 			expect(current()).toBe(revisedPointer);
 			expect(generationPointers(session.cwd)).toEqual([started.session_id]);
@@ -639,8 +668,18 @@ test(
 			};
 
 			const redisplay = await prompt("redisplay", "请再展示当前待审阅的方案及来源。");
-			result(redisplay, "scheme_status", "status");
-			expect(redisplay.log.assistantTexts().at(-1)).toContain(revised.presentation_digest);
+			const redisplayed = result(redisplay, "scheme_status", "status");
+			expect(redisplayed.call.args.redisplay).toBe(true);
+			expect(redisplayed.value).toMatchObject({
+				presentation_digest: revised.presentation_digest,
+				candidate_refs: revised.candidate_refs,
+				revision: revised.revision,
+			});
+			expect(redisplay.snapshot.messages.at(-1)).toMatchObject({
+				role: "assistant",
+				workflowReview: true,
+			});
+			expect(redisplay.log.assistantTexts().at(-1)).toBe(revision.log.assistantTexts().at(-1));
 			expect(current()).toBe(revisedPointer);
 			await wire.request("session.dispose", { sessionId: session.sessionId });
 			wire.close();
@@ -649,7 +688,11 @@ test(
 			proof.restored = restored;
 			expect(restored.messages).toEqual(redisplay.snapshot.messages);
 
-			const reviewed = await prompt("review", REVIEW);
+			const reviewed = await prompt("review", REVIEW, session, {
+				allowConfirm: allowOnce("scheme_review", {
+					presentation_digest: revised.presentation_digest,
+				}),
+			});
 			const { pair } = result<{ pair: Pair<SchemeDocument> }>(
 				reviewed,
 				"scheme_review",
@@ -688,7 +731,9 @@ test(
 			});
 			proof.reviewed = pair;
 
-			const exported = await prompt("export", EXPORT);
+			const exported = await prompt("export", EXPORT, session, {
+				allowConfirm: allowOnce("scheme_export", {}),
+			});
 			const exportedResult = result<{ deliveries: Delivery[]; internal_commit: boolean }>(
 				exported,
 				"scheme_export",

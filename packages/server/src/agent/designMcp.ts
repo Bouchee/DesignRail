@@ -7,6 +7,7 @@ import { dataDir } from "../persistence";
 import { DRAIN_GRACE_MS } from "../subprocess";
 import { createMcpConnection, type McpConnection } from "./mcp";
 import type { ToolGrant } from "./sdkTools";
+import { schemeIssues } from "./workflowJson";
 
 const schemas = {
 	design_capabilities: z.looseObject({
@@ -145,9 +146,23 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 			)
 				throw new Error("Invalid scheme MCP failure");
 			const repair = name === "scheme_apply" ? repairParameter.safeParse(data.error) : undefined;
+			const issues =
+				name === "scheme_apply" && data.reason === "blocked" && error.data.code === "invalid_design"
+					? [
+							...new Set(
+								schemeIssues(
+									z.object({ message: z.string() }).safeParse(data.error).data?.message,
+								).map((i) => i.code),
+							),
+						].slice(0, 8)
+					: [];
 			const safe: typeof data = {
 				ok: false,
-				error: repair?.success ? repair.data : error.data,
+				error: repair?.success
+					? repair.data
+					: issues.length
+						? { ...error.data, issues }
+						: error.data,
 				outcome_kind: data.outcome_kind,
 			};
 			if (Object.hasOwn(schemeOperations, name) && data.reason === "blocked")

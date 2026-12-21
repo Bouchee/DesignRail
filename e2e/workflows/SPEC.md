@@ -232,3 +232,7 @@ multi-round clarification followed by implementation and restored-conversation r
 The original Pi implementations remain in Git history. Routing, importing and clarification with
 restored-conversation recall have current SDK cases; source presence does not establish a live pass.
 No helper reads an old Pi session transcript.
+
+## Engineering approvals
+
+Use allowOnce for each expected decision in a live turn. Match the tool and the complete argument object, including the displayed version or candidate IDs when present. Treat omitted requirements labels and include_ordinary as their documented defaults of [] and false. Reject extra calls and mismatches. The harness unit suite checks this without sending model requests.

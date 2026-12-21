@@ -1,4 +1,5 @@
 import { setTimeout } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import { expect, type Page } from "@playwright/test";
 import type { WsResult } from "@thinkrail/contracts";
 import { openAppFresh } from "../../fixtures/app";
@@ -22,6 +23,22 @@ export interface TurnOptions {
 	forbid?: Signal[];
 	answer?: (call: CapturedToolCall) => unknown;
 	allowConfirm?: (call: CapturedToolCall) => boolean | undefined;
+}
+
+export function allowOnce(toolName: string, args: CapturedToolCall["args"]) {
+	let used = false;
+	const defaults =
+		toolName === "requirements_decide" ? { labels: [], include_ordinary: false } : {};
+	return (call: CapturedToolCall) => {
+		if (
+			used ||
+			call.toolName !== toolName ||
+			!isDeepStrictEqual({ ...defaults, ...call.args }, { ...defaults, ...args })
+		)
+			return false;
+		used = true;
+		return true;
+	};
 }
 
 export async function openSeededSession(

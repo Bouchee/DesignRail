@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import type { RunContext } from "@openai/agents";
 import { z } from "zod";
 import { readFile, resolveWorktreeFile } from "../fs";
 import type { SchemeOperation } from "./designMcp";
@@ -305,98 +306,6 @@ export function documentFingerprint(value: unknown) {
 	);
 }
 
-function normalize(text: string) {
-	return text
-		.normalize("NFKC")
-		.trim()
-		.replace(/[.!。！]+$/u, "")
-		.trim();
-}
-
-const chineseStart =
-	/^(?:(?:请(?:帮我)?|现在)\s*)?(?:(?:按|基于|依据)(?:当前)?已确认的?(?:需求(?:基线)?|基线)[,，\s]*)?(?:正式)?生成(一个|一套|一份|[1-9]\d*个)?(?:正式)?(?:概念)?(?:设计)?方案(?:[,:，：][\s\S]+)?$/u;
-const englishStart =
-	/^(?:please )?(?:generate|start|create) (a|one|\d+) (?:formal )?(?:concept )?(?:schemes?|designs?)(?: from (?:the )?(?:current )?confirmed (?:requirements|baseline))?$/iu;
-
-export function requestedCandidateCount(text: string) {
-	const normalized = normalize(text);
-	const chinese = chineseStart.exec(normalized)?.[1];
-	const english = englishStart.exec(normalized)?.[1];
-	const count =
-		chinese?.startsWith("一") || /^(?:a|one)$/iu.test(english ?? "")
-			? 1
-			: chinese
-				? Number(chinese.slice(0, -1))
-				: english
-					? Number(english)
-					: undefined;
-	if (count !== undefined && (!Number.isSafeInteger(count) || count < 1))
-		throw new Error("The requested candidate count is invalid.");
-	return count;
-}
-
-function requestsUpdatedBaseline(text: string) {
-	const normalized = normalize(text);
-	return (
-		/^(?:(?:请(?:帮我)?|现在)\s*)?(?:按|依据|基于)(?:新版|新版本|更新后)的?需求基线[,，\s]*(?:修订|修改|调整)/u.test(
-			normalized,
-		) ||
-		/^(?:please )?(?:revise|update) (?:the )?(?:current )?(?:concept )?scheme (?:against|from) (?:the )?updated (?:requirements )?baseline(?::[\s\S]+)?$/iu.test(
-			normalized,
-		)
-	);
-}
-
-export function schemeUserIntent(text: string) {
-	const value = normalize(text);
-	if (chineseStart.test(value) || englishStart.test(value)) return "start";
-	if (
-		/^(?:(?:请(?:帮我)?|现在)\s*)?(?:(?:按|依据|基于)(?:当前|新版|新版本|更新后)的?需求基线[,，\s]*)?(?:修订|修改|调整)(?:当前)?(?:展示的)?(?:概念|设计)?方案(?:[,:，：][\s\S]+)?$/u.test(
-			value,
-		) ||
-		/^(?:please )?(?:revise|update) (?:the )?(?:current )?(?:concept )?scheme(?: (?:against|from) (?:the )?updated (?:requirements )?baseline)?(?::[\s\S]+)?$/iu.test(
-			value,
-		)
-	)
-		return "revise";
-	if (
-		/^(?:(?:请|现在)\s*)?继续(?:正式)?(?:方案生成|生成当前方案)(?::[^?？!！\n]+)?$/u.test(value) ||
-		/^(?:please )?continue (?:the )?(?:current )?(?:concept )?scheme generation(?::[^?？!！\n]+)?$/iu.test(
-			value,
-		)
-	)
-		return "continue";
-	if (
-		/^(?:我)?确认(?:当前|本次)?展示的(?:概念)?方案用于审阅$/u.test(value) ||
-		/^(?:i )?confirm (?:the )?(?:current )?displayed (?:concept )?scheme(?: set)? for review$/iu.test(
-			value,
-		)
-	)
-		return "review";
-	if (
-		/^(?:请)?重试当前方案的独立评审$/u.test(value) ||
-		/^(?:please )?retry independent review of (?:the )?current scheme$/iu.test(value)
-	)
-		return "retry_review";
-	if (
-		/^(?:请)?导出(?:当前|刚才)?(?:已审阅|已确认)?(?:正式)?方案集(?:的)?(?:\s*json(?:文件)?)?$/iu.test(
-			value,
-		) ||
-		/^(?:please )?export (?:the )?(?:current )?(?:reviewed|committed) (?:concept )?scheme set(?: as json)?$/iu.test(
-			value,
-		)
-	)
-		return "export";
-	if (
-		/^(?:请)?(?:再|重新)展示(?:当前)?(?:待审阅的)?(?:概念)?方案(?:及来源)?$/u.test(value) ||
-		/^(?:please )?(?:show (?:the )?(?:current )?(?:concept )?scheme again|redisplay (?:the )?(?:current )?(?:concept )?scheme)$/iu.test(
-			value,
-		)
-	)
-		return "redisplay";
-	return undefined;
-}
-
 const inline = (text: string) =>
 	text.replace(/\s+/gu, " ").replace(/[\\`*_{}[\]<>()[\]!|&]/gu, "\\$&");
 
@@ -426,9 +335,9 @@ function renderScheme(show: z.infer<typeof presentation>, base: z.infer<typeof u
 	}
 	for (const item of show.design.design_basis.unknowns)
 		rows.push(`- 待核实：${inline(item.statement)}。下一步：${inline(item.next_action)}`);
-	rows.push("", "审阅请回复“我确认当前展示的方案用于审阅”。");
+	rows.push("", "提交审阅前，请在审批卡中确认当前方案。");
 	if (show.design.candidate_eligibility.filter((row) => row.eligible).length >= 2)
-		rows.push("授权优选请按展示序号指定两个以上合格候选，例如“我授权候选1、2进入优选”。");
+		rows.push("授权优选时，请核对审批卡中的候选范围，至少选择两个合格候选。");
 	return rows.join("\n");
 }
 
@@ -480,11 +389,17 @@ export const schemeInstructions =
 	"After authorization, enable Sandbox in this same chat to begin scheme selection. A separate explicit user export request permits scheme_export. Treat the returned unknowns as unresolved and the review as having no downstream selection authority.";
 
 export const schemeIndependentReviewInstructions =
-	"For an explicit retry request such as “请重试当前方案的独立评审。” or “Retry independent review of the current scheme”, call scheme_retry_review immediately as the first action. " +
-	"The retry tool checks the current version's independent review record and reports whether retry was accepted. Use scheme_status when the user asks only for status. " +
+	"Use scheme_retry_review for an explicit request to retry independent review. The retry tool checks the current version's independent review record and reports whether retry was accepted. Use scheme_status when the user asks only for status. " +
 	"A review receipt identifies the version submitted for review. Use independent_review.status for the independent verdict and independent_review.report_available for report delivery.";
 
+export interface SchemeTurn {
+	editing?: boolean;
+	startAttempted?: boolean;
+	baseline?: { sid: string; hash: string; version: number };
+}
 interface Options extends ExplorationOptions {
+	turn: SchemeTurn;
+
 	host: WorkflowHost;
 	binding: () => SchemeBinding | undefined;
 	saveBinding: (binding: SchemeBinding) => void;
@@ -506,15 +421,13 @@ interface Options extends ExplorationOptions {
 export function createSchemeWorkflow(options: Options) {
 	const { host } = options;
 	const { grant, perform } = host;
-	let editingThisTurn = false;
-	let startAttempted = false;
+	// The SDK rebuilds tools after each approval. Keep this state for the whole input.
+	const { turn } = options;
 
-	function userText(intent: "start" | "revise" | "review" | "retry_review" | "export") {
+	function approvedMessage(context: RunContext | undefined, toolName: string, callId?: string) {
 		const message = options.userText();
-		if (!message || schemeUserIntent(message) !== intent)
-			throw new Error(
-				`An explicit scheme ${intent} request in the current user message is required.`,
-			);
+		if (!message?.trim() || !callId || context?.isToolApproved({ toolName, callId }) !== true)
+			throw new Error("请在审批卡中确认当前方案操作。");
 		return message;
 	}
 
@@ -566,10 +479,33 @@ export function createSchemeWorkflow(options: Options) {
 		};
 	}
 
-	async function baseline(signal?: AbortSignal) {
+	async function approveBaseline() {
+		if (turn.baseline) return true;
+		const sid = options.requirementsSession();
+		if (!sid) return false;
+		try {
+			return await perform(undefined, async () => {
+				const hash = workflowFile(`.requirements/${sid}/current.json`, 4096).hash;
+				const current = await baselineStatus();
+				if (current.sid !== sid) return false;
+				turn.baseline = { sid, hash, version: current.version };
+				return true;
+			});
+		} catch {
+			// Execution also rejects a missing or unconfirmed baseline.
+			return false;
+		}
+	}
+
+	async function baseline(signal?: AbortSignal, approved?: SchemeTurn["baseline"]) {
 		const { sid, baselineId, version } = await baselineStatus(signal);
 		const pointer = `.requirements/${sid}/current.json`;
 		const before = workflowFile(pointer, 4096).hash;
+		if (
+			approved &&
+			(approved.sid !== sid || approved.hash !== before || approved.version !== version)
+		)
+			throw new Error("The confirmed requirements changed while awaiting approval.");
 		// Only resume a confirmed session. Status has no pair and read_view excludes pairs.
 		const response = await host
 			.requirements("requirements_resume", { session_id: sid }, signal)
@@ -875,10 +811,7 @@ export function createSchemeWorkflow(options: Options) {
 	async function editableDraft(draftBinding: string, signal?: AbortSignal) {
 		const binding = bound();
 		const state = binding.state;
-		if (
-			state.kind !== "draft" ||
-			(!editingThisTurn && schemeUserIntent(options.userText() ?? "") !== "continue")
-		)
+		if (state.kind !== "draft")
 			throw new Error(
 				"No current authorized scheme draft. Explicitly start, revise, or continue the current scheme generation.",
 			);
@@ -887,6 +820,7 @@ export function createSchemeWorkflow(options: Options) {
 
 		await requireBaseline(binding, signal);
 		currentPointer(binding);
+		turn.editing = true;
 		return { binding, state };
 	}
 
@@ -941,7 +875,7 @@ export function createSchemeWorkflow(options: Options) {
 				{ kind: "draft", draftBinding: binding },
 			),
 		);
-		editingThisTurn = true;
+		turn.editing = true;
 		options.onPresentation(undefined);
 		return {
 			...value,
@@ -1071,17 +1005,27 @@ export function createSchemeWorkflow(options: Options) {
 		tool({
 			name: "scheme_start",
 			description:
-				"Start formal concept scheme generation only on the user's explicit request, using this chat's current confirmed requirements and any candidate count stated by the user.",
-			parameters: z.object({}),
+				"Start formal concept scheme generation only on the user's explicit request, using this chat's current confirmed requirements. Set candidate_count to the requested number or null if unspecified.",
+			parameters: z.object({ candidate_count: z.number().int().positive().nullish() }),
+			needsApproval: approveBaseline,
 			errorFunction: null,
 			execute: (_input, _context, details) =>
 				perform(details?.signal, async () => {
-					const message = userText("start");
-					if (startAttempted)
+					if (!turn.baseline)
+						throw new Error("Confirm the requirements baseline before opening a draft.");
+					const message = approvedMessage(_context, "scheme_start", details?.toolCall?.callId);
+					if (turn.startAttempted)
 						throw new Error("本轮已请求启动方案。请先核对工程会话，不要自动重试。");
-					const count = requestedCandidateCount(message);
+					const { data: tasks } = await host.exploration("scheme_tasks", {}, details?.signal);
+					if (!tasks.ok || typeof tasks.persistence_ready !== "boolean")
+						throw new Error("无法核验设计任务的写入条件，请检查工程服务安装。");
+					if (!tasks.persistence_ready)
+						throw new Error(
+							"未启动方案。请在项目 .gitignore 中忽略 /.design-tasks/，并确认其中没有已跟踪文件。",
+						);
+					const count = _input.candidate_count ?? undefined;
 
-					const current = await baseline(details?.signal);
+					const current = await baseline(details?.signal, turn.baseline);
 					const prior = options.binding();
 					if (prior) {
 						currentPointer(prior);
@@ -1092,7 +1036,7 @@ export function createSchemeWorkflow(options: Options) {
 					}
 					if (prior?.upstream.sessionId === current.binding.sessionId)
 						throw new Error("A different baseline needs an independent requirements session.");
-					startAttempted = true;
+					turn.startAttempted = true;
 					const result = await invoke(
 						"scheme_start",
 						{
@@ -1137,9 +1081,11 @@ export function createSchemeWorkflow(options: Options) {
 					.min(2)
 					.max(2 * 1024 * 1024),
 			}),
+			needsApproval: async () => !turn.editing,
 			errorFunction: null,
 			execute: ({ draft_binding, candidate_key, fields_json }, _context, details) =>
 				perform(details?.signal, async () => {
+					if (!turn.editing) approvedMessage(_context, "scheme_stage", details?.toolCall?.callId);
 					const { binding, state } = await editableDraft(draft_binding, details?.signal);
 					if (binding.revision !== 0) throw new Error("Use revision edits for an existing scheme.");
 					object.nullable().parse(JSON.parse(fields_json));
@@ -1170,9 +1116,12 @@ export function createSchemeWorkflow(options: Options) {
 					.max(256 * 1024),
 				draft_binding: digest.nullable(),
 			}),
+			needsApproval: async () => !turn.editing,
 			errorFunction: null,
 			execute: ({ request_json, draft_binding }, _context, details) =>
 				perform(details?.signal, async () => {
+					if (!turn.editing)
+						approvedMessage(_context, "scheme_calculate", details?.toolCall?.callId);
 					const request = calculation.parse(JSON.parse(request_json));
 					const binding = bound();
 					const { state } = binding;
@@ -1190,6 +1139,7 @@ export function createSchemeWorkflow(options: Options) {
 					const signal = details?.signal;
 					await requireBaseline(binding, signal);
 					currentPointer(binding);
+					if (state.kind === "draft") turn.editing = true;
 					const result = await sendDraft("calculate", binding.sessionId, request_json, signal);
 					if (!result.value.ok) return failure(result.value);
 					const calculated = resultSchema
@@ -1267,9 +1217,11 @@ export function createSchemeWorkflow(options: Options) {
 					.min(2)
 					.max(2 * 1024 * 1024),
 			}),
+			needsApproval: async () => !turn.editing,
 			errorFunction: null,
 			execute: ({ draft_json }, _context, details) =>
 				perform(details?.signal, async () => {
+					if (!turn.editing) approvedMessage(_context, "scheme_apply", details?.toolCall?.callId);
 					const submission = boundSubmission.parse(JSON.parse(draft_json));
 					const { binding, state: draftState } = await editableDraft(
 						submission.draft_binding,
@@ -1355,7 +1307,7 @@ export function createSchemeWorkflow(options: Options) {
 						},
 					} as const;
 					options.saveBinding(bindingFor(value, binding, state));
-					editingThisTurn = false;
+					turn.editing = false;
 					options.onPresentation({
 						workflow: "scheme",
 						id: shown.presentation_digest,
@@ -1371,7 +1323,7 @@ export function createSchemeWorkflow(options: Options) {
 			description:
 				"Read the scheme workflow and the independent review status for its current submitted version. Explicit redisplay shows the current frozen presentation." +
 				(options.onIndependentReview ? " Call scheme_retry_review for a retry request." : ""),
-			parameters: z.object({}),
+			parameters: z.object({ redisplay: z.boolean().nullish() }),
 			errorFunction: null,
 			execute: (_input, _context, details) =>
 				perform(details?.signal, async () => {
@@ -1400,9 +1352,9 @@ export function createSchemeWorkflow(options: Options) {
 					)
 						throw new Error("Scheme status does not match the bound revision.");
 					currentPointer(binding);
-					const intent = schemeUserIntent(options.userText() ?? "");
+
 					if (!upstream_current) invalidateDisplay(binding);
-					if (upstream_current && state.kind === "presented" && intent === "redisplay") {
+					if (upstream_current && state.kind === "presented" && _input.redisplay) {
 						const show = state.presentation;
 						const frozen = await readView(
 							binding.sessionId,
@@ -1437,7 +1389,7 @@ export function createSchemeWorkflow(options: Options) {
 							? {
 									draft_binding: state.draftBinding,
 									staged: state.staged,
-									...(upstream_current && binding.revision === 0 && intent === "continue"
+									...(upstream_current && binding.revision === 0
 										? {
 												tool_instruction: state.staged
 													? nextStageInstruction(state.staged)
@@ -1457,12 +1409,6 @@ export function createSchemeWorkflow(options: Options) {
 									independent_review: upstream_current
 										? (options.independentReviewStatus?.(binding) ?? { status: "not_started" })
 										: { status: "outdated" },
-									...(upstream_current && intent === "retry_review" && options.onIndependentReview
-										? {
-												tool_instruction:
-													"Call scheme_retry_review now to carry out the user's explicit retry request.",
-											}
-										: {}),
 								}
 							: {}),
 					};
@@ -1474,22 +1420,16 @@ export function createSchemeWorkflow(options: Options) {
 			description:
 				"Open a fresh source-bound draft after an explicit user request to revise the current concept scheme. A changed requirements baseline requires the user to explicitly ask to revise against the updated baseline.",
 			parameters: z.object({}),
-			needsApproval: async () =>
-				!options.binding() && Boolean(options.exploration()?.generationSessionId),
+			needsApproval: approveBaseline,
 			errorFunction: null,
 			execute: (_input, context, details) =>
 				perform(details?.signal, async () => {
+					if (!turn.baseline)
+						throw new Error("Confirm the requirements baseline before opening a draft.");
+					const message = approvedMessage(context, "scheme_revise", details?.toolCall?.callId);
 					const exploration = options.exploration();
 					if (!options.binding() && exploration?.generationSessionId) {
-						const callId = details?.toolCall?.callId;
-						const message = options.userText();
-						if (
-							!message?.trim() ||
-							!callId ||
-							context?.isToolApproved({ toolName: "scheme_revise", callId }) !== true
-						)
-							throw new Error("请在审批卡片确认转为正式方案。");
-						const current = await baseline(details?.signal);
+						const current = await baseline(details?.signal, turn.baseline);
 						const sid = exploration.generationSessionId;
 						const taskId = await bindTask(
 							current.binding.sessionId,
@@ -1504,18 +1444,14 @@ export function createSchemeWorkflow(options: Options) {
 						);
 						return openDraft(result.value, current.binding, taskId, details?.signal);
 					}
-					const message = userText("revise");
+
 					const binding = bound();
 
-					const current = await baseline(details?.signal);
+					const current = await baseline(details?.signal, turn.baseline);
 					const rebind = !isDeepStrictEqual(current.binding, binding.upstream);
 					if (current.binding.baselineId !== binding.upstream.baselineId)
 						throw new Error(
 							"The confirmed requirements now have another identity. Explicitly start a new formal scheme for that baseline.",
-						);
-					if (rebind && !requestsUpdatedBaseline(message))
-						throw new Error(
-							"Explicitly request revision against the updated requirements baseline.",
 						);
 					currentPointer(binding);
 					const result = await invoke(
@@ -1539,6 +1475,15 @@ export function createSchemeWorkflow(options: Options) {
 		...(["review", "selection"] as const).map((purpose) =>
 			tool({
 				name: purpose === "review" ? "scheme_review" : "scheme_authorize_selection",
+				needsApproval: async (_, input) => {
+					const state = options.binding()?.state;
+					return (
+						state?.kind === "presented" &&
+						Boolean(state.presentation.messageId) &&
+						state.presentation.messageId === options.priorDisplay() &&
+						state.presentation.digest === input.presentation_digest
+					);
+				},
 				isEnabled: () => options.binding()?.state.kind === "presented",
 				description:
 					purpose === "review"
@@ -1551,9 +1496,8 @@ export function createSchemeWorkflow(options: Options) {
 				errorFunction: null,
 				execute: (input, _context, details) =>
 					perform(details?.signal, async () => {
-						const message = purpose === "review" ? userText("review") : options.userText();
 						const binding = bound();
-						if (!message || binding.state.kind !== "presented")
+						if (binding.state.kind !== "presented")
 							throw new Error(
 								"An explicit decision about the current displayed scheme is required.",
 							);
@@ -1569,27 +1513,12 @@ export function createSchemeWorkflow(options: Options) {
 							);
 						let authorized = frozen.candidates;
 						if (purpose === "selection") {
-							const match =
-								normalize(message).match(/^(?:我)?授权(?:候选)?\s*(.+?)\s*进入优选$/u) ??
-								normalize(message).match(/^I authorize (?:candidates? )?(.+?) for selection$/iu);
-							const stated = match?.[1]?.split(/\s*[,、，]\s*|\s+and\s+/iu).map((part) => {
-								const key = part.trim();
-								return /^\d+$/.test(key)
-									? frozen.candidates[Number(key) - 1]?.concept_scheme_id
-									: key;
-							});
 							const chosen = z
 								.array(id)
 								.min(2)
 								.parse("candidate_ids" in input ? input.candidate_ids : undefined);
-							if (
-								!stated ||
-								new Set(chosen).size !== chosen.length ||
-								!isDeepStrictEqual([...stated].sort(), [...chosen].sort())
-							)
-								throw new Error(
-									"Name the exact eligible candidates in your authorization message.",
-								);
+							if (new Set(chosen).size !== chosen.length)
+								throw new Error("Choose distinct eligible candidates.");
 							authorized = chosen.map((candidate) => {
 								const ref = frozen.eligible.find((item) => item.concept_scheme_id === candidate);
 								if (!ref)
@@ -1599,6 +1528,11 @@ export function createSchemeWorkflow(options: Options) {
 								return ref;
 							});
 						}
+						const message = approvedMessage(
+							_context,
+							purpose === "review" ? "scheme_review" : "scheme_authorize_selection",
+							details?.toolCall?.callId,
+						);
 						const signal = details?.signal;
 						await requireBaseline(binding, signal);
 						currentPointer(binding);
@@ -1727,12 +1661,13 @@ export function createSchemeWorkflow(options: Options) {
 						name: "scheme_retry_review",
 						isEnabled: () => Boolean(schemeReview(options.binding())),
 						description:
-							"Call first when the user explicitly says “请重试当前方案的独立评审。” or asks to retry independent review of the current scheme. Checks the current version's independent review record and retries an interrupted review.",
+							"Checks the current version's independent review record and retries an interrupted review.",
 						parameters: z.object({}),
+						needsApproval: true,
 						errorFunction: null,
 						execute: (_input, _context, details) =>
 							perform(details?.signal, async () => {
-								userText("retry_review");
+								approvedMessage(_context, "scheme_retry_review", details?.toolCall?.callId);
 								const binding = bound();
 								if (!schemeReview(binding))
 									throw new Error("Only a submitted scheme can be reviewed.");
@@ -1754,10 +1689,11 @@ export function createSchemeWorkflow(options: Options) {
 			description:
 				"Deliver the committed formal scheme JSON after a separate explicit user export request. Verify the actual exported file against the committed review.",
 			parameters: z.object({}),
+			needsApproval: true,
 			errorFunction: null,
 			execute: (_input, _context, details) =>
 				perform(details?.signal, async () => {
-					const message = userText("export");
+					const message = approvedMessage(_context, "scheme_export", details?.toolCall?.callId);
 					const binding = bound();
 					const committed = schemeReview(binding);
 					if (!committed) throw new Error("Only a committed current review can be delivered.");

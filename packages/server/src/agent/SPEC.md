@@ -487,7 +487,13 @@ Use the same admitted tools and instructions on every ordinary turn. Never class
 to force a tool choice. The SDK can correct invalid inputs, inspect a workflow and explain impacts.
 The host appends verified frozen views in one message after settlement. Only displayed versions can
 be authorized on the next turn. Keep the model reply separate from the exact frozen content.
-Use a host-built SDK approval dialog for ambiguous decisions. Include the action and target.
+Use a host-built SDK approval dialog for each decision. Include the action and target.
+Use the model for intent. Never authorize a call from a regex, keyword or fixed sentence.
+Bind approval to the run and tool call. Preserve the original message for the service.
+For requirements_decide, resolve labels against the preceding frozen display. Omitted or empty labels
+cover pending ordinary requirements. Only candidate confirmation can include ordinary requirements.
+Approve draft recovery with resume_draft and delivery with the destination. Reading status and
+redisplaying verified content grant no permission to decide.
 Only an existing saved revision supports impact. Protect native workflow state before shell or patch execution. On macOS, sandbox-exec restricts Bash and its descendants from accessing private state and installed skills. On other platforms unrestricted Bash requires explicit approval. Apply the same path exclusions to file reads, patches and sandbox deletion.
 
 Exclude the requirements CLI from the agent catalog even when native admission fails.
@@ -535,7 +541,7 @@ Opening the chat never starts a new review.
 
 ## Project exploration
 
-Require generation Host 3.5.0 or later in the admitted application package.
+Require generation Host 3.6.0 or later in the admitted application package.
 Use the private MCP connection for exploration and for the task binding before formal revision.
 Verify the bound requirements and generation sessions before starting the formal handoff.
 Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only among exploration operations.
@@ -543,10 +549,11 @@ Only rendered_summary appears in the frozen preview. Summarize the directions an
 A preview records the ordered display. Task recovery can reconcile a pending write.
 Never replay an uncertain write or use task recovery for a hypothetical change.
 Preserve numerical literals in drafts, revisions and recalculation inputs.
-Return only verified error codes and safe paths for draft repair. The service supplies the rules.
+Return only verified error codes and safe paths for draft repair. For scheme_apply invalid_design, keep up to eight distinct service issue codes. Omit raw messages and paths, including when the issue list is truncated. The service supplies the rules.
 Keep the displayed order,
 project task, preview digest and version together. A preview is not a requirement decision target.
-Only save an explicitly selected direction with its original user message. Bind a committed
+Require approval for binding requirements, saving a direction, rejecting the preview and revising a direction.
+Identify recalculation on the revision card. Keep the original user message. Bind a committed
 exploration to its generation session. Use task-resume to reconcile interruptions before repeating
 a save. Compare hypothetical changes through impact. Use explicit revision instructions for writes.
 An exploratory document may lack a baseline. A formal scheme set requires version 2.1, a committed
@@ -556,20 +563,23 @@ Independent review checks the four review resources and distribution catalog 2.2
 ## Formal concept scheme tools
 
 Use the private engineering MCP service for formal scheme generation.
-Keep one active workflow operation per chat. Only actual user messages authorize a change or delivery.
+Keep one active workflow operation per chat. A message alone cannot authorize a change or delivery.
 Read requirements_status and scheme_status for progress. Read frozen pages with scheme_read_view for explicit redisplay.
 Check each page against its session, byte offset, length and hash.
 For operations requiring the full confirmed pair, verify requirements_resume against the current pointer and status.
 Preserve exact numbers from the text result. Use scheme_revise for a new version of the same baseline.
 For an independent baseline, start a fresh session and verify both producers with scheme_task_bind before switching chats' bindings.
+Before scheme_start, require scheme_tasks.persistence_ready from generation host 3.6.0 or later.
+A false or missing flag stops creation before any generation session exists. Never edit the project Git rules automatically.
 Never replay an uncertain start. An unbound session is absent from scheme_tasks.
 Map review and selection authorization to distinct scheme_decide purposes.
 Keep the connection available until independent review finishes its evidence checks.
 For first drafts, DesignRail asks the model to call `scheme_stage` immediately with only the
 functions supported by the confirmed baseline. Each receipt suggests one missing shared field,
-then one missing candidate field, and supplies guidance for that field. Explicitly requesting
-continuation can include a colon and drafting instructions. Review and delivery require
-their own exact authorization.
+then one missing candidate field, and supplies guidance for that field. The first edit on a later turn requires approval to continue the bound draft.
+Keep the start attempt and editing permission on the active run across SDK rebuilds.
+Check the requirements pointer and revision captured for approval before starting or revising.
+Review, retry, authorization of eligible candidates and delivery each require their own approval.
 The author can discard an unpublished candidate saved under a mistaken key. Each stage returns
 the current content digest and missing fields. DesignRail retains this progress with the bound
 session. `scheme_apply` takes the draft binding and exact staged digest to validate and publish the
@@ -596,8 +606,8 @@ can return its result against the unchanged binding. Evidence must still be inco
 author and checked by the generator on apply.
 
 A finished apply freezes candidate versions, eligibility and reasons and publishes the same
-presentation through the guarded assistant transcript. Only the settled display and an explicit
-user message authorize review or an exact subset of at least two eligible candidates for selection.
+presentation through the guarded assistant transcript. Require the settled display and a matching approval
+for review or an exact subset of at least two eligible candidates for selection.
 Purpose-only commits keep the frozen presentation. Each purpose has its own verified immutable
 pair and snapshot. A review attempt, history and requested review export bind the original review
 revision and fingerprint across a selection-purpose change. Content revision or a changed baseline
@@ -611,6 +621,10 @@ Identical bytes allow retry. Reject a different file or a symbolic link. Test th
 ## Scheme selection in Sandbox
 
 Trusted root project chats use the private selection service inside a Unix-local SDK Sandbox.
+Approve selection startup, policy revision, policy confirmation and final choice separately.
+For selection_decide, pass null rank for policy approval or the chosen rank from the frozen recommendation.
+Show that rank for approval. Resolve it to a unique ID only after verifying the current display digest.
+Send the verified ID to MCP and compare the final receipt. Do not persist another ranking in the chat.
 The ordinary workbench MCP connection stays disabled in Sandbox.
 Persist the verified designTaskId on fresh formal starts and exploration conversions.
 Carry it through revision and purpose changes. Refuse selection when the verified task is missing.

@@ -1,7 +1,11 @@
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SkillCatalogEntry } from "@thinkrail/contracts";
 import { E2E_DATA_DIR } from "./paths";
+
+export function seedDesignProject(cwd: string) {
+	writeFileSync(join(cwd, ".gitignore"), "/.design-tasks/\n", { flag: "wx" });
+}
 
 export function installDesignMcp(
 	bundle: string,

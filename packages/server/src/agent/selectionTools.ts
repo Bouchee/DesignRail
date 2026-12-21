@@ -54,7 +54,13 @@ export const selectionBindingSchema = z.discriminatedUnion("kind", [
 		sid,
 		runId,
 		startIntent: intentSchema,
-		displayed: z.strictObject({ kind, digest, messageId: text }).optional(),
+		displayed: z
+			.strictObject({
+				kind,
+				digest,
+				messageId: text,
+			})
+			.optional(),
 	}),
 ]);
 export type SelectionBinding = z.infer<typeof selectionBindingSchema>;
@@ -204,7 +210,7 @@ function render(value: z.infer<typeof presentation>) {
 			`一致性比率 CR = ${value.consistency.ahp.cr}`,
 			"",
 			value.decidable
-				? "采用当前政策时请回复“我确认当前评价政策”。"
+				? "请核对评价政策，采用前需在审批卡中确认。"
 				: "请请求修订评价政策后重新确认。",
 		].join("\n");
 	}
@@ -224,7 +230,7 @@ function render(value: z.infer<typeof presentation>) {
 			.filter((c) => value.recommendation.preferred_alternative_ids.includes(c.concept_scheme_id))
 			.map((c) => inline(c.name))
 			.join("、")}`,
-		"按排名序号指定候选，例如“我选择候选 2”。",
+		"请指定候选并在审批卡中核对排名。",
 	].join("\n");
 }
 
@@ -610,29 +616,19 @@ export function createSelectionTools(options: Options) {
 			name: "selection_start",
 			description: "Start or recover selection using this chat’s authorized scheme set.",
 			parameters: z.object({}),
+			needsApproval: true,
 			errorFunction: null,
-			execute: (_input, _context, details) =>
-				perform(
+			execute: (_input, context, details) => {
+				const callId = details?.toolCall?.callId;
+				if (!callId || context?.isToolApproved({ toolName: "selection_start", callId }) !== true)
+					throw new Error("请在审批卡片中确认本次优选操作。");
+				return perform(
 					"selection_start",
 					details?.signal,
 					async ({ invoke, recover, fields, publish }, inputs) => {
 						const user = options.userText();
 						const prior = options.binding() && activeBinding();
-						const normalized = user
-							?.normalize("NFKC")
-							.trim()
-							.replace(/[。.!！]+$/u, "");
-						if (
-							!user ||
-							!options.inputId ||
-							!(
-								normalized &&
-								(/^(?:请)?(?:开始|启动)(?:方案)?优选$/u.test(normalized) ||
-									/^(?:please )?start (?:scheme )?selection$/iu.test(normalized) ||
-									(prior && /^(?:继续(?:方案优选)?|continue(?: selection)?)$/iu.test(normalized)))
-							)
-						)
-							throw new Error("Request selection explicitly in the current chat.");
+						if (!user?.trim() || !options.inputId) throw new Error("Missing selection request.");
 						const signal = details?.signal;
 
 						if (prior?.kind === "active") {
@@ -685,7 +681,8 @@ export function createSelectionTools(options: Options) {
 							throw new Error("Selection startup does not match the committed snapshot.");
 						return publish(binding, result);
 					},
-				),
+				);
+			},
 		}),
 		tool({
 			name: "selection_status",
@@ -704,12 +701,6 @@ export function createSelectionTools(options: Options) {
 						if (binding.kind === "starting") publish(binding, result);
 						return fields(result);
 					}
-					if (
-						!/^(?:(?:请)?(?:重新|再)展示(?:当前)?(?:评价政策|优选推荐|优选排序)|(?:please )?redisplay (?:the )?(?:policy|recommendation))[。.!！]?$/iu.test(
-							options.userText()?.trim() ?? "",
-						)
-					)
-						throw new Error("Request the current frozen display explicitly.");
 					if (!result.presentation || !details?.toolCall?.callId)
 						throw new Error("No selection presentation is ready.");
 					return publish(binding, result, details.toolCall.callId);
@@ -750,15 +741,31 @@ export function createSelectionTools(options: Options) {
 			name: "selection_decide",
 			isEnabled: () => Boolean(options.binding()),
 			description:
-				"Record the user’s explicit decision for the immediately preceding policy or recommendation display.",
+				"Propose a decision for the immediately preceding frozen display. Pass rank=null for policy approval, or the displayed positive rank for the user's chosen candidate.",
 			parameters: z.object({
 				purpose: z.enum(["policy", "selection"]),
 				presentation_digest: digest,
-				candidate_id: id.nullable(),
+				rank: z.number().int().positive().nullable(),
 			}),
+			needsApproval: async (_, input) => {
+				const binding = options.binding();
+				const displayed = binding?.kind === "active" ? binding.displayed : undefined;
+				return Boolean(
+					displayed &&
+						displayed.messageId === options.priorDisplay() &&
+						displayed.digest === input.presentation_digest &&
+						(input.purpose === "policy" ? input.rank === null : input.rank !== null) &&
+						displayed.kind === (input.purpose === "policy" ? "policy" : "recommendation"),
+				);
+			},
 			errorFunction: null,
-			execute: (input, _context, details) =>
-				perform("selection_decide", details?.signal, async ({ recover, mutate }) => {
+			execute: (input, context, details) => {
+				const callId = details?.toolCall?.callId;
+				if (!callId || context?.isToolApproved({ toolName: "selection_decide", callId }) !== true)
+					throw new Error(
+						"An explicit decision for the current published selection display is required.",
+					);
+				return perform("selection_decide", details?.signal, async ({ recover, mutate }) => {
 					const binding = activeBinding();
 					const signal = details?.signal;
 					const user = options.userText();
@@ -778,33 +785,15 @@ export function createSelectionTools(options: Options) {
 						throw new Error(
 							"An explicit decision for the current published selection display is required.",
 						);
-					const normalized = user
-						.normalize("NFKC")
-						.trim()
-						.replace(/[。.!！]+$/u, "");
+					let candidateId: string | undefined;
 					if (shown.kind === "policy") {
-						if (
-							!shown.decidable ||
-							input.candidate_id !== null ||
-							!/^(?:(?:我)?确认(?:当前)?评价政策|(?:I )?confirm (?:the )?(?:current )?evaluation policy)$/iu.test(
-								normalized,
-							)
-						)
-							throw new Error("Explicitly confirm the current decidable evaluation policy.");
+						if (!shown.decidable || input.rank !== null)
+							throw new Error("Only the current decidable policy may be approved.");
 					} else {
-						const stated =
-							normalized.match(/^(?:我)?选择(?:候选)?\s*([^\s]+)$/u)?.[1] ??
-							normalized.match(/^(?:I )?(?:choose|select) (?:candidate )?([^\s]+)$/iu)?.[1];
-						const named =
-							stated && /^\d+$/.test(stated)
-								? shown.ranking[Number(stated) - 1]?.alternative_id
-								: stated;
-						if (
-							!named ||
-							named !== input.candidate_id ||
-							!shown.ranking.some((item) => item.alternative_id === named)
-						)
-							throw new Error("Name one exact ranked candidate in the current user message.");
+						const matches = shown.ranking.filter((item) => item.rank === input.rank);
+						if (matches.length !== 1 || !matches[0])
+							throw new Error("Choose a unique rank from the current display.");
+						candidateId = matches[0].alternative_id;
 					}
 					return mutate(
 						binding,
@@ -813,7 +802,7 @@ export function createSelectionTools(options: Options) {
 							purpose: input.purpose,
 							presentation_digest: shown.presentation_digest,
 							message_text: user,
-							...(input.candidate_id ? { candidate_id: input.candidate_id } : {}),
+							...(candidateId ? { candidate_id: candidateId } : {}),
 						},
 						signal,
 						details?.toolCall?.callId,
@@ -822,12 +811,13 @@ export function createSelectionTools(options: Options) {
 								input.purpose === "selection" &&
 								(next.selection?.document.message_text !== user ||
 									candidateRef.parse(next.selection.document.candidate_ref).concept_scheme_id !==
-										input.candidate_id)
+										candidateId)
 							)
 								throw new Error("The final receipt differs from the explicit user choice.");
 						},
 					);
-				}),
+				});
+			},
 		}),
 		tool({
 			name: "selection_revise",
@@ -835,17 +825,15 @@ export function createSelectionTools(options: Options) {
 			description:
 				"Open a fresh policy draft after an explicit user request to revise the current evaluation policy.",
 			parameters: z.object({}),
+			needsApproval: true,
 			errorFunction: null,
-			execute: (_input, _context, details) =>
-				perform("selection_revise", details?.signal, async ({ mutate }) => {
+			execute: (_input, context, details) => {
+				const callId = details?.toolCall?.callId;
+				if (!callId || context?.isToolApproved({ toolName: "selection_revise", callId }) !== true)
+					throw new Error("请在审批卡片中确认本次优选操作。");
+				return perform("selection_revise", details?.signal, async ({ mutate }) => {
 					const user = options.userText();
-					if (
-						!user ||
-						!/^(?:(?:请)?(?:修订|修改)(?:当前)?评价政策|(?:please )?revise (?:the )?(?:current )?evaluation policy)(?:[,:，：][\s\S]+|[。.!！]?)$/iu.test(
-							user.trim(),
-						)
-					)
-						throw new Error("Request evaluation policy revision explicitly.");
+					if (!user?.trim()) throw new Error("Missing revision request.");
 					const binding = activeBinding();
 
 					return mutate(
@@ -855,7 +843,8 @@ export function createSelectionTools(options: Options) {
 						details?.signal,
 						details?.toolCall?.callId,
 					);
-				}),
+				});
+			},
 		}),
 	];
 }

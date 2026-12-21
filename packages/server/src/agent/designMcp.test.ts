@@ -86,6 +86,7 @@ test.skipIf(!data)(
 			}
 			const tasks = await host.perform(undefined, () => host.exploration("scheme_tasks", {}));
 			expect(tasks.data.tasks).toEqual([]);
+			expect(tasks.data.persistence_ready).toBe(true);
 			expect(readdirSync(cwd)).toEqual([]);
 			const disabled = createWorkflowHost(grant, skills);
 			await expect(disabled.readDesign("design_capabilities")).rejects.toThrow("unavailable");
@@ -215,6 +216,38 @@ test("exploration preserves incomplete saves and strips private diagnostics", ()
 	]) {
 		expect(() => decodeDesignResult("scheme_preview", packet(value))).toThrow();
 	}
+});
+
+test("formal validation returns distinct service codes without draft values, paths or raw messages", () => {
+	const decode = (message: string) => {
+		const data = {
+			ok: false,
+			reason: "blocked",
+			outcome_kind: "blocked",
+			error: { code: "invalid_design", message },
+		};
+		return decodeDesignResult("scheme_apply", {
+			content: [{ type: "text", text: JSON.stringify(data) }],
+			structuredContent: data,
+			isError: true,
+		});
+	};
+	const issue = { code: "MISSING_REFERENCE", message: "private-value", path: "/private/file" };
+	const result = decode(
+		JSON.stringify([
+			issue,
+			issue,
+			{ ...issue, code: "UNKNOWN_UNIT" },
+			{ ...issue, code: "bad /private" },
+		]),
+	);
+	expect(result.data.error).toEqual({
+		code: "invalid_design",
+		issues: ["MISSING_REFERENCE", "UNKNOWN_UNIT"],
+	});
+	expect(result.raw).not.toContain("private");
+	for (const message of ["invalid input", "{}", "[null]", "[{", "[]"])
+		expect(decode(message).data.error).toEqual({ code: "invalid_design" });
 });
 
 test("formal scheme results keep precise values and expose only verified repair identifiers", () => {

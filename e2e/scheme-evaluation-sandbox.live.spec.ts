@@ -2,10 +2,10 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { resetApp } from "./fixtures/app";
-import { assertDesignSkillsReady, installDesignMcp } from "./fixtures/designMcp";
+import { assertDesignSkillsReady, installDesignMcp, seedDesignProject } from "./fixtures/designMcp";
 import { E2E_DATA_DIR } from "./fixtures/paths";
 import { E2eWire } from "./fixtures/wire";
-import { openSeededSession } from "./workflows/harness";
+import { allowOnce, driveTurn, openSeededSession, type TurnOptions } from "./workflows/harness";
 
 const skillNames = [
 	"requirements-workflow-host",
@@ -34,7 +34,7 @@ test("a fresh chat calculates two candidates and commits a user choice through S
 	const wire = await E2eWire.connect();
 	try {
 		installDesignMcp(distribution, skillNames, installed);
-		const { workspaceId, sessionId } = await openSeededSession(page, wire, "empty");
+		const { workspaceId, sessionId } = await openSeededSession(page, wire, seedDesignProject);
 		const skillsState = await wire.request("skills.state", { workspaceId });
 		assertDesignSkillsReady(skillsState, [
 			"requirements-workflow-host",
@@ -42,29 +42,26 @@ test("a fresh chat calculates two candidates and commits a user choice through S
 			"scheme-selection-workflow-host",
 		]);
 		const query = { sessionId, workspaceId };
-		async function send(message: string) {
-			const previous = (await wire.request("session.getMessages", query)).summary.state?.completion
-				?.completionId;
-			await wire.request(
-				"session.prompt",
-				{ sessionId, messageId: crypto.randomUUID(), text: message },
-				180_000,
+		async function send(message: string, allowConfirm?: TurnOptions["allowConfirm"]) {
+			const { snapshot: state, failure } = await driveTurn(
+				wire,
+				query,
+				message,
+				allowConfirm ? { allowConfirm } : {},
 			);
-			await expect
-				.poll(
-					async () => {
-						const { summary } = await wire.request("session.getMessages", query);
-						const completion = summary.state?.completion;
-						return !summary.isStreaming && !!completion && completion.completionId !== previous;
-					},
-					{ timeout: 180_000 },
-				)
-				.toBe(true);
-			const state = await wire.request("session.getMessages", query);
-			expect(state.summary.state?.completion?.outcome).toBe("succeeded");
+			expect(failure).toBeNull();
 			const user = state.messages.findLastIndex((item) => item.role === "user");
 			expect(user).toBeGreaterThanOrEqual(0);
 			return state.messages.slice(user + 1);
+		}
+		function review(messages: Awaited<ReturnType<typeof send>>) {
+			const message = messages.at(-1);
+			if (message?.role !== "assistant" || !message.workflowReview)
+				throw new Error("Missing frozen review");
+			return message.content
+				.filter((block) => block.type === "text")
+				.map((block) => block.text)
+				.join("");
 		}
 		function result(messages: Awaited<ReturnType<typeof send>>, name: string) {
 			const tool = messages.findLast(
@@ -77,12 +74,21 @@ test("a fresh chat calculates two candidates and commits a user choice through S
 			return JSON.parse(content.text) as unknown;
 		}
 
-		await send(
+		const brief = await send(
 			"设计一种旋转驱动机构。稳态输出机械功率不超过 15 W。请准备并展示需求基线，供我确认。将功率上限记录为可核验的数值硬约束，单位 W，判据为“稳态输出机械功率不超过 15 W”。",
 		);
-		result(await send("我确认当前展示的需求。"), "requirements_decide");
+		const { presentation_id } = result(brief, "requirements_apply") as { presentation_id: string };
+		expect(presentation_id).toBeTruthy();
+		result(
+			await send(
+				"我确认当前展示的需求。",
+				allowOnce("requirements_decide", { decision: "confirm", presentation_id }),
+			),
+			"requirements_decide",
+		);
 		const designed = await send(
 			"请生成2个正式概念方案：电机直接驱动采用 2 N·m、5 rad/s、3 kg。电机经齿轮减速驱动采用 1 N·m、12 rad/s、2 kg。用 torque、omega、mass 作为语义键。对每个暂存候选用 scheme_calculate 计算稳态输出功率，把真实 result_ref 绑定到对应分析，并提交冻结展示。",
+			allowOnce("scheme_start", { candidate_count: 2 }),
 		);
 		const { presentation: frozen } = result(designed, "scheme_apply") as {
 			presentation: {
@@ -104,33 +110,88 @@ test("a fresh chat calculates two candidates and commits a user choice through S
 			).length,
 		).toBeGreaterThanOrEqual(2);
 		const ids = frozen.candidate_refs.map((row) => row.concept_scheme_id);
-		result(await send("我确认当前展示的方案用于审阅。"), "scheme_review");
-		await send("请重新展示当前方案");
-		result(await send(`我授权候选 ${ids.join("、")} 进入优选`), "scheme_authorize_selection");
+		result(
+			await send(
+				"我确认当前展示的方案用于审阅。",
+				allowOnce("scheme_review", { presentation_digest: frozen.presentation_digest }),
+			),
+			"scheme_review",
+		);
+		const redisplay = await send("请重新展示当前方案");
+		expect(result(redisplay, "scheme_status")).toMatchObject({
+			state: "presented",
+			presentation_digest: frozen.presentation_digest,
+			candidate_refs: frozen.candidate_refs,
+		});
+		expect(review(redisplay)).toBe(review(designed));
+		result(
+			await send(
+				`我授权候选 ${ids.join("、")} 进入优选`,
+				allowOnce("scheme_authorize_selection", {
+					presentation_digest: frozen.presentation_digest,
+					candidate_ids: ids,
+				}),
+			),
+			"scheme_authorize_selection",
+		);
 		await wire.request("session.setSandbox", { sessionId, enabled: true });
-		result(await send("开始方案优选"), "selection_start");
+		result(await send("开始方案优选", allowOnce("selection_start", {})), "selection_start");
 		const proposed = await send(
 			"请提交评价政策。用 torque（N·m，效益型）和 mass（kg，成本型）作指标。以用户已确认的设计目标为来源。给出成对比较提议并展示政策供我确认。",
 		);
 		const { presentation: policy } = result(proposed, "selection_apply") as {
-			presentation: { presentation_digest: string; kind: string };
+			presentation: {
+				presentation_digest: string;
+				kind: string;
+				policy_definition: { criteria: { name: string }[] };
+			};
 		};
 		expect(policy.kind).toBe("policy");
 		expect(policy.presentation_digest).toMatch(digest);
-		expect(JSON.stringify(proposed.at(-1))).toContain(policy.presentation_digest);
-		const ranked = await send("我确认当前评价政策");
+		const policyReview = review(proposed).replaceAll("\\", "");
+		expect(policyReview).toContain("### 方案优选政策");
+		expect(policy.policy_definition.criteria).toHaveLength(2);
+		for (const criterion of policy.policy_definition.criteria)
+			expect(policyReview).toContain(criterion.name.replace(/\s+/gu, " "));
+		const ranked = await send(
+			"我确认当前评价政策",
+			allowOnce("selection_decide", {
+				purpose: "policy",
+				presentation_digest: policy.presentation_digest,
+				rank: null,
+			}),
+		);
 		const { presentation: recommendation } = result(ranked, "selection_decide") as {
 			presentation: {
 				presentation_digest: string;
-				ranking: { alternative_id: string }[];
+				ranking: { alternative_id: string; rank: number }[];
+				candidates: { concept_scheme_id: string; name: string }[];
 			};
 		};
 		expect(recommendation.presentation_digest).toMatch(digest);
 		expect(recommendation.ranking).toHaveLength(2);
-		expect(JSON.stringify(ranked.at(-1))).toContain(recommendation.presentation_digest);
-		const choice = recommendation.ranking.at(-1)?.alternative_id;
-		if (!choice) throw new Error("Missing ranked candidate");
-		const complete = await send(`我选择候选 ${choice}`);
+		const rankingReview = review(ranked).replaceAll("\\", "");
+		expect(rankingReview).toContain("### 方案优选排序");
+		expect(recommendation.ranking.map((row) => row.alternative_id).sort()).toEqual([...ids].sort());
+		for (const row of recommendation.ranking) {
+			const line = rankingReview.split("\n").find((line) => line.startsWith(`${row.rank}. `));
+			const candidate = recommendation.candidates.find(
+				(c) => c.concept_scheme_id === row.alternative_id,
+			);
+			expect(candidate).toBeDefined();
+			expect(line).toContain(candidate?.name.replace(/\s+/gu, " "));
+		}
+		const last = recommendation.ranking.at(-1);
+		const choice = last?.alternative_id;
+		if (!last || !choice) throw new Error("Missing ranked candidate");
+		const complete = await send(
+			`我选择排名第 ${last.rank} 项`,
+			allowOnce("selection_decide", {
+				purpose: "selection",
+				presentation_digest: recommendation.presentation_digest,
+				rank: last.rank,
+			}),
+		);
 		expect(result(complete, "selection_decide")).toMatchObject({
 			phase: "completed",
 			selection: {

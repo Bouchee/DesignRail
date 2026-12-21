@@ -21,6 +21,7 @@ import { assertDesignSkillsReady, installDesignMcp } from "../fixtures/designMcp
 import { E2E_DATA_DIR, E2E_WORKFLOW_WORKSPACES_PREFIX } from "../fixtures/paths";
 import type { E2eWire } from "../fixtures/wire";
 import {
+	allowOnce,
 	answerImportQuestions,
 	answerResumeQuestion,
 	checkBudget,
@@ -568,6 +569,30 @@ function routedLog(): EventLog {
 	log.push(turnEnd());
 	return log;
 }
+
+test("approvals allow the expected operation and exact target only once", () => {
+	const call = {
+		toolName: "scheme_review",
+		args: { presentation_digest: "current" },
+		toolCallId: "one",
+	};
+	const allow = allowOnce(call.toolName, call.args);
+	expect(allow({ ...call, toolName: "scheme_export" })).toBe(false);
+	expect(allow({ ...call, args: { presentation_digest: "stale" } })).toBe(false);
+	expect(allow({ ...call, args: { ...call.args, extra: true } })).toBe(false);
+	expect(allow(call)).toBe(true);
+	expect(allow({ ...call, toolCallId: "two" })).toBe(false);
+});
+
+test("requirements approval accepts explicit defaults but rejects broader targets", () => {
+	const args = { presentation_id: "current", decision: "confirm" };
+	const allow = allowOnce("requirements_decide", args);
+	const call = { toolName: "requirements_decide", toolCallId: "test" };
+	expect(allow({ ...call, args: { ...args, include_ordinary: true } })).toBe(false);
+	expect(allow({ ...call, args: { ...args, labels: ["候选1.1"] } })).toBe(false);
+	expect(allow({ ...call, args: { ...args, labels: [], include_ordinary: false } })).toBe(true);
+	expect(allow({ ...call, args })).toBe(false);
+});
 
 test("EventLog: tool calls, skill reads, turn count", () => {
 	const log = routedLog();

@@ -41,3 +41,21 @@ export function inlineObject(raw: string) {
 		throw new Error("Use a JSON object with losslessly transferable numbers");
 	}
 }
+
+// The scheme host serializes a bounded issue list inside error.message or missing[0].
+export function schemeIssues(raw: unknown) {
+	if (typeof raw !== "string") return [];
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(raw);
+	} catch {
+		return [];
+	}
+	if (!Array.isArray(parsed)) return [];
+	return parsed.flatMap((value) => {
+		const item = z
+			.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/), path: z.string() })
+			.safeParse(value);
+		return item.success ? [item.data] : [];
+	});
+}

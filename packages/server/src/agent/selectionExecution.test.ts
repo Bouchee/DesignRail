@@ -268,7 +268,9 @@ test.skipIf(process.platform === "win32")(
 				command,
 				`#!${python}
 import os,time
-if os.fork()==0: open("child","w").write(str(os.getpid()))
+if os.fork()==0:
+    with open("child.tmp","w") as f: f.write(str(os.getpid()))
+    os.replace("child.tmp","child")
 time.sleep(30)
 `,
 				{ mode: 0o700 },
@@ -303,6 +305,7 @@ time.sleep(30)
 				const deadline = Date.now() + 3_000;
 				while (!existsSync(marker) && Date.now() < deadline) await Bun.sleep(20);
 				const child = Number(readFileSync(marker, "utf8"));
+				expect(child).toBeGreaterThan(1);
 				if (!first.sessionId) throw new Error("Supervisor exited before EOF probe");
 				connection?.destroy();
 				let reply: string;

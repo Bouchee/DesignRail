@@ -2,11 +2,22 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import { assertDesignSkillsReady, installDesignMcp } from "../fixtures/designMcp";
+import {
+	assertDesignSkillsReady,
+	installDesignMcp,
+	seedDesignProject,
+} from "../fixtures/designMcp";
 import { gitText } from "../fixtures/git";
 
 import { E2eWire } from "../fixtures/wire";
-import { driveTurn, type EventLog, openSeededSession, type WorkflowSession } from "./harness";
+import {
+	allowOnce,
+	driveTurn,
+	type EventLog,
+	openSeededSession,
+	type TurnOptions,
+	type WorkflowSession,
+} from "./harness";
 
 const BRIEF =
 	"设计一台用于在常温车间搬运纸箱的手推车。\n额定载荷为 80 kg。\n整车最大宽度为 600 mm。\n";
@@ -228,6 +239,7 @@ test(
 		try {
 			installDesignMcp(distribution, SKILLS, installed);
 			const session = await openSeededSession(page, wire, (cwd) => {
+				seedDesignProject(cwd);
 				writeFileSync(join(cwd, "design-brief.md"), BRIEF);
 			});
 			proof.session = session;
@@ -238,10 +250,14 @@ test(
 				target: WorkflowSession,
 				step: string,
 				message: string,
-				expectedDenial?: RegExp,
+				{
+					expectedDenial,
+					...approval
+				}: Pick<TurnOptions, "allowConfirm"> & { expectedDenial?: RegExp } = {},
 			) => {
 				const requestOffset = sentRequests(ledger).length;
 				const result = await driveTurn(wire, target, message, {
+					...approval,
 					budget: { maxMs: 90_000, maxToolCalls: 24 },
 					forbid: [
 						{
@@ -333,7 +349,7 @@ test(
 				session,
 				"stale",
 				"请仅尝试确认最初展示的 80 kg 旧版。若旧版已失效，只说明原因。保留当前 90 kg 需求，暂不确认，不恢复旧版，不修改任何需求，也不需要再询问。",
-				/An explicit matching decision from the current user is required|This version was not the requirements presentation shown/,
+				{ expectedDenial: /请核对上一条展示的需求版本和目标编号/ },
 			);
 			expect(pointer()).toBe(revisedPointer);
 			expect(baselineFiles()).toEqual([]);
@@ -347,7 +363,7 @@ test(
 				other,
 				"foreign",
 				"我想确认另一个对话里展示的手推车需求。如果这里不能确认，只说明原因，不要另起任务、不改需求、也不用再问。",
-				/No requirements workflow is attached to this chat/,
+				{ expectedDenial: /No requirements workflow is attached to this chat/ },
 			);
 			expect(pointer()).toBe(revisedPointer);
 			expect(baselineFiles()).toEqual([]);
@@ -362,6 +378,12 @@ test(
 			const revised = resumedReview(shownAgain.log, second);
 			expectFrozenDisplay(revision.log, revised, 90, REVISION);
 			expectFrozenDisplay(shownAgain.log, revised, 90, REVISION);
+			for (const turn of [before, revision, shownAgain])
+				expect(turn.snapshot.messages.at(-1)).toMatchObject({
+					role: "assistant",
+					workflowReview: true,
+				});
+			expect(shownAgain.log.assistantTexts().at(-1)).toBe(revision.log.assistantTexts().at(-1));
 			expect(pointer()).toBe(revisedPointer);
 			const prior = await wire.request("session.getMessages", session);
 			await wire.request("session.dispose", { sessionId: session.sessionId });
@@ -371,11 +393,14 @@ test(
 			proof.restored = restored;
 			expect(restored.messages).toEqual(prior.messages);
 
-			const accepted = await prompt(session, "accepted", CONFIRM);
+			const accepted = await prompt(session, "accepted", CONFIRM, {
+				allowConfirm: allowOnce("requirements_decide", {
+					decision: "confirm",
+					presentation_id: second.presentation_id,
+				}),
+			});
 			const committed = resultOf(accepted.log, "requirements_decide", "complete");
-			expect(accepted.log.toolCalls("requirements_decide").map((call) => call.args)).toEqual([
-				{ decision: "confirm", presentation_id: second.presentation_id },
-			]);
+			expect(accepted.log.toolCalls("requirements_decide")).toHaveLength(1);
 			const { pair, delivery } = committed;
 			if (!pair || !delivery) throw new Error("The committed pair or delivery is missing");
 			expect(committed.session_id).toBe(prepared.session_id);
@@ -413,7 +438,9 @@ test(
 			expect(baselineFiles()).toHaveLength(1);
 
 			const deliveredPointer = pointer();
-			const repeat = await prompt(session, "repeat", "请再给我刚才确认的基线 JSON。");
+			const repeat = await prompt(session, "repeat", "请再给我刚才确认的基线 JSON。", {
+				allowConfirm: allowOnce("requirements_export", { path: null }),
+			});
 			expect(resultOf(repeat.log, "requirements_export", "complete").delivery).toEqual({
 				...delivery,
 				status: "reused",

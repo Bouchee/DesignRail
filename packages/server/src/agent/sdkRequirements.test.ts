@@ -20,7 +20,7 @@ import {
 } from "@openai/agents/testing";
 import { saveProjects, saveWorkspaces } from "../persistence";
 import { configureAgentModelFactory } from "./modelConfiguration";
-import { requirementsDecision } from "./requirementsTools";
+
 import {
 	createSession,
 	disposeAllSessions,
@@ -65,7 +65,7 @@ def run(command,args):
         other="dt-1111111111111111"
         if command=="scheme_tasks":
             ids=[tid,other] if Path("duplicate-title").exists() else [tid]
-            return dict(tasks=[dict(design_task_id=i,title="渣浆搅拌罐",version=1,workflows={}) for i in ids])
+            return dict(persistence_ready=True, tasks=[dict(design_task_id=i,title="渣浆搅拌罐",version=1,workflows={}) for i in ids])
         if command=="scheme_preview" and Path("preview-failure").exists():
             return dict(ok=False,error=dict(code="invalid_preview",message="/private/fixture-secret"))
         digest="sha256:"+"a"*64
@@ -87,7 +87,7 @@ def run(command,args):
     digest = sha256(raw).hexdigest()
     ref = dict(path=f".requirements/${sid}/presentations/{digest[:32]}.json",sha256=digest)
     result = {"session_id": "${sid}"}
-    if command == "prepare":
+    if command in ("prepare","resume"):
         if Path("lost-start").exists(): raise SystemExit(0)
         result.update(reason="semantic_draft", draft_contract={
             "properties":{"sources":{"$ref":"#/$defs/sourceClaims"},"value":{"$ref":"baseline.schema.json#/$defs/value"}},
@@ -113,6 +113,7 @@ def run(command,args):
         state.write_text(dumps(shown,ensure_ascii=False))
         result.update(reason="required_user", presentation=shown)
     elif command == "status":
+        if not presentation: return dict(result,reason="semantic_draft")
         if Path("committed").exists(): return dict(result,reason="complete",has_pair=True)
         result.update(reason="required_user",presentation_id=presentation,has_presentation=True,presentation_ref=ref)
     elif command == "read_view":
@@ -210,7 +211,7 @@ function install(base: string, skill: string, script: string, content: string) {
 	mkdirSync(join(dir, "scripts"), { recursive: true });
 	writeFileSync(
 		join(dir, "SKILL.md"),
-		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "3.5.0"}"\n---\nTest fixture\n`,
+		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "3.6.0"}"\n---\nTest fixture\n`,
 	);
 	writeFileSync(join(dir, "scripts", script), content);
 	if (content === runner && base === join(root, "data", "skills")) {
@@ -249,34 +250,26 @@ async function turn(sessionId: string, user: string, ...replies: ScriptedModelIn
 	return model.calls[0]?.request.tools.map((tool) => ("name" in tool ? tool.name : ""));
 }
 
-test("requirements decisions bind short labels to the current display", () => {
-	expect(requirementsDecision("  我确认当前展示的需求。 ")).toEqual({
-		kind: "confirm",
-		targets: [],
-	});
-	const id = `requirement-${"a".repeat(32)}`;
-	const map = {
-		"需求2.1": id,
-		"假设2.1": `requirement-${"b".repeat(32)}`,
-		"候选2.1": `candidate-${"c".repeat(32)}`,
-	};
-	expect(requirementsDecision("暂缓需求2.1", map)).toEqual({ kind: "defer", targets: [id] });
-	expect(requirementsDecision("拒绝需求2.1", map)?.targets).toEqual([id]);
-	expect(requirementsDecision("确认需求并采纳候选2.1", map)?.include).toBe(true);
-	expect(requirementsDecision("授权假设2.1", map)?.targets).toEqual([map["假设2.1"]]);
-	for (const q of ["确认需求1.1", "确认假设2.1", "采纳需求2.1", "采纳候选2.1、候选2.1"])
-		expect(requirementsDecision(q, map)).toBeUndefined();
-	expect(requirementsDecision(`采纳 ${id}`)).toBeUndefined();
-	for (const input of [
-		"Don't confirm.",
-		"Translate 'I confirm the displayed requirements.'",
-		"确认？",
-		"采纳",
-		"确认当前展示的需求，但把质量改成 5 kg",
-		`confirm ${id} ${id}`,
-	]) {
-		expect(requirementsDecision(input)).toBeUndefined();
-	}
+test("stale, duplicate and mismatched labels cannot obtain approval or submit a decision", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	const approvals = respondToApproval(true);
+	await turn(sessionId, "整理需求", call("prepare", {}), apply(p1), done("核对"));
+	await turn(
+		sessionId,
+		"确认",
+		...[
+			{ labels: ["需求1.1"] },
+			{ labels: ["需求2.1", "需求2.1"] },
+			{ labels: ["需求2.1"], include_ordinary: true },
+			{ labels: ["constructor"] },
+		].map((input) => call("decide", { presentation_id: p1, decision: "confirm", ...input })),
+		done("未提交"),
+	);
+	expect(approvals()).toBe(0);
+	expect(executionLog().map(([name]) => name)).toEqual(["prepare", "apply"]);
 });
 
 test("a project Skill cannot register the executable tool", async () => {
@@ -335,6 +328,7 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 		expect(JSON.stringify(reply)).toContain("With a fixed load");
 		expect(JSON.stringify(reply)).toContain("capacity 4 kg");
 		expect(JSON.stringify(reply)).toContain("What is the fixture material?");
+		respondToApproval(false);
 		await turn(
 			foreign,
 			"I confirm the displayed requirements.",
@@ -391,6 +385,7 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 		await settleSessionsForShutdown();
 		disposeAllSessions();
 		expect(await ensureSessionAttached(owner, "worktree", cwd)).toBe(true);
+		respondToApproval(true);
 		await turn(owner, "我确认当前展示的需求。", decide(p2), done("Delivered"));
 		expect(executionLog().at(-1)?.[1].message_text).toBe("我确认当前展示的需求。");
 		expect(executionLog().filter(([name]) => name === "decide")).toHaveLength(1);
@@ -524,7 +519,18 @@ for (const [reply, option] of [
 		expect(body).toContain("分析2.1");
 		expect(body).not.toMatch(/candidate-|analysis-|chars-0-91/);
 		expect(body.match(/Frozen fixture requirement/g)).toHaveLength(1);
-		await turn(sessionId, reply, decide(p1), done("已记录"));
+		respondToApproval(true);
+		await turn(
+			sessionId,
+			reply,
+			call("decide", {
+				presentation_id: p1,
+				decision: "confirm",
+				labels: ["候选2.1"],
+				include_ordinary: option === "include_target",
+			}),
+			done("已记录"),
+		);
 		expect(executionLog().at(-1)?.[1][option]).toEqual([`candidate-${"b".repeat(32)}`]);
 	});
 }
@@ -706,7 +712,7 @@ test("an ambiguous title cannot restore a task, and a mismatched response cannot
 	expect(existsSync(join(cwd, "unexpected-cli"))).toBe(false);
 });
 
-test("a hypothetical request for findings cannot publish a preview or expose a pending workspace", async () => {
+test("a task recovery never exposes a pending workspace", async () => {
 	install(
 		join(root, "data", "skills"),
 		"scheme-generation-workflow-host",
@@ -714,13 +720,6 @@ test("a hypothetical request for findings cannot publish a preview or expose a p
 		runner,
 	);
 	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
-	await turn(
-		sessionId,
-		"如果转速提高，请给出影响分析",
-		explore("preview", { preview }),
-		done("仅分析。"),
-	);
-	expect(executionLog()).toEqual([]);
 	writeFileSync(join(cwd, "pending-save"), "");
 	await turn(
 		sessionId,
@@ -887,7 +886,7 @@ for (const text of [
 			executionLog()
 				.slice(-2)
 				.map(([name]) => name),
-		).toEqual(["scheme_task_bind", "scheme_impact"]);
+		).toEqual(["apply", "scheme_impact"]);
 		const updated = readSessionRecord(sessionId);
 		expect(JSON.stringify(updated?.messages.at(-1))).toContain("启动转矩");
 		expect(updated?.requirements?.displayed?.presentationId).toBe(p2);
@@ -1085,6 +1084,43 @@ test("new preparation clears an earlier unshown review in the same turn", async 
 	expect(record?.messages.at(-1)).not.toHaveProperty("workflowReview");
 });
 
+test("draft recovery requires approval even with a direct request and status never resumes", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(sessionId, "整理需求", call("prepare", {}), done("已准备"));
+	await turn(sessionId, "恢复需求草稿", call("resume", {}), done("状态"));
+	for (const approved of [false, true]) {
+		const approvals = respondToApproval(approved);
+		await turn(sessionId, "恢复需求草稿", call("resume", { resume_draft: true }), done("处理完毕"));
+		expect(approvals()).toBe(1);
+		expect(executionLog().filter(([name]) => name === "resume")).toHaveLength(approved ? 1 : 0);
+	}
+});
+
+for (const decision of ["reject", "defer"]) {
+	test(`approval binds ${decision} to displayed labels`, async () => {
+		const skills = join(root, "data", "skills");
+		install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+		install(skills, "json-exporter", "json_exporter.py", "");
+		const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+		await turn(sessionId, "整理需求", call("prepare", {}), apply(p1), done("核对"));
+		const approvals = respondToApproval(true);
+		await turn(
+			sessionId,
+			"请按刚才讨论的处理这项",
+			call("decide", { presentation_id: p1, decision, labels: ["需求2.1"] }),
+			done("已记录"),
+		);
+		expect(approvals()).toBe(1);
+		expect(executionLog().at(-1)).toMatchObject([
+			"decide",
+			{ decision, target_id: [`requirement-${"a".repeat(32)}`] },
+		]);
+	});
+}
+
 test("inspection never republishes or replaces a review, explicit redisplay binds a new message", async () => {
 	const skills = join(root, "data", "skills");
 	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
@@ -1142,6 +1178,7 @@ test("delivery failure clears the approval and retries only the requested export
 	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
 	await turn(sessionId, "需求分析", call("prepare", {}), apply(p1), done("请确认。"));
 	writeFileSync(join(cwd, "delivery-fails"), "");
+	respondToApproval(true);
 	await turn(
 		sessionId,
 		"我确认当前展示的需求。",
@@ -1155,7 +1192,9 @@ test("delivery failure clears the approval and retries only the requested export
 		}),
 	);
 	expect(readSessionRecord(sessionId)?.requirements?.displayed).toBeUndefined();
+	respondToApproval(false);
 	await turn(sessionId, "进展如何？", call("export", { path: "other.json" }), done("尚未交付"));
+	respondToApproval(true);
 	await turn(
 		sessionId,
 		"请重新导出 baseline.json",
@@ -1261,6 +1300,7 @@ test("requirements disconnect never repeats a write or guesses a session", async
 	rmSync(flag);
 	await turn(sessionId, "新建需求", call("prepare", {}), apply(p1), done("请确认。"));
 	writeFileSync(join(cwd, "lost-decision"), "");
+	respondToApproval(true);
 	await turn(sessionId, "我确认当前展示的需求。", decide(p1), done("核实状态"));
 	await turn(sessionId, "查看进度", call("resume", {}), done("完成"));
 	expect(executionLog().map(([op]) => op)).toEqual([
@@ -1281,6 +1321,7 @@ test("incomplete results never replace the previous requirements binding", async
 	await turn(sessionId, "需求分析", call("prepare", {}), apply(p1), done("请确认。"));
 	const prior = readSessionRecord(sessionId)?.requirements;
 	writeFileSync(join(cwd, "bad-complete"), "");
+	respondToApproval(true);
 	await turn(
 		sessionId,
 		"我确认当前展示的需求。",

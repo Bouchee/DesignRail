@@ -33,7 +33,10 @@ const prepareInput = z.strictObject({
 	segment_start: z.number().int().nonnegative().optional(),
 	requirement_ids: z.array(targetId).optional(),
 });
-const resumeInput = z.strictObject({ redisplay: z.boolean().optional() });
+const resumeInput = z.strictObject({
+	redisplay: z.boolean().optional(),
+	resume_draft: z.boolean().optional(),
+});
 const applyInput = z.strictObject({
 	draft_json: z
 		.string()
@@ -258,22 +261,8 @@ function frozenReview(value: z.infer<typeof presentation>): WorkflowReview {
 	if (Object.keys(targets).length) {
 		lines.push(
 			"",
-			"回复“确认”仅确认本版待确认的普通需求。可按编号确认、拒绝或暂缓单项。候选须明确采纳，假设须单独授权。",
+			"请在审批卡上核对操作和编号。默认只处理普通需求，候选须明确采纳，假设须单独授权。",
 		);
-		const verbs: Record<string, string> = {
-			需求: "确认",
-			候选: "采纳",
-			分析: "确认",
-			假设: "授权",
-		};
-		const seen = new Set<string>();
-		const examples: string[] = [];
-		for (const key of Object.keys(targets)) {
-			const group = key.slice(0, 2);
-			if (!seen.has(group)) examples.push(`“${verbs[group]}${key}”`);
-			seen.add(group);
-		}
-		lines.push(`例如${examples.join("、")}。`);
 	}
 	return {
 		workflow: "requirements",
@@ -292,59 +281,12 @@ interface RequirementsOptions {
 	onPresentation: (review: WorkflowReview | undefined) => void;
 }
 
-export function requirementsDecision(
-	text: string,
-	mapping: Record<string, string> = {},
-): { kind: z.infer<typeof decisionType>; targets: string[]; include?: boolean } | undefined {
-	const reply = text
-		.normalize("NFKC")
-		.trim()
-		.replace(/[.!。！]+$/u, "")
-		.trim()
-		.toLowerCase();
-	const targeted =
-		/^(确认需求并采纳|确认|拒绝|暂缓|采纳|授权)\s*((?:需求|候选|假设|分析)\d+\.\d+(?:[,、 ]+(?:需求|候选|假设|分析)\d+\.\d+)*)$/u.exec(
-			reply,
-		);
-	const command = targeted?.[1] ?? reply;
-	const labels = targeted?.[2]?.split(/[,、 ]+/u) ?? [];
-	const targets = labels.map((k) => mapping[k] ?? "");
-	if (
-		targets.some((id) => !targetId.safeParse(id).success) ||
-		new Set(targets).size !== targets.length
-	)
-		return undefined;
-	if (targeted) {
-		if (command === "采纳" || command === "确认需求并采纳") {
-			if (!labels.every((k) => k.startsWith("候选"))) return undefined;
-			return { kind: "confirm", targets, ...(command === "采纳" ? {} : { include: true }) };
-		}
-		if (command === "授权")
-			return labels.length === 1 && labels[0]?.startsWith("假设")
-				? { kind: "confirm", targets }
-				: undefined;
-		if (command === "确认" && labels.some((k) => !/^需求|^分析/.test(k))) return undefined;
-	}
-	if (
-		/^(?:确认|我确认|确认需求|确认全部需求|(?:我)?确认(?:当前|本次)(?:展示的)?(?:全部)?需求(?:并导出)?|(?:i )?confirm(?: (?:the )?(?:displayed |current )?requirements)?(?: and export)?)$/u.test(
-			command,
-		)
-	)
-		return { kind: "confirm", targets };
-	if (
-		/^(?:拒绝|拒绝(?:当前|本次)(?:展示的)?需求|(?:i )?reject(?: (?:the )?(?:displayed |current )?requirements)?)$/u.test(
-			command,
-		)
-	)
-		return { kind: "reject", targets };
-	if (
-		/^(?:暂缓|暂缓(?:当前|本次)(?:展示的)?需求|(?:i )?defer(?: (?:the )?(?:displayed |current )?requirements)?)$/u.test(
-			command,
-		)
-	)
-		return { kind: "defer", targets };
-	return undefined;
-}
+const decisionInput = z.strictObject({
+	presentation_id: presentationId,
+	decision: decisionType,
+	labels: z.array(z.string()).optional(),
+	include_ordinary: z.boolean().optional(),
+});
 
 const targetHint =
 	"For target_requirement_ids, reference a draft operation that produces a requirement by its zero-based index (operation:0, not 0 or 1 for the first operation). Use context.target_ids for existing requirements. Use [] for a general question.";
@@ -514,19 +456,33 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		return result.reason === "blocked" ? { ...result, isError: true } : result;
 	}
 
-	function approvalTargets(input: { presentation_id: string; decision: string }) {
+	function decisionTargets(input: z.infer<typeof decisionInput>) {
 		const shown = options.binding()?.displayed;
 		if (
 			!shown ||
-			input.decision !== "confirm" ||
 			shown.presentationId !== input.presentation_id ||
-			options.priorDisplay() !== shown.messageId ||
-			!/^(?:好|行|可以|同意|没问题|ok|yes)[。.!！]?$/iu.test(userText().trim())
+			options.priorDisplay() !== shown.messageId
 		)
-			return [];
-		return Object.entries(shown.targets)
-			.filter(([label]) => label.startsWith("需求"))
-			.map(([, id]) => id);
+			return;
+		const labels = input.labels?.length
+			? input.labels
+			: Object.keys(shown.targets).filter((label) => label.startsWith("需求"));
+		if (
+			input.include_ordinary &&
+			(input.decision !== "confirm" || !labels.every((label) => label.startsWith("候选")))
+		)
+			return;
+		if (labels.length > 1 && labels.some((label) => label.startsWith("假设"))) return;
+		const targets = labels.map((label) =>
+			Object.hasOwn(shown.targets, label) ? shown.targets[label] : undefined,
+		);
+		if (
+			targets.length &&
+			targets.every((id) => id !== undefined) &&
+			new Set(targets).size === targets.length
+		)
+			return targets;
+		return undefined;
 	}
 
 	function inputPath(path: string) {
@@ -574,11 +530,6 @@ export function createRequirementsTools(options: RequirementsOptions) {
 					}
 					const input = parsed.data;
 					const message = userText();
-					if (
-						requirementsDecision(message, options.binding()?.displayed?.targets) ||
-						/^(确认|采纳|授权|拒绝|暂缓)\s*(需求|假设|分析|候选)\d/u.test(message)
-					)
-						throw new Error("Use requirements_decide for a requirements decision");
 					const binding = options.binding();
 					const sources = input.sources ?? [];
 					if (!sources.length && input.include_message === false)
@@ -673,11 +624,12 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		tool({
 			name: "requirements_resume",
 			description:
-				"Inspect requirements status with {}. Only an explicit request to resume the requirements draft can restore draft content. Set redisplay=true only to append the current review again at the end of this turn.",
+				"Inspect requirements status with {}. Use resume_draft=true to restore draft content with approval. Set redisplay=true only to append the current review again at the end of this turn.",
 			strict: false,
 			parameters: optionalParameters(resumeInput),
+			needsApproval: async (_, raw) => resumeInput.safeParse(raw).data?.resume_draft === true,
 			errorFunction: null,
-			execute: (raw, _context, details) =>
+			execute: (raw, context, details) =>
 				perform(details?.signal, async () => {
 					const parsed = resumeInput.safeParse(raw);
 					if (!parsed.success)
@@ -687,19 +639,16 @@ export function createRequirementsTools(options: RequirementsOptions) {
 						};
 					const sid = bound().sessionId;
 					const result = await run("requirements_status", { session_id: sid }, details?.signal);
-					if (
-						result.reason === "semantic_draft" &&
-						/^(?:请)?(?:恢复|继续)(?:当前)?需求草稿[。！!]?$/u.test(userText().trim())
-					) {
+					if (result.reason === "semantic_draft" && parsed.data.resume_draft) {
+						const callId = details?.toolCall?.callId;
+						if (
+							!callId ||
+							context?.isToolApproved({ toolName: "requirements_resume", callId }) !== true
+						)
+							throw new Error("请先批准恢复需求草稿。");
 						return publish(await run("requirements_resume", { session_id: sid }, details?.signal));
 					}
 					if (parsed.data.redisplay && result.reason === "required_user") {
-						if (
-							!/^(?:请)?(?:(?:重新|再)?(?:展示|显示|查看|看一下)(?:当前)?(?:待确认的)?(?:整版)?(?:需求)?(?:核对|清单|和来源)?|(?:please )?(?:show|redisplay) (?:the )?(?:current )?requirements)[。.!！]?$/iu.test(
-								userText().trim(),
-							)
-						)
-							throw new Error("Explicitly request a requirements redisplay");
 						result.presentation = await redisplay(result, sid, details?.signal);
 						return publish(result, details?.toolCall?.callId);
 					}
@@ -724,43 +673,35 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		tool({
 			name: "requirements_decide",
 			description:
-				"Record a real user confirmation, rejection or deferral of the requirements previously presented in this chat. Use the literal presentation_id from that reply. Short labels are resolved by the host. A short affirmative reply needs UI approval for ordinary pending requirements only. The host supplies the actual user text and targets.",
-			parameters: z.object({ presentation_id: presentationId, decision: decisionType }),
-			needsApproval: async (_context, input) => approvalTargets(input).length > 0,
+				"Propose a decision on the preceding frozen review for UI approval. Supply its presentation_id. Omit labels for all ordinary pending requirements or pass exact displayed labels. Authorize one assumption separately. Set include_ordinary=true only to confirm all ordinary requirements together with candidate adoption.",
+			strict: false,
+			parameters: optionalParameters(decisionInput),
+			needsApproval: async (_, raw) => {
+				const parsed = decisionInput.safeParse(raw);
+				return parsed.success && Boolean(decisionTargets(parsed.data));
+			},
 			errorFunction: null,
-			execute: (input, context, details) =>
+			execute: (raw, context, details) =>
 				perform(details?.signal, async () => {
+					const input = decisionInput.parse(raw);
 					const binding = bound();
 					const message = userText();
-					const targets = approvalTargets(input);
+					const targets = decisionTargets(input);
+					if (!targets) throw new Error("请核对上一条展示的需求版本和目标编号。");
 					const callId = details?.toolCall?.callId;
-					const decision =
-						targets.length &&
-						callId &&
-						context?.isToolApproved({ toolName: "requirements_decide", callId }) === true
-							? { kind: "confirm" as const, targets, include: false }
-							: requirementsDecision(message, binding.displayed?.targets);
-					if (decision?.kind !== input.decision)
-						throw new Error(
-							"An explicit matching decision from the current user is required. Ask them to confirm, reject or defer the displayed requirements directly.",
-						);
 					if (
-						binding.displayed?.presentationId !== input.presentation_id ||
-						options.priorDisplay() !== binding.displayed.messageId
+						!callId ||
+						context?.isToolApproved({ toolName: "requirements_decide", callId }) !== true
 					)
-						throw new Error(
-							"This version was not the requirements presentation shown for this reply. Redisplay the current presentation before asking for a decision.",
-						);
+						throw new Error("请在审批卡上确认需求决定。");
 					const result = await run(
 						"requirements_decide",
 						{
 							session_id: binding.sessionId,
 							presentation_id: input.presentation_id,
-							decision: decision.kind,
+							decision: input.decision,
 							message_text: message,
-							...(decision.targets.length
-								? { [decision.include ? "include_target" : "target_id"]: decision.targets }
-								: {}),
+							[input.include_ordinary ? "include_target" : "target_id"]: targets,
 						},
 						details?.signal,
 					);
@@ -774,29 +715,18 @@ export function createRequirementsTools(options: RequirementsOptions) {
 			description:
 				"Re-verify or retry delivery of the already committed requirements baseline in this chat. Use a relative JSON path only when the user asks for another file.",
 			parameters: z.object({ path: filePath.nullable() }),
+			needsApproval: async () => true,
 			errorFunction: null,
-			execute: ({ path }, _context, details) =>
+			execute: ({ path }, context, details) =>
 				perform(details?.signal, async () => {
 					const message = userText();
-					const request = message
-						.trim()
-						.replace(/[。.!！]$/u, "")
-						.trim();
-					if (path !== null && (!path.endsWith(".json") || !request.endsWith(path)))
-						throw new Error("Use the requested JSON destination");
-					const action = path
-						? request
-								.slice(0, -path.length)
-								.trim()
-								.replace(/(?:到|至|为| to| as)$/iu, "")
-								.trim()
-						: request;
+					const callId = details?.toolCall?.callId;
 					if (
-						!/^(?:请)?(?:重新|再次|重试|再)?(?:导出|交付|验证交付|给我)(?:刚才确认的|当前|已确认的)?(?:需求基线|基线|需求)?(?:\s*JSON)?$|^(?:please )?(?:retry |re-?verify )?(?:export|delivery)(?: (?:the )?(?:requirements )?baseline)?(?: json)?$/iu.test(
-							action,
-						)
+						!callId ||
+						context?.isToolApproved({ toolName: "requirements_export", callId }) !== true
 					)
-						throw new Error("Request requirements export and its destination explicitly");
+						throw new Error("请先批准导出需求。");
+					if (path !== null && !path.endsWith(".json")) throw new Error("Use a JSON destination");
 					if (path) {
 						if (isAbsolute(path)) throw new Error("Use a path relative to the assigned worktree");
 						checkDesignPath(resolveWorktreeFile(grant.workspaceId, path));
