@@ -792,7 +792,11 @@ for (const text of [
 			}),
 			modelResponder(({ request }) => {
 				expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
-				const receipt = JSON.stringify(request.input);
+				const receipt = JSON.stringify(request.input.at(-1));
+				expect(receipt).toContain("不要重复列出需求和缺口");
+				expect(receipt).toContain("开放设计");
+				expect(receipt).toContain("至少两个有依据的方向");
+				expect(receipt).toContain("本轮已预览则不重复调用");
 				expect(receipt).toContain("等待用户确认");
 				expect(receipt).toContain("本轮结束时");
 				expect(receipt).toContain("无需等待需求确认");
@@ -817,7 +821,7 @@ for (const text of [
 
 		const record = readSessionRecord(sessionId);
 		const body = JSON.stringify(record?.messages.at(-1));
-		expect(body).toContain("Frozen fixture requirement.");
+		expect(JSON.stringify(record?.messages).match(/Frozen fixture requirement\./g)).toHaveLength(1);
 		expect(record?.messages.at(-1)).toMatchObject({ workflowReview: true });
 		expect(body.match(/只读预览/g)).toHaveLength(1);
 		expect(body).not.toContain("dt-0123456789abcdef");
@@ -875,6 +879,7 @@ for (const text of [
 			}),
 			modelResponder(({ request }) => {
 				expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
+				expect(JSON.stringify(request.input.at(-1))).toContain("scheme_impact");
 				return modelResponse([
 					functionCall("scheme_impact", JSON.stringify({ changes: null }), {
 						callId: "call-impact",
@@ -904,12 +909,21 @@ test("extraction alone ends without a preview even with generation installed", a
 	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
 	await turn(
 		sessionId,
-		"请只提取设计需求：30 m³ 渣浆罐",
+		"请只提取设计需求。设备不得采用皮带传动。本轮不讨论方案。",
 		call("prepare", prepare),
-		call("apply", {
-			draft_json: JSON.stringify({ test_presentation: p1 }),
+		modelResponder(({ request }) => {
+			const receipt = JSON.stringify(request.input.at(-1));
+			expect(receipt).toContain("本轮回复指令不写入需求");
+			expect(receipt).toContain("保留产品和交付物的约束及禁令");
+			return apply(p1).response;
 		}),
-		done("仅提取需求。"),
+		modelResponder(({ request }) => {
+			const receipt = JSON.stringify(request.input.at(-1));
+			expect(receipt).toContain("明确限定仅提取或禁止讨论方案时不预览");
+			expect(receipt).toContain("请核对下方清单");
+			expect(receipt).toContain("只回复一句");
+			return done("仅提取需求。").response;
+		}),
 	);
 
 	expect(readSessionRecord(sessionId)?.exploration).toBeUndefined();

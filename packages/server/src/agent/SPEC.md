@@ -453,6 +453,12 @@ owns the source of current user text. A decision applies to the last assistant m
 text in the immediately preceding turn. Trailing thinking or tool rows do not supersede a display.
 The SDK continues after workflow tools. Preserve the frozen review independently of the model reply.
 The host renders the frozen requirements once and binds versioned short labels to internal targets.
+The prepare receipt distinguishes instructions for this reply from constraints on the product or deliverable.
+Keep explicit engineering prohibitions in the draft. A request to omit discussion from this reply does not constrain the product.
+The apply receipt tells the model to leave the full checklist and missing inputs to the frozen review.
+If no other question needs an answer, invite the user to check the list in one sentence.
+For an open brief with distinct feasible directions, suggest one preview before settlement if none was shown.
+Respect explicit extraction-only requests. These instructions do not trigger a tool call or change approval rules.
 Do not expose workflow IDs, character offsets or repeated additions in the review.
 Preserve meaningful source locators. A plain confirmation covers only pending ordinary requirements.
 Require explicit adoption for candidates and separate authorization for assumptions.

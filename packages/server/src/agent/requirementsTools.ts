@@ -622,7 +622,7 @@ export function createRequirementsTools(options: RequirementsOptions) {
 							draft_fields: draftFields(draft_contract),
 							value_fields: draftFields(value_contract),
 							tool_instruction:
-								"按 draft_template 和 operation_example 提交本轮有来源的增量。字段后缀 ? 表示可省略。sources 使用 segment_id 和原文 quote。原值保留单位，直接数值用 exact。type 为 qualitative 且 normalization_status 为 preserved 时，normalized 必须填写非空原文短语，不能为 null。非派生值不填 transformation_basis。未定设计变量不算用户缺项。除非用户要求建议，否则 candidates 留空。若返回 view，先用 requirements_read_view 读取。",
+								"按 draft_template 和 operation_example 提交本轮有来源的增量。本轮回复指令不写入需求（如“本轮不讨论方案”）。保留产品和交付物的约束及禁令（如“设备不得采用皮带传动”）。字段后缀 ? 表示可省略。sources 使用 segment_id 和原文 quote。原值保留单位，直接数值用 exact。type 为 qualitative 且 normalization_status 为 preserved 时，normalized 必须填写非空原文短语，不能为 null。非派生值不填 transformation_basis。未定设计变量不算用户缺项。除非用户要求建议，否则 candidates 留空。若返回 view，先用 requirements_read_view 读取。",
 						};
 					}
 					return publish(result);
@@ -658,7 +658,7 @@ export function createRequirementsTools(options: RequirementsOptions) {
 							presentation_id: result.presentation.presentation_id,
 							baseline_version: result.presentation.baseline_version,
 							tool_instruction:
-								"需求已记录，等待用户确认。工作台将在本轮结束时附上核对内容。若本轮还需探索设计方向，请继续调用可用的 scheme_preview，无需等待需求确认。仅提取需求时直接回复。",
+								"需求已记录，等待用户确认。用户明确限定仅提取或禁止讨论方案时不预览。追问已有方案受何影响时用 scheme_impact。对于开放设计（包括未限定只提取的需求梳理），若有至少两个有依据的方向且 scheme_preview 可用，本轮调用一次，无需等待需求确认。本轮已预览则不重复调用。工作台将在本轮结束时直接附上完整清单和待补充信息。不要重复列出需求和缺口，也不要概述清单。若无其他问题要回答，只回复一句：“请核对下方清单，确认或提出修改。”",
 						};
 					return output;
 				}),
