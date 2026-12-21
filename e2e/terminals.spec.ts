@@ -1308,7 +1308,8 @@ test("Mod+click reveals a printed folder in Files, again after a collapse, a com
 	writeFileSync(join(workspace.worktreePath, "media", "fonts", "mono.woff2"), "font\n");
 	await waitTerminalReady(page);
 
-	await runInTerminal(page, "printf 'TR_DIR %s/\\n' assets");
+	// Print both links before navigation moves focus from the terminal to Files.
+	await runInTerminal(page, "printf 'TR_DIR %s/\\n' assets media");
 	const folder = await hoverTerminalText(page, "assets/");
 	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
 	await modClick(page, folder);
@@ -1324,7 +1325,6 @@ test("Mod+click reveals a printed folder in Files, again after a collapse, a com
 
 	// `media` holds only `fonts`, so the tree shows one compact `media/fonts` row keyed by its deepest
 	// folder: revealing `media` must still open that row.
-	await runInTerminal(page, "printf 'TR_COMPACT %s/\\n' media");
 	const compact = await hoverTerminalText(page, "media/");
 	await expect(terminalLinkCursor(page)).toHaveClass(/xterm-cursor-pointer/);
 	await modClick(page, compact);
