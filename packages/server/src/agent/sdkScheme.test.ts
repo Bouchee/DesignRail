@@ -50,7 +50,7 @@ import {
 	settleSessionsForShutdown,
 } from "./sdkSessionManager";
 import { readSessionRecord, writeSessionRecord } from "./sessionStore";
-import { workflowPython } from "./workflowHost";
+import { selectionSupervisorPython } from "./workflowInstallation";
 import { parseWithExactNumbers } from "./workflowJson";
 
 const environment = {
@@ -729,9 +729,11 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			])
 				cpSync(join(dist, file), join(reviewRoot, file));
 		}
+		if (!independent) mkdirSync(reviewRoot, { recursive: true });
 		const reviewed = independent
 			? await turn(owner, accept, submit)
 			: await turn(owner, accept, submit, call("scheme_export"), reply("Review saved"));
+		if (!independent) expect(reviewed.designReviews ?? []).toHaveLength(0);
 		const pair = output(reviewed.history, "scheme_review").pair;
 		expect(
 			calls()
@@ -903,6 +905,35 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			expect(JSON.stringify(await reopen())).toContain(outcome.reportPath);
 		}
 		expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
+		if (!independent) {
+			const metadata = join(skills, "json-exporter/SKILL.md");
+			const original = readFileSync(metadata, "utf8");
+			writeFileSync(metadata, original.replace('version: "1.1.0"', 'version: "0.0.1"'));
+			const denied = await turn(
+				owner,
+				exportRequest,
+				call("scheme_export"),
+				reply("Check installation"),
+			);
+			expect(toolError(denied, "scheme_export")).toContain("json-exporter installed version 0.0.1");
+			expect(calls()).not.toContain("scheme_export");
+			writeFileSync(metadata, original);
+			if (process.platform !== "win32") {
+				const script = join(skills, "json-exporter/scripts/json_exporter.py");
+				renameSync(script, `${script}.real`);
+				symlinkSync(`${script}.real`, script);
+				const blocked = await turn(
+					owner,
+					exportRequest,
+					call("scheme_export"),
+					reply("Check installation"),
+				);
+				expect(toolError(blocked, "scheme_export")).toContain("missing trusted json-exporter");
+				rmSync(script);
+				renameSync(`${script}.real`, script);
+			}
+			expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
+		}
 		const delivered = await turn(owner, exportRequest, call("scheme_export"), reply("Delivered"));
 		const { deliveries } = output(delivered.history, "scheme_export");
 		const data = readFileSync(join(cwd, deliveries[0].path));
@@ -1129,7 +1160,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		);
 
 		const fixture = Bun.spawnSync([
-			workflowPython(),
+			selectionSupervisorPython(),
 			"-B",
 			"-c",
 			"import json,sys; sys.path.insert(0,sys.argv[1]); from test_handoff import _design; print(json.dumps(_design(json.loads(sys.argv[2]))))",
@@ -1534,7 +1565,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			generatorMetadata.replace('version: "3.5.0"', 'version: "3.2.0"'),
 		);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Upgrade required."));
-		expect(toolError(record, "scheme_export")).toContain("version_or_layout_mismatch");
+		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 3.5.0");
 		expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
 		writeFileSync(generatorSkill, generatorMetadata);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Exported review."));
@@ -1901,7 +1932,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		const evaluationRequest = readFileSync(join(cwd, evaluated.evaluation_request.path));
 		const cli = Bun.spawnSync(
 			[
-				workflowPython(),
+				selectionSupervisorPython(),
 				"-B",
 				join(skills, "evaluate-design-alternatives/scripts/evaluation_domain_guard.py"),
 				join(cwd, evaluated.evaluation_request.path),
@@ -2048,7 +2079,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			),
 		);
 		const fixture = Bun.spawnSync([
-			workflowPython(),
+			selectionSupervisorPython(),
 			"-B",
 			"-c",
 			"import json,sys; sys.path.insert(0,sys.argv[1]); from test_handoff import _design; print(json.dumps(_design(json.loads(sys.argv[2]))))",

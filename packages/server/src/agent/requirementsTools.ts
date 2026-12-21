@@ -6,6 +6,7 @@ import { readRegularFileBytes, resolveWorktreeFile } from "../fs";
 import type { RequirementsOperation } from "./designMcp";
 import { checkDesignPath } from "./designProtection";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { requireWorkflowDependencies } from "./workflowInstallation";
 import { inlineObject } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
@@ -384,7 +385,14 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		args: Record<string, unknown>,
 		signal?: AbortSignal,
 	): Promise<RunnerResult> {
-		installed(requirementsSkill, [3, 0, 5]);
+		const skill = installed(requirementsSkill);
+		if (
+			name === "requirements_prepare" ||
+			name === "requirements_apply" ||
+			name === "requirements_decide" ||
+			name === "requirements_export"
+		)
+			requireWorkflowDependencies(skill.root, requirementsSkill);
 		const { data } = await host.requirements(name, args, signal);
 		const parsed = toolResult.safeParse(data);
 		if (!parsed.success || (!parsed.data.reason && name !== "requirements_read_view"))

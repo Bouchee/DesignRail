@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
+	chmodSync,
+	cpSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
+	readFileSync,
 	realpathSync,
 	renameSync,
 	rmSync,
@@ -231,14 +236,12 @@ test("workflow catalog reports native installation problems without invoking Ski
 	const host = "requirements-workflow-host";
 	const path = join(app, "skills", host);
 	const inspect = async () =>
-		(await listSkillCatalog(cwd, admissionContextFor(undefined), options)).find(
+		(await listSkillCatalog(cwd, admissionContextFor({ resourceTrust: "granted" }), options)).find(
 			(row) => row.name === host,
 		);
 	skill(join(path, "SKILL.md"), host, 'metadata:\n  version: "3.0.4"\n');
 	expect((await inspect())?.workflowIssue).toBe("version");
 	skill(join(path, "SKILL.md"), host, 'metadata:\n  version: "3.0.5"\n');
-	expect((await inspect())?.workflowIssue).toBe("missing-entry");
-	write(join(path, "scripts/requirements_runner.py"), "raise SystemExit(1)");
 	expect((await inspect())?.workflowIssue).toBe("dependency");
 	skill(
 		join(app, "skills/json-exporter/SKILL.md"),
@@ -246,7 +249,7 @@ test("workflow catalog reports native installation problems without invoking Ski
 		'metadata:\n  version: "1.1.0"\n',
 	);
 	write(join(app, "skills/json-exporter/scripts/json_exporter.py"), "raise SystemExit(1)");
-	expect((await inspect())?.workflowIssue).toBe("python");
+	expect((await inspect())?.workflowIssue).toBe("service");
 });
 
 test("same-name project Skill cannot advertise a native workflow", async () => {
@@ -259,3 +262,109 @@ test("same-name project Skill cannot advertise a native workflow", async () => {
 	);
 	expect(catalog.find((row) => row.name === host)?.workflowIssue).toBe("location");
 });
+
+test("untrusted and disabled workflows do not launch an application service", async () => {
+	const app = join(root, "data");
+	const name = "requirements-workflow-host";
+	skill(join(app, "skills", name, "SKILL.md"), name, 'metadata:\n  version: "3.0.5"\n');
+	skill(
+		join(app, "skills/json-exporter/SKILL.md"),
+		"json-exporter",
+		'metadata:\n  version: "1.1.0"\n',
+	);
+	write(join(app, "skills/json-exporter/scripts/json_exporter.py"), "raise SystemExit(1)");
+	const entry = join(app, "design-mcp/design-mcp");
+	write(entry, "#!/bin/sh\n/usr/bin/touch launched\n");
+	chmodSync(entry, 0o700);
+	const rows = await listSkillCatalog(cwd, admissionContextFor(undefined), options);
+	expect(rows.find((row) => row.name === name)?.workflowIssue).toBe("trust");
+	const disabled = await listSkillCatalog(
+		cwd,
+		admissionContextFor({ resourceTrust: "granted", disabledSkills: [name] }),
+		options,
+	);
+	expect(disabled.find((row) => row.name === name)?.decision).toBe("disabled");
+	expect(existsSync(join(cwd, "launched"))).toBe(false);
+});
+
+const installed = process.env.DESIGN_MCP_TEST_DATA;
+test.skipIf(!installed || process.platform === "win32")(
+	"catalog uses the trusted service without a system interpreter and isolates sandbox and review diagnostics",
+	async () => {
+		if (!installed) throw new Error("Missing MCP test installation");
+		const app = join(root, "data");
+		for (const folder of ["skills", "design-mcp", "distribution"])
+			cpSync(join(installed, folder), join(app, folder), { recursive: true });
+		const req = "requirements-workflow-host",
+			scheme = "scheme-generation-workflow-host",
+			selection = "scheme-selection-workflow-host";
+		const inspect = async (env: NodeJS.ProcessEnv = {}) =>
+			new Map(
+				(
+					await listSkillCatalog(cwd, admissionContextFor({ resourceTrust: "granted" }), {
+						...options,
+						env,
+					})
+				).map((row) => [row.name, row]),
+			);
+		const initial = await inspect();
+		expect(initial.get(req)?.decision).toBe("load");
+		expect(initial.get(req)?.workflowIssue).toBeUndefined();
+		expect(initial.get(scheme)?.decision).toBe("load");
+		expect(initial.get(scheme)?.workflowIssue).toBeUndefined();
+		expect(initial.get(scheme)?.reviewAvailable).toBe(false);
+		if (initial.has(selection)) expect(initial.get(selection)?.workflowIssue).toBe("sandbox");
+		expect(readdirSync(cwd)).toEqual([]);
+		const entry = join(app, "design-mcp/design-mcp");
+		if (initial.has(selection)) {
+			const server = join(app, "design-mcp/server.py");
+			const source = readFileSync(server, "utf8");
+			const listing = "return list(operations.tools.values())";
+			expect(source).toContain(listing);
+			writeFileSync(
+				server,
+				source.replace(
+					listing,
+					`operations.tools["selection_start"].inputSchema["properties"].pop("expected_input_digest")
+        operations.tools["scheme_status"].annotations.readOnlyHint=False
+        ${listing}`,
+				),
+			);
+			const old = await inspect();
+			expect(old.get(selection)?.workflowIssue).toBe("missing-entry");
+			expect(old.get(scheme)?.workflowIssue).toBe("missing-entry");
+			expect(old.get(req)?.workflowIssue).toBeUndefined();
+			writeFileSync(server, source);
+		}
+		const sibling = join(app, "skills/json-exporter/scripts/json_exporter.py");
+		renameSync(sibling, `${sibling}.off`);
+		const partial = await inspect(process.env);
+		expect(partial.get(req)?.workflowIssue).toBe("dependency");
+		expect(partial.get(scheme)?.workflowIssue).toBeUndefined();
+		if (initial.has(selection) && Bun.which("python3"))
+			expect(partial.get(selection)?.workflowIssue).toBeUndefined();
+		renameSync(`${sibling}.off`, sibling);
+		const runner = join(app, "skills", req, "scripts/requirements_runner.py");
+		renameSync(runner, `${runner}.off`);
+		const review = join(app, "design-review-distribution");
+		write(
+			join(review, "distribution/active-skills.json"),
+			JSON.stringify({ catalog_version: "2.2.0", skills: [] }),
+		);
+		for (const name of ["agents-sdk.mjs", "core.mjs", "review.mjs", "review-prompt.txt"])
+			write(join(review, "design-review", name), "fixture");
+		const missing = await inspect();
+		expect(missing.get(req)?.workflowIssue).toBe("missing-entry");
+		expect(missing.get(scheme)?.reviewAvailable).toBe(true);
+		expect(missing.get(scheme)?.workflowIssue).toBeUndefined();
+		const module = join(review, "design-review/review.mjs");
+		renameSync(module, `${module}.off`);
+		symlinkSync(`${module}.off`, module);
+		renameSync(entry, `${entry}.off`);
+		const unavailable = await inspect(process.env);
+		expect(unavailable.get(scheme)?.reviewAvailable).toBe(false);
+		expect(unavailable.get(req)?.workflowIssue).toBe("service");
+		expect(unavailable.get(scheme)?.workflowIssue).toBe("service");
+	},
+	15000,
+);

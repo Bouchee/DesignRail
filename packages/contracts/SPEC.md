@@ -11,7 +11,7 @@ tags: [wire]
 
 ## Design workflow availability
 
-Skill catalog entries may include an application workflow issue and independent review availability.
+Skill catalog entries may include an application workflow issue. The service issue marks an unavailable engineering MCP endpoint. The sandbox issue applies only to the selection supervisor. The trust issue requires a project resource grant. The application scheme-generation-workflow-host entry carries independent review availability.
 Expose only categorical status. Keep paths, credentials and installation diagnostics on the host.
 
 ## DesignRail sessions

@@ -193,12 +193,8 @@ import {
 	workspaceInstructions,
 } from "./skillTools";
 import { readWebAccessKey, webFetch, webSearch } from "./webAccess";
-import {
-	applicationWorkflowSkill,
-	createWorkflowHost,
-	type WorkflowReview,
-	workflowPython,
-} from "./workflowHost";
+import { applicationWorkflowSkill, createWorkflowHost, type WorkflowReview } from "./workflowHost";
+import { reviewAvailable, selectionSupervisorPython } from "./workflowInstallation";
 import { workflowInputHint } from "./workflowTool";
 import { createWorkspaceActions } from "./workspaceActions";
 
@@ -3131,7 +3127,7 @@ async function buildSessionAgent(
 			})
 		: [];
 	const reviewDistribution = join(dataDir(), "design-review-distribution");
-	const independentReview = nativeScheme && existsSync(reviewDistribution);
+	const independentReview = nativeScheme && reviewAvailable(reviewDistribution);
 	const schemeWorkflow =
 		nativeScheme || nativeSelection
 			? createSchemeWorkflow({
@@ -3981,7 +3977,7 @@ async function executeRun(
 				scheme?.kind === "presented" &&
 				scheme.selection
 			)
-				run.selectionExecution = createSelectionExecution(workflowPython(), cwd);
+				run.selectionExecution = createSelectionExecution(selectionSupervisorPython(), cwd);
 			run.sandbox = await new UnixLocalSandboxClient({
 				archiveLimits: sandboxArchiveLimits,
 			}).create(

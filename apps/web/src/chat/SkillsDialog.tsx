@@ -525,13 +525,15 @@ const workflowIssues = {
 	version: "chat.design.version",
 	"missing-entry": "chat.design.entry",
 	dependency: "chat.design.dependency",
-	python: "chat.design.python",
+	service: "chat.design.service",
+	sandbox: "chat.design.sandbox",
+	trust: "chat.design.trust",
 	location: "chat.design.location",
 } satisfies Record<NonNullable<SkillCatalogEntry["workflowIssue"]>, MessageKey>;
 
-function DesignCapabilities({ entries }: { entries: SkillCatalogEntry[] }) {
+export function DesignCapabilities({ entries }: { entries: SkillCatalogEntry[] }) {
 	const t = useT();
-	function capability(name: string) {
+	function capability(name: string, review = false) {
 		const entry = entries.find((item) => item.name === name && item.group === "application");
 		if (!entry)
 			return t(
@@ -541,11 +543,9 @@ function DesignCapabilities({ entries }: { entries: SkillCatalogEntry[] }) {
 		if (entry.decision === "pending-ack") return t("chat.design.approval");
 		if (entry.decision === "untrusted") return t("chat.design.trust");
 		if (entry.workflowIssue) return t(workflowIssues[entry.workflowIssue]);
-		return t("chat.design.ready");
+		if (name === "scheme-selection-workflow-host") return t("chat.design.sandboxCheck");
+		return review && !entry.reviewAvailable ? t("chat.design.missing") : t("chat.design.ready");
 	}
-	const review = entries.find(
-		(item) => item.name === "mechanical-design" && item.group === "application",
-	);
 	return (
 		<section data-testid="design-capabilities" className="flex flex-col gap-4 px-8 py-8">
 			<h3 className="tr-text-eyebrow text-text-default">{t("chat.design.title")}</h3>
@@ -557,7 +557,7 @@ function DesignCapabilities({ entries }: { entries: SkillCatalogEntry[] }) {
 				<dt>{t("chat.design.selection")}</dt>
 				<dd>{capability("scheme-selection-workflow-host")}</dd>
 				<dt>{t("chat.design.review")}</dt>
-				<dd>{review?.reviewAvailable ? t("chat.design.ready") : t("chat.design.missing")}</dd>
+				<dd>{capability("scheme-generation-workflow-host", true)}</dd>
 			</dl>
 		</section>
 	);

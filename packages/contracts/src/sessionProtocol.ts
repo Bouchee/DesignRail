@@ -383,7 +383,14 @@ export interface SlashCommandInfo {
 export type SkillDecision = "load" | "untrusted" | "pending-ack" | "disabled";
 
 export interface SkillCatalogEntry {
-	workflowIssue?: "version" | "missing-entry" | "dependency" | "python" | "location";
+	workflowIssue?:
+		| "version"
+		| "missing-entry"
+		| "dependency"
+		| "service"
+		| "sandbox"
+		| "trust"
+		| "location";
 	reviewAvailable?: boolean;
 	name: string;
 	description?: string;

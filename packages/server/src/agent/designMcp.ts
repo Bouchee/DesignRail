@@ -150,9 +150,9 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 	return { raw, data };
 }
 
-export function serviceEntry() {
+export function serviceEntry(applicationDir = dataDir()) {
 	const command = join(
-		realpathSync(dataDir()),
+		realpathSync(applicationDir),
 		"design-mcp",
 		process.platform === "win32" ? "design-mcp.exe" : "design-mcp",
 	);
@@ -163,6 +163,67 @@ export function serviceEntry() {
 		throw new Error("Install the engineering MCP service in the application data directory.");
 	}
 	throw new Error("Invalid engineering service entry");
+}
+
+function engineeringConnection(cwd: string, signal: AbortSignal, applicationDir?: string) {
+	if (cwd.includes("${")) throw new Error("Invalid engineering project path");
+	return createMcpConnection({
+		cwd,
+		signal,
+		entry: {
+			name: "design-mcp",
+			source: "application",
+			config: {
+				command: serviceEntry(applicationDir),
+				args: ["--project", cwd],
+				timeout: 120 + DRAIN_GRACE_MS / 1000,
+			},
+		},
+	});
+}
+
+type ToolDeclaration = {
+	name: string;
+	annotations?: { readOnlyHint?: boolean | undefined } | undefined;
+	inputSchema: { properties?: unknown };
+};
+function declares(tools: readonly ToolDeclaration[], name: string, readOnly: boolean) {
+	const tool = tools.find((t) => t.name === name);
+	return (
+		tool?.annotations?.readOnlyHint === readOnly &&
+		(name !== "selection_start" ||
+			Object.hasOwn(tool.inputSchema.properties ?? {}, "expected_input_digest"))
+	);
+}
+
+export async function inspectDesignService(
+	applicationDir: string,
+	cwd: string,
+): Promise<ReadonlySet<string>> {
+	const signal = AbortSignal.timeout(5000);
+	const connection = await engineeringConnection(realpathSync(cwd), signal, applicationDir);
+	try {
+		const tools = await connection.connect();
+		if (!declares(tools, "design_capabilities", true) || !connection.server.callToolResult)
+			throw new Error("Missing engineering capability discovery");
+		const response = await connection.server.callToolResult("design_capabilities", {}, null, {
+			signal,
+		});
+		const { data } = decodeDesignResult("design_capabilities", response);
+		const available = new Set(schemas.design_capabilities.parse(data).available);
+		const supports = (ops: Record<string, boolean>) =>
+			Object.entries(ops).every(
+				([name, readOnly]) => available.has(name) && declares(tools, name, readOnly),
+			);
+		const ready = new Set<string>();
+		if (supports(requirementOperations)) ready.add("requirements-workflow-host");
+		if (supports({ ...explorationOperations, ...schemeOperations, scheme_draft_contract: true }))
+			ready.add("scheme-generation-workflow-host");
+		if (supports(selectionOperations)) ready.add("scheme-selection-workflow-host");
+		return ready;
+	} finally {
+		await connection.close();
+	}
 }
 
 export function designService(grant: ToolGrant, assertActive: (signal?: AbortSignal) => void) {
@@ -191,19 +252,7 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 		const cwd = check();
 		if (!connection) {
 			directory = cwd;
-			connection = await createMcpConnection({
-				cwd,
-				signal: grant.signal,
-				entry: {
-					name: "design-mcp",
-					source: "application",
-					config: {
-						command: serviceEntry(),
-						args: ["--project", cwd],
-						timeout: 120 + DRAIN_GRACE_MS / 1000,
-					},
-				},
-			});
+			connection = await engineeringConnection(cwd, grant.signal);
 		}
 		const current = connection;
 		const abort = () => {
@@ -215,10 +264,7 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 			const tools = await current.connect();
 			check();
 			const readOnly = operations[name];
-			if (
-				!tools.some((t) => t.name === name && t.annotations?.readOnlyHint === readOnly) ||
-				!current.server.callToolResult
-			)
+			if (!declares(tools, name, readOnly) || !current.server.callToolResult)
 				throw new Error("Missing or incompatible engineering MCP tool");
 			const result = await current.server.callToolResult(
 				name,
@@ -325,13 +371,7 @@ export async function withSelectionClient<T>(
 			design_capabilities: true,
 			...selectionOperations,
 		})) {
-			const tool = tools.find((t) => t.name === name);
-			if (
-				!tool ||
-				tool.annotations?.readOnlyHint !== readOnly ||
-				(name === "selection_start" &&
-					!Object.hasOwn(tool.inputSchema.properties ?? {}, "expected_input_digest"))
-			)
+			if (!declares(tools, name, readOnly))
 				throw new Error("Install an engineering service with guarded selection startup.");
 		}
 		const capabilities = schemas.design_capabilities.parse(await call("design_capabilities", {}));

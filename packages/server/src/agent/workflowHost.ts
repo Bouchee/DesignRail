@@ -9,9 +9,7 @@ import {
 } from "./designMcp";
 import type { ToolGrant } from "./sdkTools";
 import { readAdmittedSkill, type SkillToolOptions } from "./skillTools";
-import { requireWorkflowVersion, workflowPython } from "./workflowInstallation";
-
-export { workflowPython };
+import { requireHostVersion } from "./workflowInstallation";
 
 export type WorkflowReview = (
 	| { workflow: "scheme" | "impact" }
@@ -69,9 +67,9 @@ export function createWorkflowHost(
 		}
 	}
 
-	function installed(name: string, minimum?: [number, number, number]) {
+	function installed(name: string) {
 		const skill = applicationWorkflowSkill(skills, name);
-		if (minimum) requireWorkflowVersion(skill.root, name, minimum);
+		requireHostVersion(skill.root, name);
 		return skill;
 	}
 

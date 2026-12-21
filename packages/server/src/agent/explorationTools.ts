@@ -194,7 +194,7 @@ export function createExplorationTools(o: ExplorationOptions) {
 		args: Record<string, unknown>,
 		signal?: AbortSignal,
 	) {
-		host.installed(skill, [3, 5, 0]);
+		host.installed(skill);
 		const { data: response } = await host.exploration(name, args, signal);
 		if (!response.ok) {
 			const code = z.object({ error: z.object({ code: z.string() }) }).safeParse(response).data

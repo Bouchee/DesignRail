@@ -554,6 +554,20 @@ for (const reason of [
 	});
 }
 
+test("an incompatible exporter blocks preparation before an engineering write", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const metadata = join(skills, "json-exporter", "SKILL.md");
+	writeFileSync(metadata, readFileSync(metadata, "utf8").replace("1.1.0", "0.0.1"));
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(sessionId, "请提取设计需求", call("prepare", prepare), done("请检查安装。"));
+	expect(executionLog()).toEqual([]);
+	expect(JSON.stringify(readSessionRecord(sessionId)?.messages)).toContain(
+		"json-exporter installed version 0.0.1",
+	);
+});
+
 test("brief retains prior prepare context and lets the SDK choose tools", async () => {
 	const skills = join(root, "data", "skills");
 	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);

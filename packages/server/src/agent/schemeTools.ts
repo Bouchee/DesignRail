@@ -18,6 +18,7 @@ import {
 } from "./explorationTools";
 import { requirementsSkill } from "./requirementsTools";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { requireWorkflowDependency } from "./workflowInstallation";
 import { exactJson, inlineObject, parseWithExactNumbers } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
@@ -1763,6 +1764,7 @@ export function createSchemeWorkflow(options: Options) {
 
 					await requireBaseline(binding, details?.signal);
 					currentPointer(binding);
+					requireWorkflowDependency(host.installed(schemeSkill).root, "json-exporter");
 					const path = `scheme-outputs/${committed.receipt.artifact_id}-v${committed.receipt.revision}.json`;
 					const result = await invoke(
 						"scheme_export",

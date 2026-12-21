@@ -10,9 +10,16 @@ tags: [agents-sdk]
 
 ## Native design workflows
 
-The application catalog checks trusted application entries, version floors and direct dependencies.
-Listing must not execute Skill code. The host reports availability without exposing paths.
-Use the application Python interpreter for native workflows. Keep the review distribution separate.
+Only probe enabled application workflows on a resource-trusted project.
+Resolve the fixed release entry and inspect its tool list and design_capabilities once per catalog refresh.
+Close the connection after discovery. Do not invoke a business operation or a project-supplied script.
+Require matching readOnlyHint values and the selection_start expected_input_digest field.
+The release owns service startup. Never require a system interpreter for requirements or scheme generation.
+Keep version and sibling checks in workflowInstallation.ts where capability discovery cannot verify them.
+Only Sandbox selection needs the local Python supervisor. Check its runtime separately.
+Check reviewAvailable on the application generation entry using the independent distribution.
+Reject invalid review packages before scheduling and check them again before importing code.
+Test discovery with skills.test.ts and the displayed states with SkillsDialog.test.tsx.
 Persist the project task binding independently of formal scheme and selection receipts.
 A preview does not grant permission to save, revise, confirm or export.
 

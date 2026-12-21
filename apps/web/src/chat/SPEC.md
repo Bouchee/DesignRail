@@ -11,7 +11,8 @@ tags: [chat]
 ## DesignRail SDK execution contract
 
 The Skills dialog lists native design capabilities independently of optional skill visibility.
-Only application installations can enable them. Report review availability separately.
+Only application installations can enable them. Show project trust, service and selection supervisor issues separately.
+Read review availability from the application scheme-generation-workflow-host entry. A missing review package affects only the independent review row.
 
 
 The composer Sandbox toggle reads the saved per-chat choice from host session state. It sends the

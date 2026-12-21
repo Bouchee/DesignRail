@@ -328,6 +328,8 @@ export async function listSkillCatalog(
 	return workflowCatalog(
 		loadSkillInventory(cwd, admission, options).entries,
 		options.applicationDir ?? dataDir(),
+		cwd,
+		admission.resourceTrusted,
 		options.env ?? process.env,
 	);
 }

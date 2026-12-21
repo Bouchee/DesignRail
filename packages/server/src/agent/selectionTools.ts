@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { UnixLocalSandboxSession } from "@openai/agents/sandbox/local";
 import { z } from "zod";
@@ -19,6 +19,7 @@ import {
 } from "./schemeTools";
 import type { SelectionExecution } from "./selectionExecution";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { requireWorkflowDependencies } from "./workflowInstallation";
 import { inlineObject, parseWithExactNumbers } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
@@ -161,15 +162,6 @@ const pageSchema = z.looseObject({
 	eof: z.boolean(),
 });
 
-const installedSiblings = {
-	"freeze-evaluation-policy": ["freeze_evaluation_policy.py"],
-	"evaluate-design-alternatives": [
-		"rank_alternatives.py",
-		"build_measurement_set.py",
-		"evaluation_domain_guard.py",
-	],
-	"decompose-solution-structure": ["validate_selection.py"],
-};
 const rejectedBeforeCommit = new Set([
 	"selection_input_mismatch",
 	"invalid_baseline",
@@ -180,23 +172,6 @@ const rejectedBeforeCommit = new Set([
 	"baseline_lineage_mismatch",
 	"scheme_set_not_authorized_for_selection",
 ]);
-function checkInstallation(host: WorkflowHost) {
-	const { root } = host.installed(selectionSkill, [1, 2, 0]);
-	for (const [skill, scripts] of Object.entries(installedSiblings)) {
-		for (const relative of ["SKILL.md", ...scripts.map((script) => `scripts/${script}`)]) {
-			const path = join(dirname(root), skill, relative);
-			try {
-				if (realpathSync(path) === path && lstatSync(path).isFile()) continue;
-			} catch (error) {
-				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-			}
-			throw new Error(
-				`The selection installation is missing trusted ${skill}/${relative}. Reinstall the selection distribution.`,
-			);
-		}
-	}
-}
-
 function inputDigest(intent: StartIntent) {
 	return documentFingerprint([intent.messageText, intent.baselineReceipt, intent.schemeReceipt]);
 }
@@ -602,7 +577,7 @@ export function createSelectionTools(options: Options) {
 					!isDeepStrictEqual(prior.startIntent.schemeReceipt, inputs.schemeReceipt))
 			)
 				throw new Error("The current upstream authorization differs from the selection startup.");
-			checkInstallation(host);
+			requireWorkflowDependencies(host.installed(selectionSkill).root, selectionSkill);
 			const check = () => host.assertActive(signal);
 			let commit: (() => void) | undefined;
 			const result = await options.execution().run(
