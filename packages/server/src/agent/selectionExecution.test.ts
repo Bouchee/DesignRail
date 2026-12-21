@@ -13,6 +13,7 @@ import {
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/client";
 import { Manifest } from "@openai/agents/sandbox";
 import { UnixLocalSandboxClient } from "@openai/agents/sandbox/local";
 import { createSelectionExecution } from "./selectionExecution";
@@ -49,41 +50,104 @@ test.skipIf(process.platform === "win32")(
 				return result;
 			};
 			try {
-				const marker = `/workspace '${cwd}' ${session.resolveSandboxPath("/workspace")} 中文"`;
-				const script =
-					"import os,sys,time; assert os.getenv('OPENAI_API_KEY') is None; assert os.environ['PATH']=='/usr/bin:/bin'; time.sleep(.12); sys.stdout.buffer.write(sys.argv[1].encode()+b'x'*int(sys.argv[2]))";
+				const service = join(base, "service");
+				const script = (source: string) =>
+					writeFileSync(
+						service,
+						`#!${python}
+import os,sys,json,time
+assert os.environ["PATH"]=="/usr/bin:/bin" and "OPENAI_API_KEY" not in os.environ
+assert sys.argv[1:5]==["--project",os.getcwd(),"--supervised-pgid",str(os.getpgrp())]
+${source}
+`,
+						{ mode: 0o700 },
+					);
 				const signal = new AbortController().signal;
-				for (const size of [1024 ** 2 - 1, 1024 ** 2 + 1, 4 * 1024 ** 2]) {
-					const bytes = size - Buffer.byteLength(marker);
+				const dist = process.env.DESIGN_MCP_TEST_DATA;
+				if (dist) {
 					const result = await execution.run(
 						session,
-						() => ["-c", script, marker, String(bytes)],
+						join(dist, "design-mcp/design-mcp"),
+						async (transport) => {
+							const client = new Client({ name: "test", version: "1" });
+							try {
+								await client.connect(transport);
+								const res = await client.callTool({ name: "selection_sessions", arguments: {} });
+								return res.structuredContent;
+							} finally {
+								await client.close();
+							}
+						},
 						signal,
+						{ timeoutMs: 5000 },
 					);
-					expect(result).toEqual({ exitCode: 0, raw: marker + "x".repeat(bytes) });
+					expect(result).toMatchObject({ ok: true, sessions: [] });
 				}
-				await expect(
-					execution.run(session, () => ["-c", script, marker, String(4 * 1024 ** 2)], signal),
-				).rejects.toThrow("output_limit");
-				const pids = join(cwd, "pids");
-				const controller = new AbortController();
-				const aborted = execution.run(
+				script(`for line in sys.stdin:
+    data=json.loads(line)
+    print(json.dumps(dict(jsonrpc="2.0",id=data["id"],result=dict(text=data["params"]["text"]*5)),ensure_ascii=False),flush=True)`);
+				const payload = "中文12.0".repeat(126000);
+				await execution.run(
 					session,
-					() => [
-						"-c",
-						[
-							"import os, time, sys",
-							"f = open(sys.argv[1], 'a', buffering=1)",
-							"f.write(str(os.getpid())+'\\n')",
-							"if os.fork() == 0:",
-							"    f.write(str(os.getpid())+'\\n')",
-							"    if os.fork() == 0: f.write(str(os.getpid())+'\\n')",
-							"time.sleep(30)",
-						].join("\n"),
-						pids,
-					],
-					controller.signal,
+					service,
+					async (transport) => {
+						await transport.start();
+						for (let id = 0; id < 3; id++) {
+							const message = Promise.withResolvers<unknown>();
+							transport.onmessage = message.resolve;
+							transport.onclose = () => message.reject(new Error("Closed"));
+							await transport.send({
+								jsonrpc: "2.0",
+								id,
+								method: "echo",
+								params: { text: payload },
+							});
+							expect(await message.promise).toEqual({
+								jsonrpc: "2.0",
+								id,
+								result: { text: payload.repeat(5) },
+							});
+						}
+					},
+					signal,
 				);
+				script("sys.stdin.readline(); print('{}', flush=True); time.sleep(30)");
+				await expect(
+					execution.run(
+						session,
+						service,
+						async (transport) => {
+							const client = new Client({ name: "test", version: "1" });
+							try {
+								await client.connect(transport);
+							} finally {
+								await client.close();
+							}
+						},
+						signal,
+						{ timeoutMs: 2000 },
+					),
+				).rejects.toThrow();
+				const pids = join(cwd, "pids");
+				expect(readdirSync(cwd)).toEqual([]);
+				const sibling = `.mcp-${"a".repeat(32)}`;
+				mkdirSync(join(cwd, sibling));
+				writeFileSync(join(cwd, sibling, "keep"), "other");
+				script(`import re
+assert sys.argv[5]=="--supervised-scratch" and re.fullmatch(r"[.]mcp-[0-9a-f]{32}",sys.argv[6])
+assert os.stat(sys.argv[6]).st_mode & 0o777 == 0o700
+open(os.path.join(sys.argv[6],"draft.json"),"w").write("private")
+f = open("pids", "a", buffering=1)
+f.write(str(os.getpid())+chr(10))
+if os.fork()==0:
+    f.write(str(os.getpid())+chr(10))
+    if os.fork()==0: f.write(str(os.getpid())+chr(10))
+time.sleep(30)`);
+				const controller = new AbortController();
+				const pending = async () => new Promise<never>(() => {});
+				const aborted = execution.run(session, service, pending, controller.signal, {
+					scratch: true,
+				});
 				const checked = aborted.catch((error: unknown) => error);
 				let ids: number[] = [];
 				const until = Date.now() + 3_000;
@@ -98,7 +162,19 @@ test.skipIf(process.platform === "win32")(
 				controller.abort();
 				expect(await checked).toBeInstanceOf(Error);
 				expect(ids).toHaveLength(3);
+				expect(readdirSync(cwd).filter((x) => x.startsWith(".mcp-"))).toEqual([sibling]);
+				expect(readFileSync(join(cwd, sibling, "keep"), "utf8")).toBe("other");
 				for (const pid of ids) expect(() => process.kill(pid, 0)).toThrow();
+				script(`os.rename(sys.argv[6],"moved")
+os.mkdir(sys.argv[6])
+open(os.path.join(sys.argv[6],"keep"),"w").write("replacement")
+open("replacement","w").write(sys.argv[6])`);
+				await expect(
+					execution.run(session, service, async () => {}, signal, { scratch: true }),
+				).rejects.toThrow("scratch directory changed");
+				expect(
+					readFileSync(join(cwd, readFileSync(join(cwd, "replacement"), "utf8"), "keep"), "utf8"),
+				).toBe("replacement");
 				const firstExec = session.exec.bind(session);
 				const entered = Promise.withResolvers<void>();
 				const release = Promise.withResolvers<void>();
@@ -109,12 +185,9 @@ test.skipIf(process.platform === "win32")(
 				};
 				const early = new AbortController();
 				const markerPath = join(cwd, "disallowed-launch");
+				script('open("disallowed-launch","w").close()');
 				const cancelled = execution
-					.run(
-						session,
-						() => ["-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).touch()", markerPath],
-						early.signal,
-					)
+					.run(session, service, pending, early.signal)
 					.catch((error: unknown) => error);
 				await entered.promise;
 				early.abort();
@@ -122,8 +195,13 @@ test.skipIf(process.platform === "win32")(
 				expect(await cancelled).toBeInstanceOf(Error);
 				expect(existsSync(markerPath)).toBe(false);
 				session.exec = firstExec;
+				script("pass");
 				await expect(
-					execution.run(session, () => ["-c", "import time; time.sleep(30)"], signal, 150),
+					execution.run(session, service, pending, signal, { timeoutMs: 1500 }),
+				).rejects.toThrow("disconnect");
+				script("time.sleep(30)");
+				await expect(
+					execution.run(session, service, pending, signal, { timeoutMs: 150 }),
 				).rejects.toThrow("timeout");
 				expect(readdirSync(execution.environment.DESIGNRAIL_SELECTION_ROOT)).toEqual([
 					"supervisor.py",
@@ -138,7 +216,7 @@ test.skipIf(process.platform === "win32")(
 			rmSync(base, { force: true, recursive: true });
 		}
 	},
-	12_000,
+	25_000,
 );
 
 test.skipIf(process.platform === "win32")(
@@ -156,8 +234,8 @@ test.skipIf(process.platform === "win32")(
 		mkdirSync(directory, { mode: 0o700 });
 		const registered = Promise.withResolvers<number>();
 		let connection: Socket | undefined;
+		let stream: Socket | undefined;
 		const server = createServer((socket) => {
-			connection = socket;
 			socket.write(`${challenge}\n`);
 			let data = "";
 			socket.on("data", (bytes) => {
@@ -167,7 +245,13 @@ test.skipIf(process.platform === "win32")(
 				const line = data.slice(0, newline);
 				data = data.slice(newline + 1);
 				if (line === createHmac("sha256", token).update(challenge).digest("hex")) {
-					socket.write("grant\n");
+					if (!connection) {
+						connection = socket;
+						socket.write("grant\n");
+					} else {
+						stream = socket;
+						socket.write("stream\n");
+					}
 				} else if (/^group [1-9][0-9]*$/.test(line)) {
 					socket.write("run\n");
 					registered.resolve(Number(line.slice(6)));
@@ -179,18 +263,20 @@ test.skipIf(process.platform === "win32")(
 			const address = server.address();
 			if (!address || typeof address === "string") throw new Error("Test listener did not bind");
 			const marker = join(cwd, "child");
+			const command = join(cwd, "probe");
+			writeFileSync(
+				command,
+				`#!${python}
+import os,time
+if os.fork()==0: open("child","w").write(str(os.getpid()))
+time.sleep(30)
+`,
+				{ mode: 0o700 },
+			);
 			writeFileSync(
 				join(directory, "request.json"),
 				JSON.stringify({
-					args: [
-						"-c",
-						[
-							"import os,sys,time",
-							"if os.fork() == 0: open(sys.argv[1], 'w').write(str(os.getpid()))",
-							"time.sleep(30)",
-						].join("\n"),
-						marker,
-					],
+					command,
 					port: address.port,
 					token: token.toString("hex"),
 					timeout_ms: 8_000,
@@ -235,6 +321,7 @@ test.skipIf(process.platform === "win32")(
 			}
 		} finally {
 			connection?.destroy();
+			stream?.destroy();
 			server.close();
 			await execution.close();
 			rmSync(cwd, { force: true, recursive: true });

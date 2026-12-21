@@ -590,22 +590,30 @@ Identical bytes allow retry. Reject a different file or a symbolic link. Test th
 
 ## Scheme selection in Sandbox
 
-Trusted root chats with an active Unix-local SDK session can use the dedicated selection tools.
-Keep the workbench MCP connection disabled in Sandbox. Check immutable inputs against both current pointers.
-The app reads the currently authorized generation pair and its baseline from the same chat,
-verifies both receipts and binds them to a reserved selection SID and startup key. Startup retries
-preserve the original user message and source receipts. Only a verified pre-commit rejection
-clears the intent. An active run is recovered by hash-verified reads at the bound SID and pointer.
-Selection status and recovery never invoke the Host's auto-applying resume command.
+Trusted root project chats use the private selection service inside a Unix-local SDK Sandbox.
+The ordinary workbench MCP connection stays disabled in Sandbox.
+Persist the verified designTaskId on fresh formal starts and exploration conversions.
+Carry it through revision and purpose changes. Refuse selection when the verified task is missing.
+Check the current producer pointers and authorization before each operation and again before publication.
+Store the task, original message, reserved session, random startup key and approved receipts before sending selection_start.
+Pass expected_input_digest as the lowercase SHA-256 hex digest of the canonical array of message, baseline receipt and scheme receipt.
+Never send the four input files or infer a task from the project list. An unknown outcome retains the startup intent.
+Only a verified pre-commit rejection may clear it. Use selection_status and hash-checked selection_read_view pages for recovery.
+Never use selection_resume to query progress. It can apply a pending draft.
 
-Selection uses a fixed, admitted application runner from selection Host 1.2.0 or later in major
-version 1 and checks the required sibling layout. The SDK command carries only an app-issued
-operation ID. Private owner-only files carry the request and raw business bytes. A one-shot
-authenticated loopback control connection authorizes startup, tracks the child process group and
-confirms cleanup. Stop revokes launch permission and awaits process-group cleanup before SDK
-disposal. Business output uses the application 4 MiB budget, independently of SDK shell output.
-The host verifies the completion receipt and reaps any SDK process ID before accepting results.
-Public Sandbox shell command admission remains as specified above.
+Use one authenticated MCP connection per tool invocation. The SDK command carries only an operation ID.
+The private supervisor registers a dedicated process group before releasing the launcher.
+Pass --project and --supervised-pgid to the admitted executable. The release owns the service interpreter.
+For selection_start and selection_apply arguments, provide an exclusive project directory through --supervised-scratch.
+Use a random operation ID. Verify directory ownership before cleanup after process exit.
+Never sweep sibling directories. Progress queries and recovery reads create no project scratch directory.
+Separate authenticated loopback streams carry lifecycle control and MCP messages. SDK shell output can truncate large frames.
+Verify the tool list, read-only annotations, startup guard and design_capabilities before any business request.
+Limit arguments to 1 MiB and result text to 2 MiB. Verify text against structured content and preserve numeric literals.
+Only expose approved failure codes. Stop, timeout and control disconnect revoke the gate and reap the group.
+Revoking project trust interrupts active selection. Require cleanup acknowledgement and SDK exit before publishing.
+Exercise framing, cancellation and process cleanup in selectionExecution.test.ts.
+Use sdkScheme.test.ts for approval, startup recovery, frozen decisions and final authority.
 
 Policy and recommendation displays use the guarded assistant transcript and gain authority only
 after successful settlement. A decision checks the current run, phase, frozen digest, preceding

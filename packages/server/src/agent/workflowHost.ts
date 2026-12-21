@@ -1,5 +1,5 @@
-import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
 import { dataDir } from "../persistence";
 import {
 	designService,
@@ -29,8 +29,6 @@ export type WorkflowReview = (
 	markdown: string;
 	applyCallId?: string | undefined;
 };
-
-export const workflowScratchPrefix = ".workflow-input-";
 
 export function applicationWorkflowSkill(options: SkillToolOptions, name: string) {
 	try {
@@ -77,23 +75,6 @@ export function createWorkflowHost(
 		return skill;
 	}
 
-	function script(skill: string, name: string): string {
-		const path = join(installed(skill).root, "scripts", name);
-		if (realpathSync(path) !== path || !statSync(path).isFile())
-			throw new Error(`Reinstall the application Skill containing ${name}.`);
-		return path;
-	}
-
-	async function withScratch<Result>(action: (relativePath: string) => Promise<Result>) {
-		assertActive();
-		const directory = mkdtempSync(join(realpathSync(grant.cwd), workflowScratchPrefix));
-		try {
-			return await action(basename(directory));
-		} finally {
-			rmSync(directory, { recursive: true, force: true });
-		}
-	}
-
 	const service = enableDesign ? designService(grant, assertActive) : undefined;
 	function readDesign(name: "design_capabilities" | "scheme_draft_contract", signal?: AbortSignal) {
 		return perform(signal, async () => {
@@ -129,8 +110,6 @@ export function createWorkflowHost(
 		assertActive,
 		perform,
 		installed,
-		script,
-		withScratch,
 		readDesign,
 		closeDesign: async () => service?.close(),
 	};

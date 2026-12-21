@@ -1,12 +1,12 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
 	closeSync,
 	constants,
 	fstatSync,
+	lstatSync,
 	mkdirSync,
 	mkdtempSync,
 	openSync,
-	readFileSync,
 	realpathSync,
 	rmSync,
 	writeFileSync,
@@ -14,39 +14,60 @@ import {
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+	type JSONRPCMessage,
+	ReadBuffer,
+	serializeMessage,
+	type Transport,
+} from "@modelcontextprotocol/client";
 import type { UnixLocalSandboxSession } from "@openai/agents/sandbox/local";
-import { z } from "zod";
 import { selectionSupervisor } from "./selectionSupervisor";
 
-const limit = 4 * 1024 * 1024;
-const completion = z.strictObject({
-	operation: z.string(),
-	exit_code: z.number().int(),
-	bytes: z.number().int().min(0).max(limit),
-	sha256: z.string().regex(/^[a-f0-9]{64}$/),
-});
-
-function privateFile(path: string, maxBytes: number) {
-	if (realpathSync(path) !== path) throw new Error("Invalid private selection result path");
-	const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-	try {
-		const info = fstatSync(fd);
-		if (
-			!info.isFile() ||
-			info.uid !== process.getuid?.() ||
-			(info.mode & 0o777) !== 0o600 ||
-			info.nlink !== 1 ||
-			info.size > maxBytes
-		)
-			throw new Error("Invalid private selection result file");
-		const raw = readFileSync(fd);
-		const after = fstatSync(fd);
-		if (raw.length !== info.size || after.size !== info.size || after.mtimeMs !== info.mtimeMs)
-			throw new Error("Selection result changed during read");
-		return raw;
-	} finally {
-		closeSync(fd);
+// The SDK command stream truncates large replies. MCP has a dedicated authenticated socket.
+class SelectionTransport implements Transport {
+	onclose: Transport["onclose"];
+	onerror: Transport["onerror"];
+	onmessage: Transport["onmessage"];
+	private readonly stream: Socket;
+	private closing = false;
+	get closedByClient() {
+		return this.closing;
 	}
+	constructor(stream: Socket) {
+		this.stream = stream;
+	}
+	async start() {
+		const reader = new ReadBuffer({ maxBufferSize: 16 * 1024 * 1024 });
+		this.stream.on("close", () => this.onclose?.());
+		this.stream.on("data", (chunk: Buffer) => {
+			try {
+				reader.append(chunk);
+				for (let msg = reader.readMessage(); msg; msg = reader.readMessage()) this.onmessage?.(msg);
+			} catch {
+				this.stream.destroy();
+				this.onerror?.(new Error("Invalid selection MCP frame"));
+			}
+		});
+	}
+	async send(message: JSONRPCMessage) {
+		if (!this.stream.writable) throw new Error("Selection MCP stream closed");
+		this.stream.write(serializeMessage(message));
+	}
+	async close() {
+		this.closing = true;
+		if (this.stream.writable) this.stream.end();
+	}
+}
+
+function removeScratch(scratchPath: string, owned: number) {
+	const original = fstatSync(owned, { bigint: true });
+	const current = lstatSync(scratchPath, { bigint: true, throwIfNoEntry: false });
+	if (
+		current &&
+		(current.dev !== original.dev || current.ino !== original.ino || !current.isDirectory())
+	)
+		throw new Error("Selection scratch directory changed");
+	if (current) rmSync(scratchPath, { recursive: true });
 }
 
 async function reap(
@@ -100,11 +121,13 @@ export function createSelectionExecution(python: string, cwd: string) {
 	};
 	let active: Promise<unknown> | undefined;
 
-	async function execute(
+	async function execute<T>(
 		session: UnixLocalSandboxSession,
-		build: (directory: string) => string[],
+		command: string,
+		call: (transport: Transport) => Promise<T>,
 		signal: AbortSignal,
 		timeoutMs: number,
+		scratch: boolean,
 	) {
 		signal.throwIfAborted();
 		const operation = randomBytes(16).toString("hex");
@@ -113,9 +136,12 @@ export function createSelectionExecution(python: string, cwd: string) {
 		const token = randomBytes(32);
 		const done = Promise.withResolvers<string>();
 		let peer: Socket | undefined;
+		let stream: Socket | undefined;
+		let result: Promise<T> | undefined;
 		let group: number | undefined;
 		let confirmed = false;
 		let cancelled = false;
+		let disconnected = false;
 		const connections = new Set<Socket>();
 		const server = createServer((socket) => {
 			connections.add(socket);
@@ -129,7 +155,7 @@ export function createSelectionExecution(python: string, cwd: string) {
 			let buffer = "";
 			socket.setTimeout(2_000, () => socket.destroy());
 			socket.write(`${challenge}\n`);
-			socket.on("data", (chunk: Buffer) => {
+			socket.on("data", function authenticate(chunk: Buffer) {
 				buffer += chunk.toString("ascii");
 				if (buffer.length > 256) return void socket.destroy();
 				let newline = buffer.indexOf("\n");
@@ -139,23 +165,45 @@ export function createSelectionExecution(python: string, cwd: string) {
 					if (socket !== peer) {
 						if (
 							cancelled ||
-							peer ||
+							stream ||
 							!/^[a-f0-9]{64}$/.test(line) ||
 							!timingSafeEqual(expected, Buffer.from(line, "hex"))
 						)
 							return void socket.destroy();
-						peer = socket;
 						socket.setTimeout(0);
-						server.close();
-						for (const other of connections) if (other !== peer) other.destroy();
-						socket.write("grant\n");
+						if (!peer) {
+							peer = socket;
+							socket.write("grant\n");
+						} else {
+							stream = socket;
+							socket.off("data", authenticate);
+							server.close();
+							for (const other of connections)
+								if (other !== peer && other !== stream) other.destroy();
+							stream.write("stream\n");
+							return;
+						}
 					} else if (group === undefined && /^group [1-9][0-9]{0,8}$/.test(line)) {
 						group = Number(line.slice(6));
-						socket.write(cancelled ? "cancel\n" : "run\n");
-					} else if (
-						group !== undefined &&
-						/^done (ok|timeout|output_limit|cancelled)$/.test(line)
-					) {
+						if (cancelled || !stream) {
+							socket.write("cancel\n");
+							return;
+						}
+						socket.write("run\n");
+						const transport = new SelectionTransport(stream);
+						stream.once("close", () => {
+							if (!transport.closedByClient && !cancelled) {
+								disconnected = true;
+								cancel();
+							}
+						});
+						result = Promise.resolve()
+							.then(() => call(transport))
+							.finally(() => transport.close());
+						void result.catch(() => {
+							if (!cancelled && !confirmed) cancel();
+						});
+					} else if (group !== undefined && /^done (ok|timeout|failed|cancelled)$/.test(line)) {
 						confirmed = true;
 						done.resolve(line.slice(5));
 					} else {
@@ -183,8 +231,10 @@ export function createSelectionExecution(python: string, cwd: string) {
 		}
 		let launched: ReturnType<UnixLocalSandboxSession["exec"]> | undefined;
 		let sdkExit: number | undefined;
+		const scratchName = `.mcp-${operation}`;
+		const scratchPath = join(cwd, scratchName);
+		let owned: number | undefined;
 		try {
-			const args = build(directory);
 			const listening = Promise.withResolvers<void>();
 			server.once("error", listening.reject);
 			server.listen(0, "127.0.0.1", listening.resolve);
@@ -192,10 +242,19 @@ export function createSelectionExecution(python: string, cwd: string) {
 			const address = server.address();
 			if (!address || typeof address === "string")
 				throw new Error("Selection control listener unavailable");
+			if (scratch) {
+				mkdirSync(scratchPath, { mode: 0o700 });
+				// Keep the inode allocated so a replacement directory cannot reuse its identity.
+				owned = openSync(
+					scratchPath,
+					constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+				);
+			}
 			writeFileSync(
 				join(directory, "request.json"),
 				JSON.stringify({
-					args,
+					command,
+					scratch,
 					port: address.port,
 					token: token.toString("hex"),
 					timeout_ms: timeoutMs,
@@ -221,24 +280,13 @@ export function createSelectionExecution(python: string, cwd: string) {
 			const reason = await done.promise;
 			sdkExit = await reap(session, first);
 			signal.throwIfAborted();
-			if (timedOut || reason !== "ok" || sdkExit !== 0 || !confirmed)
+			if (disconnected) throw new Error("Selection MCP disconnected before completion.");
+			if (cancelled && !timedOut && confirmed && result) await result;
+			if (timedOut || reason !== "ok" || sdkExit !== 0 || !confirmed || !result)
 				throw new Error(
 					`Selection execution failed (${timedOut ? "timeout" : reason}); read the current workflow before retrying.`,
 				);
-			const record = completion.parse(
-				JSON.parse(privateFile(join(directory, "complete.json"), 1024).toString("utf8")),
-			);
-			const raw = privateFile(join(directory, "result"), limit);
-			if (
-				record.operation !== operation ||
-				record.bytes !== raw.length ||
-				record.sha256 !== createHash("sha256").update(raw).digest("hex")
-			)
-				throw new Error("Selection result receipt mismatch");
-			return {
-				exitCode: record.exit_code,
-				raw: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw),
-			};
+			return await result;
 		} finally {
 			clearTimeout(deadline);
 			clearTimeout(cleanupDeadline);
@@ -255,21 +303,32 @@ export function createSelectionExecution(python: string, cwd: string) {
 					}
 				}
 			} finally {
-				rmSync(directory, { force: true, recursive: true });
+				try {
+					if (owned !== undefined) {
+						removeScratch(scratchPath, owned);
+					}
+				} finally {
+					if (owned !== undefined) closeSync(owned);
+					rmSync(directory, { force: true, recursive: true });
+				}
 			}
 		}
 	}
 
 	return {
 		environment,
-		async run(
+		get running() {
+			return active !== undefined;
+		},
+		async run<T>(
 			session: UnixLocalSandboxSession,
-			build: (directory: string) => string[],
+			command: string,
+			call: (transport: Transport) => Promise<T>,
 			signal: AbortSignal,
-			timeoutMs = 60_000,
+			{ timeoutMs = 60_000, scratch = false }: { timeoutMs?: number; scratch?: boolean } = {},
 		) {
 			if (active) throw new Error("Wait for the previous selection command to finish");
-			const pending = execute(session, build, signal, timeoutMs);
+			const pending = execute(session, command, call, signal, timeoutMs, scratch);
 			active = pending;
 			try {
 				return await pending;

@@ -218,3 +218,25 @@ test("formal scheme results keep precise values and expose only verified repair 
 		decodeDesignResult("scheme_apply", packet(pending.replace("needs_user", "ok"))),
 	).toThrow();
 });
+
+test("selection admits frozen decisions and redacts failures from the private sandbox", () => {
+	const packet = (data: Record<string, unknown>) => ({
+		structuredContent: data,
+		content: [{ type: "text", text: JSON.stringify(data) }],
+		isError: data.ok === false,
+	});
+	const shown = { ok: true, reason: "required_user", outcome_kind: "needs_user" };
+	expect(decodeDesignResult("selection_status", packet(shown)).data).toEqual(shown);
+	expect(() =>
+		decodeDesignResult("selection_decide", packet({ ...shown, outcome_kind: "ok" })),
+	).toThrow();
+	const failure = {
+		ok: false,
+		outcome_kind: "failed",
+		error: { code: "selection_input_mismatch", message: "private" },
+	};
+	expect(decodeDesignResult("selection_start", packet(failure)).data).toEqual({
+		...failure,
+		error: { code: "selection_input_mismatch" },
+	});
+});

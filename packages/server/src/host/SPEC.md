@@ -11,7 +11,10 @@ tags: [host, public-surface-checked]
 ## Responsibility
 
 The browser/host wire and composition root: Bun HTTP/WebSocket serving, static SPA, typed method
-handlers, event fan-out and the boot/shutdown lifecycle shared by CLI and desktop.
+handlers, event fan-out and the host startup and shutdown lifecycle.
+
+On project.setTrust revocation, interrupt active selection operations in that project and await SDK cleanup.
+Then reconcile the workspace MCP connections. Leave idle chats and unrelated projects running.
 
 ## Public surface
 

@@ -5,15 +5,13 @@ import hmac
 import json
 import os
 import re
-import selectors
+import select
 import signal
 import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
-
-LIMIT = 4 * 1024 * 1024
 
 def group_alive(pid):
     try:
@@ -52,16 +50,7 @@ def cleanup(child):
     if group_alive(child.pid):
         raise RuntimeError("process group did not exit")
 
-def publish(root, name, raw):
-    pending = root / (name + ".pending")
-    fd = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "wb") as stream:
-        stream.write(raw)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(pending, root / name)
-
-def execute(root, operation):
+def execute(root):
     request = json.loads((root / "request.json").read_bytes())
     until = time.monotonic() + request["timeout_ms"] / 1000
     with socket.create_connection(("127.0.0.1", request["port"]), timeout=2) as control:
@@ -73,62 +62,44 @@ def execute(root, operation):
                 return 1
             if sys.platform == "linux" and ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) != 0:
                 raise RuntimeError("could not set child subreaper")
-            argv = [sys.executable, "-E", "-s", "-B", "-X", "utf8", *request["args"]]
-            # The child cannot enter the Host before its process group is registered.
-            gate = 'import os,sys; os.read(0,1)==b"+" and os.execv(sys.executable,sys.argv[1:])'
-            child = subprocess.Popen(
-                [sys.executable, "-I", "-B", "-c", gate, *argv],
-                env={"PATH": "/usr/bin:/bin", "HOME": str(root), "TMPDIR": str(root),
-                     "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"},
-                start_new_session=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            )
-            reason = "failed"
-            output = bytearray()
-            total = 0
+            with socket.create_connection(("127.0.0.1", request["port"]), timeout=2) as stream:
+                with stream.makefile("rb", buffering=0) as channel:
+                    challenge = channel.readline(80).strip()
+                    proof = hmac.new(bytes.fromhex(request["token"]), challenge, hashlib.sha256).hexdigest()
+                    stream.sendall((proof + "\n").encode("ascii"))
+                    if channel.readline(16) != b"stream\n":
+                        return 1
+                stream.setblocking(True)
+                # Keep the launch gate separate from MCP stdin until the group is registered.
+                gate = """import os, sys
+if os.read(0, 1) != b"+":
+    sys.exit(1)
+os.dup2(1, 0)
+os.execv(sys.argv[1], [sys.argv[1], "--project", os.getcwd(), "--supervised-pgid", str(os.getpgrp()), *sys.argv[2:]])
+"""
+                scratch = ["--supervised-scratch", ".mcp-" + root.name] if request.get("scratch") else []
+                child = subprocess.Popen(
+                    [sys.executable, "-I", "-B", "-c", gate, request["command"], *scratch],
+                    env={"PATH": "/usr/bin:/bin", "HOME": str(root), "TMPDIR": str(root)},
+                    start_new_session=True, stdin=subprocess.PIPE, stdout=stream, stderr=subprocess.DEVNULL,
+                )
+            reason = "cancelled"
             try:
                 control.sendall(f"group {child.pid}\n".encode("ascii"))
-                if reply.readline(16) != b"run\n":
-                    reason = "cancelled"
-                else:
+                if reply.readline(16) == b"run\n":
                     child.stdin.write(b"+")
                     child.stdin.close()
-                    control.setblocking(False)
-                    with selectors.DefaultSelector() as selector:
-                        selector.register(control, selectors.EVENT_READ)
-                        selector.register(child.stdout, selectors.EVENT_READ)
-                        selector.register(child.stderr, selectors.EVENT_READ)
-                        while len(selector.get_map()) > 1 or child.poll() is None:
-                            remaining = until - time.monotonic()
-                            if remaining <= 0:
-                                reason = "timeout"
-                                break
-                            events = selector.select(min(remaining, 0.1))
-                            if any(key.fileobj is control for key, _ in events):
-                                reason = "cancelled"
-                                break
-                            for key, _ in events:
-                                data = os.read(key.fd, 65536)
-                                if not data:
-                                    selector.unregister(key.fileobj)
-                                else:
-                                    total += len(data)
-                                    if key.fileobj is child.stdout and total <= LIMIT:
-                                        output.extend(data)
-                            if total > LIMIT:
-                                reason = "output_limit"
-                                break
-                        else:
-                            reason = "ok"
+                    while child.poll() is None:
+                        remaining = until - time.monotonic()
+                        if remaining <= 0:
+                            reason = "timeout"
+                            break
+                        if select.select([control], [], [], min(remaining, 0.025))[0]:
+                            break
+                    else:
+                        reason = "ok" if child.returncode == 0 else "failed"
             finally:
                 cleanup(child)
-            if reason == "ok":
-                raw = bytes(output)
-                publish(root, "result", raw)
-                publish(root, "complete.json", json.dumps({
-                    "operation": operation, "exit_code": child.returncode,
-                    "bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
-                }).encode("ascii"))
-            control.settimeout(1)
             control.sendall(("done " + reason + "\n").encode("ascii"))
             return 0
 
@@ -138,7 +109,7 @@ if __name__ == "__main__":
         if not re.fullmatch(r"[a-f0-9]{32}", operation):
             raise ValueError()
         root = Path(os.environ["DESIGNRAIL_SELECTION_ROOT"]) / operation
-        sys.exit(execute(root, operation))
+        sys.exit(execute(root))
     except Exception:
         print("Selection supervisor failed", file=sys.stderr)
         sys.exit(1)

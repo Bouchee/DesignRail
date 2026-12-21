@@ -5156,6 +5156,16 @@ function rejectPendingFixes(entry: Entry): void {
 	for (const fix of pending.values()) fix.reject(new Error("Review fix cancelled"));
 	pending.clear();
 }
+export async function revokeProjectSelection(projectId: string) {
+	const pending: Promise<void>[] = [];
+	for (const entry of sessions.values()) {
+		const execution = entry.active?.selectionExecution;
+		if (execution?.running && projectOf(entry.store.record.workspaceId) === projectId)
+			pending.push(abortSession(entry.store.record.sessionId, "interrupted"));
+	}
+	await Promise.all(pending);
+}
+
 export async function abortSession(
 	sessionId: string,
 	reason: "user" | "interrupted" = "user",

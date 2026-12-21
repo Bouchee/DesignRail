@@ -13,6 +13,7 @@ import {
 import {
 	createExplorationTools,
 	type ExplorationOptions,
+	explorationBindingSchema,
 	explorationInstructions,
 } from "./explorationTools";
 import { requirementsSkill } from "./requirementsTools";
@@ -78,7 +79,9 @@ const commit = z.strictObject({
 export function schemeReview(binding: SchemeBinding | undefined) {
 	return binding?.state.kind === "presented" ? binding.state.review : undefined;
 }
+const designTaskId = explorationBindingSchema.shape.designTaskId;
 export const schemeBindingSchema = z.strictObject({
+	designTaskId: designTaskId.optional(),
 	sessionId,
 	runId: id,
 	revision,
@@ -732,7 +735,7 @@ export function createSchemeWorkflow(options: Options) {
 
 	function bindingFor(
 		result: z.infer<typeof successfulResult>,
-		source: z.infer<typeof upstream>,
+		source: Pick<SchemeBinding, "designTaskId" | "upstream">,
 		state: SchemeBinding["state"],
 	): SchemeBinding {
 		return {
@@ -740,7 +743,8 @@ export function createSchemeWorkflow(options: Options) {
 			runId: result.run_id,
 			revision: result.revision,
 			pointerSha256: pointerHash(result.session_id),
-			upstream: source,
+			upstream: source.upstream,
+			designTaskId: source.designTaskId,
 			state,
 		};
 	}
@@ -907,6 +911,7 @@ export function createSchemeWorkflow(options: Options) {
 	async function openDraft(
 		result: SchemeResult,
 		source: z.infer<typeof upstream>,
+		taskId: string | undefined,
 		signal?: AbortSignal,
 		prior?: SchemeBinding,
 	) {
@@ -934,7 +939,13 @@ export function createSchemeWorkflow(options: Options) {
 			!isDeepStrictEqual(view.baseline.receipt, source.receipt)
 		)
 			throw new Error("The scheme draft view does not match the bound baseline and revision.");
-		options.saveBinding(bindingFor(value, source, { kind: "draft", draftBinding: binding }));
+		options.saveBinding(
+			bindingFor(
+				value,
+				{ upstream: source, designTaskId: taskId },
+				{ kind: "draft", draftBinding: binding },
+			),
+		);
 		editingThisTurn = true;
 		options.onPresentation(undefined);
 		return {
@@ -975,32 +986,32 @@ export function createSchemeWorkflow(options: Options) {
 				: { requirements_session_id: requirements, generation_session_id: generation },
 			signal,
 		);
-		if (
-			!data.ok ||
-			!z
-				.object({
-					design_task_id: task ? z.literal(task) : z.string().regex(/^dt-[a-f0-9]{16}$/),
-					workflows: z.object({
-						requirements: z.object({ session_id: z.literal(requirements) }),
-						generation: z.object({ session_id: z.literal(generation) }),
-					}),
-				})
-				.safeParse(data).success
-		)
+		const linked = z
+			.object({
+				ok: z.literal(true),
+				design_task_id: designTaskId,
+				workflows: z.object({
+					requirements: z.object({ session_id: z.literal(requirements) }),
+					generation: z.object({ session_id: z.literal(generation) }),
+				}),
+			})
+			.safeParse(data);
+		if (!linked.success || (task && linked.data.design_task_id !== task))
 			throw new Error("请核对此方案与已确认需求的任务归属。");
+		return linked.data.design_task_id;
 	}
 
 	// Sandbox selection cannot use the workbench MCP process. Verify only its bound immutable inputs.
 	function selectionFile(
 		prefix: string,
-		kind: "snapshots" | "pairs" | "baselines",
+		kind: "snapshots" | "receipts",
 		ref: z.infer<typeof storedReference>,
 	) {
 		if (ref.path !== `${prefix}/${kind}/${ref.sha256.slice(0, 32)}.json`)
 			throw new Error("Invalid selection source path.");
 		const file = workflowFile(ref.path, viewLimit);
 		if (file.hash !== ref.sha256) throw new Error("Selection source changed.");
-		return { value: JSON.parse(file.content) as unknown, raw: file.content };
+		return JSON.parse(file.content) as unknown;
 	}
 
 	async function selectionInputs(signal?: AbortSignal) {
@@ -1009,6 +1020,8 @@ export function createSchemeWorkflow(options: Options) {
 			throw new Error(
 				"Authorize at least two eligible candidates in the ordinary chat before starting selection.",
 			);
+		if (!binding.designTaskId)
+			throw new Error("此方案尚无已核实的任务号。请先核对方案和需求的任务归属。");
 		const selected = binding.state.selection;
 		host.assertActive(signal);
 		const sid = binding.upstream.sessionId;
@@ -1023,16 +1036,17 @@ export function createSchemeWorkflow(options: Options) {
 				session_id: z.literal(sid),
 				context_ref: z.null(),
 				pair_ref: storedReference,
+				receipt_ref: storedReference,
+				baseline_id: z.literal(binding.upstream.baselineId),
+				version: z.literal(binding.upstream.receipt.revision),
 			})
-			.parse(
-				selectionFile(req, "snapshots", storedReference.parse(JSON.parse(pointer.content))).value,
-			);
-		const baseline = selectionFile(req, "pairs", state.pair_ref);
+			.parse(selectionFile(req, "snapshots", storedReference.parse(JSON.parse(pointer.content))));
+		const baselineReceipt = receipt.parse(selectionFile(req, "receipts", state.receipt_ref));
 		const current = workflowFile(`${gen}/current.json`, 4096);
 		if (current.hash !== binding.pointerSha256)
 			throw new Error("The scheme changed before selection.");
 		const snapshot = reviewSnapshot.parse(
-			selectionFile(gen, "snapshots", storedReference.parse(JSON.parse(current.content))).value,
+			selectionFile(gen, "snapshots", storedReference.parse(JSON.parse(current.content))),
 		);
 		if (
 			snapshot.session_id !== binding.sessionId ||
@@ -1042,28 +1056,17 @@ export function createSchemeWorkflow(options: Options) {
 			!isDeepStrictEqual(snapshot.presentation_ref, binding.state.presentation.ref)
 		)
 			throw new Error("The selection authorization is outside this chat’s current scheme.");
-		const schemes = selectionFile(gen, "pairs", selected.pairRef);
-		const requirements = selectionFile(gen, "baselines", snapshot.baseline_ref);
-		const pair = selectionPair.parse(schemes.value);
-		verifyDesign(pair.document, binding, selected.receipt.revision);
 		if (
-			!isDeepStrictEqual(pair.receipt, selected.receipt) ||
-			!isDeepStrictEqual(pair.document.authorized_candidate_refs, selected.authorized) ||
-			!isDeepStrictEqual(pair.document.confirmation.candidate_refs, selected.authorized) ||
-			pair.document.confirmation.presentation_digest !== selected.presentationDigest ||
-			documentFingerprint(object.parse(parseWithExactNumbers(schemes.raw)).document) !==
-				selected.documentFingerprint ||
-			documentFingerprint(parseWithExactNumbers(requirements.raw)) !==
-				documentFingerprint(parseWithExactNumbers(baseline.raw)) ||
+			!isDeepStrictEqual(baselineReceipt, binding.upstream.receipt) ||
+			state.pair_ref.sha256 !== snapshot.baseline_ref.sha256 ||
 			pointer.hash !== workflowFile(`${req}/current.json`, 4096).hash
 		)
 			throw new Error("The selection handoff documents, receipts or authorization differ.");
 		currentPointer(binding);
 		host.assertActive(signal);
 		return {
-			baseline: requirements.raw,
-			scheme: schemes.raw,
-			baselineReceipt: binding.upstream.receipt,
+			designTaskId: binding.designTaskId,
+			baselineReceipt,
 			schemeReceipt: selected.receipt,
 		};
 	}
@@ -1109,20 +1112,21 @@ export function createSchemeWorkflow(options: Options) {
 						host.assertActive(details?.signal);
 						throw new Error("无法确认方案是否已创建。请先核对工程会话，不要自动重试。");
 					});
-					if (result.value.ok) {
-						const started = successful(result.value);
-						if (started.session_id === prior?.sessionId || started.reason !== "model_work")
-							throw new Error("Expected a new formal scheme session.");
-						await bindTask(current.binding.sessionId, started.session_id, details?.signal).catch(
-							() => {
-								host.assertActive(details?.signal);
-								throw new Error(
-									`方案会话 ${started.session_id} 已创建，任务归属未核实。请核对项目任务，不要自动重试。`,
-								);
-							},
+					if (!result.value.ok) return failure(result.value);
+					const started = successful(result.value);
+					if (started.session_id === prior?.sessionId || started.reason !== "model_work")
+						throw new Error("Expected a new formal scheme session.");
+					const taskId = await bindTask(
+						current.binding.sessionId,
+						started.session_id,
+						details?.signal,
+					).catch(() => {
+						host.assertActive(details?.signal);
+						throw new Error(
+							`方案会话 ${started.session_id} 已创建，任务归属未核实。请核对项目任务，不要自动重试。`,
 						);
-					}
-					return openDraft(result.value, current.binding, details?.signal);
+					});
+					return openDraft(result.value, current.binding, taskId, details?.signal);
 				}),
 		}),
 		tool({
@@ -1155,7 +1159,7 @@ export function createSchemeWorkflow(options: Options) {
 					)
 						throw new Error("The runner did not save fields in the current scheme draft.");
 					const staged = await readStaged(binding.sessionId, value.staged, details?.signal);
-					options.saveBinding(bindingFor(value, binding.upstream, { ...state, staged }));
+					options.saveBinding(bindingFor(value, binding, { ...state, staged }));
 					return { ...value, staged, tool_instruction: nextStageInstruction(staged) };
 				}),
 		}),
@@ -1355,7 +1359,7 @@ export function createSchemeWorkflow(options: Options) {
 							eligible,
 						},
 					} as const;
-					options.saveBinding(bindingFor(value, binding.upstream, state));
+					options.saveBinding(bindingFor(value, binding, state));
 					editingThisTurn = false;
 					options.onPresentation({
 						workflow: "scheme",
@@ -1487,7 +1491,7 @@ export function createSchemeWorkflow(options: Options) {
 					) {
 						const current = await baseline(details?.signal);
 						const sid = exploration.generationSessionId;
-						await bindTask(
+						const taskId = await bindTask(
 							current.binding.sessionId,
 							sid,
 							details?.signal,
@@ -1498,7 +1502,7 @@ export function createSchemeWorkflow(options: Options) {
 							{ session_id: sid, message_text: message, ...baselineArgs(current.exactPair) },
 							details?.signal,
 						);
-						return openDraft(result.value, current.binding, details?.signal);
+						return openDraft(result.value, current.binding, taskId, details?.signal);
 					}
 					const binding = bound();
 
@@ -1522,7 +1526,13 @@ export function createSchemeWorkflow(options: Options) {
 						},
 						details?.signal,
 					);
-					return openDraft(result.value, current.binding, details?.signal, binding);
+					return openDraft(
+						result.value,
+						current.binding,
+						binding.designTaskId,
+						details?.signal,
+						binding,
+					);
 				}),
 		}),
 		...(["review", "selection"] as const).map((purpose) =>
@@ -1679,7 +1689,7 @@ export function createSchemeWorkflow(options: Options) {
 						const { messageId: _message, ...retainedPresentation } = frozen;
 						const next = bindingFor(
 							value,
-							binding.upstream,
+							binding,
 							purpose === "review"
 								? { kind: "presented", presentation: retainedPresentation, review: retained }
 								: {

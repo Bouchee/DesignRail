@@ -62,6 +62,7 @@ import {
 	replyMcpProbe,
 	resolveExtUi,
 	respondToTool,
+	revokeProjectSelection,
 	saveCustomEndpoint,
 	sendSteeringNow,
 	sessionResourceHistory,
@@ -555,6 +556,7 @@ const handlers: WsHandlers = {
 		const updated = setProjectTrust(input.id, input.trusted, acknowledged, {
 			resources: input.resources === true,
 		});
+		if (!input.trusted) await revokeProjectSelection(input.id);
 		await reloadLiveSessions(listWorkspaceRecords(input.id).map((workspace) => workspace.id));
 		return updated;
 	},

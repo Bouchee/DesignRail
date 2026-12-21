@@ -1,9 +1,15 @@
 import { createHash, randomBytes } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { UnixLocalSandboxSession } from "@openai/agents/sandbox/local";
 import { z } from "zod";
+import {
+	type SelectionCall,
+	type SelectionOperation,
+	serviceEntry,
+	withSelectionClient,
+} from "./designMcp";
 import {
 	candidateRef,
 	type createSchemeWorkflow,
@@ -13,7 +19,7 @@ import {
 } from "./schemeTools";
 import type { SelectionExecution } from "./selectionExecution";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
-import { parseWithExactNumbers } from "./workflowJson";
+import { inlineObject, parseWithExactNumbers } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
 export const selectionSkill = "scheme-selection-workflow-host";
@@ -26,6 +32,10 @@ const text = z.string().min(1);
 const object = z.looseObject({});
 const kind = z.enum(["policy", "recommendation"]);
 const intentSchema = z.strictObject({
+	designTaskId: z
+		.string()
+		.regex(/^dt-[a-f0-9]{16}$/)
+		.optional(),
 	workspaceId: text,
 	cwd: text,
 	chatId: text,
@@ -161,6 +171,7 @@ const installedSiblings = {
 	"decompose-solution-structure": ["validate_selection.py"],
 };
 const rejectedBeforeCommit = new Set([
+	"selection_input_mismatch",
 	"invalid_baseline",
 	"invalid_scheme_set",
 	"baseline_receipt_mismatch",
@@ -169,7 +180,7 @@ const rejectedBeforeCommit = new Set([
 	"baseline_lineage_mismatch",
 	"scheme_set_not_authorized_for_selection",
 ]);
-function installedRunner(host: WorkflowHost) {
+function checkInstallation(host: WorkflowHost) {
 	const { root } = host.installed(selectionSkill, [1, 2, 0]);
 	for (const [skill, scripts] of Object.entries(installedSiblings)) {
 		for (const relative of ["SKILL.md", ...scripts.map((script) => `scripts/${script}`)]) {
@@ -184,16 +195,10 @@ function installedRunner(host: WorkflowHost) {
 			);
 		}
 	}
-	return host.script(selectionSkill, "selection_runner.py");
 }
 
-function splitPair(raw: string) {
-	const prefix = '{"document":';
-	const marker = ',"receipt":';
-	const end = raw.lastIndexOf(marker);
-	if (!raw.startsWith(prefix) || !raw.endsWith("}") || end < prefix.length)
-		throw new Error("Invalid canonical upstream pair bytes.");
-	return [raw.slice(prefix.length, end), raw.slice(end + marker.length, -1)] as const;
+function inputDigest(intent: StartIntent) {
+	return documentFingerprint([intent.messageText, intent.baselineReceipt, intent.schemeReceipt]);
 }
 
 function refOf(value: z.infer<typeof artifactReceipt>) {
@@ -299,300 +304,332 @@ export function createSelectionTools(options: Options) {
 		}
 	}
 
-	async function invoke(args: (dir: string) => string[], signal?: AbortSignal) {
-		host.assertActive(signal);
-		const script = installedRunner(host);
-		const output = await options
-			.execution()
-			.run(
-				options.sandbox(),
-				(dir) => [script, ...args(dir)],
-				signal ? AbortSignal.any([signal, host.grant.signal]) : host.grant.signal,
-			);
-		host.assertActive(signal);
-		const result = resultSchema.parse(JSON.parse(output.raw));
-		if (output.exitCode !== (result.ok ? 0 : 3))
-			throw new Error("The selection Host exited without a verified result.");
-		return result;
-	}
-
-	async function read(
-		sessionId: string,
-		type: string,
-		ref: z.infer<typeof storedReference>,
-		signal?: AbortSignal,
-	) {
-		if (ref.path !== `.selection/${sessionId}/${type}/${ref.sha256.slice(0, 32)}.json`)
-			throw new Error("Selection reference is outside the bound session and stage.");
-		const parts: string[] = [];
-		let offset = 0;
-		let size: number | undefined;
-		for (;;) {
-			const page = pageSchema.parse(
-				await invoke(
-					() => [
-						"read-view",
-						"--session-id",
-						sessionId,
-						"--path",
-						ref.path,
-						"--sha256",
-						ref.sha256,
-						"--offset",
-						String(offset),
-					],
-					signal,
-				),
-			);
-			size ??= page.bytes;
-			if (
-				page.session_id !== sessionId ||
-				page.sha256 !== ref.sha256 ||
-				size !== page.bytes ||
-				page.offset !== offset ||
-				page.next_offset !== offset + Buffer.byteLength(page.text) ||
-				page.next_offset <= offset ||
-				page.next_offset > size ||
-				page.eof !== (page.next_offset === size)
-			)
-				throw new Error("Selection view paging receipt mismatch.");
-			parts.push(page.text);
-			offset = page.next_offset;
-			if (page.eof) break;
+	function workflow(call: SelectionCall, afterCleanup: (commit: () => void) => void) {
+		async function invoke(name: SelectionOperation, args: Record<string, unknown>) {
+			return resultSchema.parse(await call(name, args));
 		}
-		const raw = parts.join("");
-		if (createHash("sha256").update(raw).digest("hex") !== ref.sha256)
-			throw new Error("Selection view SHA-256 mismatch.");
-		return {
-			value: object.parse(JSON.parse(raw)),
-			exact: object.parse(parseWithExactNumbers(raw)),
-		};
-	}
 
-	async function pair(
-		sessionId: string,
-		refs: z.infer<typeof pairRefs>,
-		type: string,
-		producer: string,
-		signal?: AbortSignal,
-	) {
-		const doc = await read(sessionId, "artifacts", refs.document, signal);
-		const value = artifactReceipt.parse(
-			(await read(sessionId, "receipts", refs.receipt, signal)).value,
-		);
-		if (
-			value.artifact_type !== type ||
-			value.producer_skill !== producer ||
-			value.content_digest !== `sha256:${documentFingerprint(doc.exact)}` ||
-			(doc.value.document_type ?? doc.value.artifact_type) !== type ||
-			(doc.value.document_schema_version ?? doc.value.artifact_schema_version) !==
-				value.schema_version
-		)
-			throw new Error("Selection registry receipt does not match its document.");
-		return { document: doc.value, receipt: value };
-	}
-
-	async function recover(binding: SelectionBinding, signal?: AbortSignal) {
-		const intent = binding.startIntent;
-		const sessionId = intent.sid;
-		for (let attempt = 0; attempt < 3; attempt++) {
-			const first = pointer(sessionId);
-			if (!first) {
-				if (binding.kind === "starting") return undefined;
-				throw new Error("The active selection pointer is missing.");
-			}
-			const state = snapshotSchema.parse(
-				(await read(sessionId, "snapshots", first.ref, signal)).value,
-			);
-			const workflow = state.run.run_id;
-			if (
-				state.session_id !== sessionId ||
-				workflow !== state.run.workflow_id ||
-				(binding.kind === "active" && binding.runId !== workflow) ||
-				state.messages[0] !== intent.messageText ||
-				state.start_identity.key !== intent.key ||
-				state.start_identity.input_digest !==
-					`sha256:${documentFingerprint([intent.messageText, intent.baselineReceipt, intent.schemeReceipt])}`
-			)
-				throw new Error("Selection snapshot does not match this chat’s startup intent.");
-			const baseReceipt = (
-				await read(sessionId, "receipts", state.upstream.baseline.receipt, signal)
-			).value;
-			const schemeReceipt = (
-				await read(sessionId, "receipts", state.upstream.scheme_set.receipt, signal)
-			).value;
-			if (
-				!isDeepStrictEqual(baseReceipt, intent.baselineReceipt) ||
-				!isDeepStrictEqual(schemeReceipt, intent.schemeReceipt)
-			)
-				throw new Error("Selection source receipts changed.");
-			const { baseline_id: _baselineId, ...baselineArtifact } = state.baseline_ref;
-			if (!isDeepStrictEqual(baselineArtifact, refOf(intent.baselineReceipt)))
-				throw new Error("Selection baseline reference does not match the startup receipt.");
-			let shown: z.infer<typeof presentation> | undefined;
-			let view: Record<string, unknown> | undefined;
-			let selected: Awaited<ReturnType<typeof pair>> | undefined;
-			if (state.phase === "policy_drafting") {
-				if (!state.context_ref) throw new Error("Selection policy draft reference missing.");
-				view = (await read(sessionId, "contexts", state.context_ref, signal)).value;
-				digest.parse(view.draft_binding);
-				if (
-					view.run_id !== workflow ||
-					!isDeepStrictEqual(view.requirement_baseline_ref, state.baseline_ref)
-				)
-					throw new Error("Selection model view belongs to another run or baseline.");
-			}
-			if (state.phase === "policy_presented" || state.phase === "recommendation_presented") {
-				if (!state.presentation_ref) throw new Error("Selection presentation reference missing.");
-				const data = await read(sessionId, "presentations", state.presentation_ref, signal);
-				shown = presentation.parse(data.value);
-				const { presentation_digest: frozen, ...contents } = data.exact;
-				if (
-					shown.run_id !== workflow ||
-					shown.presentation_digest !== frozen ||
-					frozen !== `sha256:${documentFingerprint(contents)}` ||
-					shown.kind !== (state.phase === "policy_presented" ? "policy" : "selection")
-				)
-					throw new Error("Selection presentation identity mismatch.");
-				if (
-					shown.kind === "policy" &&
-					!isDeepStrictEqual(shown.requirement_baseline_ref, state.baseline_ref)
-				)
-					throw new Error("Selection policy baseline mismatch.");
-			}
-			if (state.phase === "recommendation_presented" || state.phase === "completed") {
-				if (!state.evaluation) throw new Error("Selection evaluation reference is missing.");
-				const evaluation = await pair(
-					sessionId,
-					state.evaluation,
-					"design_alternative_evaluation",
-					"evaluate-design-alternatives",
-					signal,
-				);
-				if (
-					evaluation.document.evaluation_id !== evaluation.receipt.artifact_id ||
-					!isDeepStrictEqual(
-						object.parse(evaluation.document.input_refs).scheme_set_ref,
-						refOf(intent.schemeReceipt),
-					)
-				)
-					throw new Error("Selection evaluation differs from the authorized scheme set.");
-				if (
-					shown?.kind === "selection" &&
-					(!isDeepStrictEqual(shown.evaluation_ref, refOf(evaluation.receipt)) ||
-						!isDeepStrictEqual(shown.ranking, evaluation.document.ranking) ||
-						!isDeepStrictEqual(shown.recommendation, evaluation.document.recommendation))
-				)
-					throw new Error("Selection recommendation differs from the verified evaluation.");
-				if (state.phase === "completed") {
-					if (!state.selection) throw new Error("Final selection reference is missing.");
-					selected = await pair(
-						sessionId,
-						state.selection,
-						"design_selection",
-						selectionSkill,
-						signal,
-					);
-					const selection = selected.document;
-					const source = object.parse(selection.source);
-					candidateRef.parse(selection.candidate_ref);
-					if (
-						selection.authority !== "user" ||
-						source.run_id !== workflow ||
-						selection.selection_id !== selected.receipt.artifact_id ||
-						!isDeepStrictEqual(selection.scheme_set_ref, refOf(intent.schemeReceipt)) ||
-						!isDeepStrictEqual(selection.evaluation_ref, refOf(evaluation.receipt))
-					)
-						throw new Error("Final selection receipt does not match the bound run.");
-				}
-			}
-			if (pointer(sessionId)?.bytes !== first.bytes) continue;
+		async function read(
+			sessionId: string,
+			type: string,
+			ref: z.infer<typeof storedReference>,
+			signal?: AbortSignal,
+		) {
+			if (ref.path !== `.selection/${sessionId}/${type}/${ref.sha256.slice(0, 32)}.json`)
+				throw new Error("Selection reference is outside the bound session and stage.");
 			host.assertActive(signal);
+			const parts: string[] = [];
+			let offset = 0;
+			let size: number | undefined;
+			for (;;) {
+				const page = pageSchema.parse(
+					await invoke("selection_read_view", {
+						session_id: sessionId,
+						path: ref.path,
+						sha256: ref.sha256,
+						offset,
+					}),
+				);
+				size ??= page.bytes;
+				if (
+					page.session_id !== sessionId ||
+					page.sha256 !== ref.sha256 ||
+					size !== page.bytes ||
+					page.offset !== offset ||
+					page.next_offset !== offset + Buffer.byteLength(page.text) ||
+					page.next_offset <= offset ||
+					page.next_offset > size ||
+					page.eof !== (page.next_offset === size)
+				)
+					throw new Error("Selection view paging receipt mismatch.");
+				parts.push(page.text);
+				offset = page.next_offset;
+				if (page.eof) break;
+			}
+			const raw = parts.join("");
+			if (createHash("sha256").update(raw).digest("hex") !== ref.sha256)
+				throw new Error("Selection view SHA-256 mismatch.");
 			return {
-				snapshot: state,
-				presentation: shown,
-				view,
-				selection: selected,
-				runId: workflow,
-				pointer: first.bytes,
+				value: object.parse(JSON.parse(raw)),
+				exact: object.parse(parseWithExactNumbers(raw)),
 			};
 		}
-		throw new Error("The selection snapshot changed during readback.");
-	}
 
-	function fields(result: NonNullable<Awaited<ReturnType<typeof recover>>>) {
-		return {
-			ok: true,
-			phase: result.snapshot.phase,
-			run_id: result.runId,
-			draft_binding: result.view?.draft_binding,
-			view: result.view,
-			presentation: result.presentation,
-			selection: result.selection,
-			detail: result.snapshot.stop,
-		};
-	}
+		async function pair(
+			sessionId: string,
+			refs: z.infer<typeof pairRefs>,
+			type: string,
+			producer: string,
+			signal?: AbortSignal,
+		) {
+			const doc = await read(sessionId, "artifacts", refs.document, signal);
+			const value = artifactReceipt.parse(
+				(await read(sessionId, "receipts", refs.receipt, signal)).value,
+			);
+			if (
+				value.artifact_type !== type ||
+				value.producer_skill !== producer ||
+				value.content_digest !== `sha256:${documentFingerprint(doc.exact)}` ||
+				(doc.value.document_type ?? doc.value.artifact_type) !== type ||
+				(doc.value.document_schema_version ?? doc.value.artifact_schema_version) !==
+					value.schema_version
+			)
+				throw new Error("Selection registry receipt does not match its document.");
+			return { document: doc.value, receipt: value };
+		}
 
-	function publish(
-		binding: SelectionBinding,
-		result: NonNullable<Awaited<ReturnType<typeof recover>>>,
-		callId?: string,
-	) {
-		const next = {
-			kind: "active",
-			sid: binding.startIntent.sid,
-			runId: result.runId,
-			startIntent: binding.startIntent,
-		} as const;
-		options.saveBinding(next);
-		const show = result.presentation;
-		options.onPresentation(
-			show && callId
-				? {
-						workflow: "selection",
-						id: show.presentation_digest,
-						runId: result.runId,
-						kind: show.kind === "policy" ? "policy" : "recommendation",
-						markdown: render(show),
-						applyCallId: callId,
+		async function recover(binding: SelectionBinding, signal?: AbortSignal) {
+			const intent = binding.startIntent;
+			const sessionId = intent.sid;
+			for (let attempt = 0; attempt < 3; attempt++) {
+				const first = pointer(sessionId);
+				if (!first) {
+					if (binding.kind === "starting") return undefined;
+					throw new Error("The active selection pointer is missing.");
+				}
+				const status = await invoke("selection_status", { session_id: sessionId });
+				const state = snapshotSchema.parse(
+					(await read(sessionId, "snapshots", first.ref, signal)).value,
+				);
+				if (pointer(sessionId)?.bytes !== first.bytes) continue;
+				const workflow = state.run.run_id;
+				if (
+					!status.ok ||
+					status.session_id !== sessionId ||
+					status.run_id !== workflow ||
+					status.phase !== state.phase ||
+					!isDeepStrictEqual(status.presentation_ref, state.presentation_ref)
+				)
+					throw new Error("Selection status differs from the current snapshot.");
+				if (
+					state.session_id !== sessionId ||
+					workflow !== state.run.workflow_id ||
+					(binding.kind === "active" && binding.runId !== workflow) ||
+					state.messages[0] !== intent.messageText ||
+					state.start_identity.key !== intent.key ||
+					state.start_identity.input_digest !== `sha256:${inputDigest(intent)}`
+				)
+					throw new Error("Selection snapshot does not match this chat’s startup intent.");
+				const baseReceipt = (
+					await read(sessionId, "receipts", state.upstream.baseline.receipt, signal)
+				).value;
+				const schemeReceipt = (
+					await read(sessionId, "receipts", state.upstream.scheme_set.receipt, signal)
+				).value;
+				if (
+					!isDeepStrictEqual(baseReceipt, intent.baselineReceipt) ||
+					!isDeepStrictEqual(schemeReceipt, intent.schemeReceipt)
+				)
+					throw new Error("Selection source receipts changed.");
+				const { baseline_id: _baselineId, ...baselineArtifact } = state.baseline_ref;
+				if (!isDeepStrictEqual(baselineArtifact, refOf(intent.baselineReceipt)))
+					throw new Error("Selection baseline reference does not match the startup receipt.");
+				let shown: z.infer<typeof presentation> | undefined;
+				let view: Record<string, unknown> | undefined;
+				let selected: Awaited<ReturnType<typeof pair>> | undefined;
+				if (state.phase === "policy_drafting") {
+					if (!state.context_ref) throw new Error("Selection policy draft reference missing.");
+					view = (await read(sessionId, "contexts", state.context_ref, signal)).value;
+					if (digest.parse(view.draft_binding) !== status.draft_binding)
+						throw new Error("Selection draft binding changed.");
+					if (
+						view.run_id !== workflow ||
+						!isDeepStrictEqual(view.requirement_baseline_ref, state.baseline_ref)
+					)
+						throw new Error("Selection model view belongs to another run or baseline.");
+				}
+				if (state.phase === "policy_presented" || state.phase === "recommendation_presented") {
+					if (!state.presentation_ref) throw new Error("Selection presentation reference missing.");
+					const data = await read(sessionId, "presentations", state.presentation_ref, signal);
+					shown = presentation.parse(data.value);
+					const { presentation_digest: frozen, ...contents } = data.exact;
+					if (
+						shown.run_id !== workflow ||
+						shown.presentation_digest !== status.presentation_digest ||
+						shown.presentation_digest !== frozen ||
+						frozen !== `sha256:${documentFingerprint(contents)}` ||
+						shown.kind !== (state.phase === "policy_presented" ? "policy" : "selection")
+					)
+						throw new Error("Selection presentation identity mismatch.");
+					if (
+						shown.kind === "policy" &&
+						!isDeepStrictEqual(shown.requirement_baseline_ref, state.baseline_ref)
+					)
+						throw new Error("Selection policy baseline mismatch.");
+				}
+				if (state.phase === "recommendation_presented" || state.phase === "completed") {
+					if (!state.evaluation) throw new Error("Selection evaluation reference is missing.");
+					const evaluation = await pair(
+						sessionId,
+						state.evaluation,
+						"design_alternative_evaluation",
+						"evaluate-design-alternatives",
+						signal,
+					);
+					if (
+						evaluation.document.evaluation_id !== evaluation.receipt.artifact_id ||
+						!isDeepStrictEqual(
+							object.parse(evaluation.document.input_refs).scheme_set_ref,
+							refOf(intent.schemeReceipt),
+						)
+					)
+						throw new Error("Selection evaluation differs from the authorized scheme set.");
+					if (
+						shown?.kind === "selection" &&
+						(!isDeepStrictEqual(shown.evaluation_ref, refOf(evaluation.receipt)) ||
+							!isDeepStrictEqual(shown.ranking, evaluation.document.ranking) ||
+							!isDeepStrictEqual(shown.recommendation, evaluation.document.recommendation))
+					)
+						throw new Error("Selection recommendation differs from the verified evaluation.");
+					if (state.phase === "completed") {
+						if (!state.selection) throw new Error("Final selection reference is missing.");
+						selected = await pair(
+							sessionId,
+							state.selection,
+							"design_selection",
+							selectionSkill,
+							signal,
+						);
+						const selection = selected.document;
+						const source = object.parse(selection.source);
+						candidateRef.parse(selection.candidate_ref);
+						if (
+							selection.authority !== "user" ||
+							source.run_id !== workflow ||
+							selection.selection_id !== selected.receipt.artifact_id ||
+							!isDeepStrictEqual(selection.scheme_set_ref, refOf(intent.schemeReceipt)) ||
+							!isDeepStrictEqual(selection.evaluation_ref, refOf(evaluation.receipt))
+						)
+							throw new Error("Final selection receipt does not match the bound run.");
 					}
-				: undefined,
-		);
-		return fields(result);
+				}
+				if (pointer(sessionId)?.bytes !== first.bytes) continue;
+				host.assertActive(signal);
+				return {
+					snapshot: state,
+					presentation: shown,
+					view,
+					selection: selected,
+					runId: workflow,
+					pointer: first.bytes,
+				};
+			}
+			throw new Error("The selection snapshot changed during readback.");
+		}
+
+		function fields(result: NonNullable<Awaited<ReturnType<typeof recover>>>) {
+			return {
+				ok: true,
+				phase: result.snapshot.phase,
+				run_id: result.runId,
+				draft_binding: result.view?.draft_binding,
+				view: result.view,
+				presentation: result.presentation,
+				selection: result.selection,
+				detail: result.snapshot.stop,
+			};
+		}
+
+		function publish(
+			binding: SelectionBinding,
+			result: NonNullable<Awaited<ReturnType<typeof recover>>>,
+			callId?: string,
+		) {
+			const next = {
+				kind: "active",
+				sid: binding.startIntent.sid,
+				runId: result.runId,
+				startIntent: binding.startIntent,
+			} as const;
+			afterCleanup(() => {
+				options.saveBinding(next);
+				const show = result.presentation;
+				options.onPresentation(
+					show && callId
+						? {
+								workflow: "selection",
+								id: show.presentation_digest,
+								runId: result.runId,
+								kind: show.kind === "policy" ? "policy" : "recommendation",
+								markdown: render(show),
+								applyCallId: callId,
+							}
+						: undefined,
+				);
+			});
+			return fields(result);
+		}
+
+		async function mutate(
+			binding: SelectionBinding,
+			name: "selection_apply" | "selection_revise" | "selection_decide",
+			args: Record<string, unknown>,
+			signal: AbortSignal | undefined,
+			callId: string | undefined,
+			verify?: (result: NonNullable<Awaited<ReturnType<typeof recover>>>) => void,
+		) {
+			const output = await invoke(name, { session_id: binding.startIntent.sid, ...args });
+			if (!output.ok || output.reason === "unsupported") return { ...output, isError: true };
+			const result = await recover(binding, signal);
+			if (
+				!result ||
+				output.session_id !== binding.startIntent.sid ||
+				output.run_id !== result.runId ||
+				output.phase !== result.snapshot.phase
+			)
+				throw new Error("The selection write result does not match the committed snapshot.");
+			verify?.(result);
+			return { ...publish(binding, result, callId), issues: output.issues };
+		}
+
+		return { invoke, recover, mutate, publish, fields };
 	}
 
-	async function requireInputs(intent: StartIntent | undefined, signal?: AbortSignal) {
-		const inputs = await options.selectionInputs(signal);
-		if (
-			intent &&
-			(!isDeepStrictEqual(intent.baselineReceipt, inputs.baselineReceipt) ||
-				!isDeepStrictEqual(intent.schemeReceipt, inputs.schemeReceipt))
-		)
-			throw new Error("The current upstream authorization differs from the selection startup.");
-		return inputs;
-	}
-
-	async function mutate(
-		binding: SelectionBinding,
-		args: (dir: string) => string[],
-		signal: AbortSignal | undefined,
-		callId: string | undefined,
-		verify?: (result: NonNullable<Awaited<ReturnType<typeof recover>>>) => void,
+	type Inputs = Awaited<ReturnType<Options["selectionInputs"]>>;
+	function perform<T>(
+		name: Exclude<SelectionOperation, "selection_read_view">,
+		cancel: AbortSignal | undefined,
+		action: (session: ReturnType<typeof workflow>, inputs: Inputs) => Promise<T>,
 	) {
-		const output = await invoke(args, signal);
-		if (!output.ok || output.reason === "unsupported") return { ...output, isError: true };
-		const result = await recover(binding, signal);
-		if (
-			!result ||
-			output.session_id !== binding.startIntent.sid ||
-			output.run_id !== result.runId ||
-			output.phase !== result.snapshot.phase
-		)
-			throw new Error("The selection write result does not match the committed snapshot.");
-		verify?.(result);
-		return { ...publish(binding, result, callId), issues: output.issues };
+		return host.perform(cancel, async () => {
+			const signal = cancel ? AbortSignal.any([cancel, host.grant.signal]) : host.grant.signal;
+			const prior = options.binding() && activeBinding();
+			const inputs = await options.selectionInputs(signal);
+			if (
+				prior &&
+				(prior.startIntent.designTaskId !== inputs.designTaskId ||
+					!isDeepStrictEqual(prior.startIntent.baselineReceipt, inputs.baselineReceipt) ||
+					!isDeepStrictEqual(prior.startIntent.schemeReceipt, inputs.schemeReceipt))
+			)
+				throw new Error("The current upstream authorization differs from the selection startup.");
+			checkInstallation(host);
+			const check = () => host.assertActive(signal);
+			let commit: (() => void) | undefined;
+			const result = await options.execution().run(
+				options.sandbox(),
+				serviceEntry(),
+				(transport) =>
+					withSelectionClient(transport, signal, check, (call) =>
+						action(
+							workflow(call, (apply) => {
+								commit = apply;
+							}),
+							inputs,
+						),
+					),
+				signal,
+				{
+					scratch:
+						name === "selection_apply" || (name === "selection_start" && prior?.kind !== "active"),
+				},
+			);
+			check();
+			if (!isDeepStrictEqual(inputs, await options.selectionInputs(signal)))
+				throw new Error("Selection authorization changed during execution.");
+			commit?.();
+			return result;
+		});
 	}
-
 	return [
 		tool({
 			name: "selection_start",
@@ -600,92 +637,80 @@ export function createSelectionTools(options: Options) {
 			parameters: z.object({}),
 			errorFunction: null,
 			execute: (_input, _context, details) =>
-				host.perform(details?.signal, async () => {
-					const user = options.userText();
-					const prior = options.binding() && activeBinding();
-					const normalized = user
-						?.normalize("NFKC")
-						.trim()
-						.replace(/[。.!！]+$/u, "");
-					if (
-						!user ||
-						!options.inputId ||
-						!(
-							normalized &&
-							(/^(?:请)?(?:开始|启动)(?:方案)?优选$/u.test(normalized) ||
-								/^(?:please )?start (?:scheme )?selection$/iu.test(normalized) ||
-								(prior && /^(?:继续(?:方案优选)?|continue(?: selection)?)$/iu.test(normalized)))
-						)
-					)
-						throw new Error("Request selection explicitly in the current chat.");
-					const signal = details?.signal;
-					installedRunner(host);
-					const inputs = await requireInputs(prior?.startIntent, signal);
-					if (prior?.kind === "active") {
-						const result = await recover(prior, signal);
-						if (!result) throw new Error("Selection run is missing");
-						return fields(result);
-					}
-					const intent = prior?.startIntent ?? {
-						workspaceId: host.grant.workspaceId,
-						cwd: cwd(),
-						chatId: options.chatId,
-						inputId: options.inputId,
-						messageText: user,
-						sid: `session-${randomBytes(8).toString("hex")}`,
-						key: randomBytes(32).toString("hex"),
-						baselineReceipt: inputs.baselineReceipt,
-						schemeReceipt: inputs.schemeReceipt,
-					};
-					const binding = { kind: "starting", startIntent: intent } as const;
-					host.assertActive(signal);
-					options.saveBinding(binding);
-					const output = await invoke((dir) => {
-						const [baselineDoc, baselineReceipt] = splitPair(inputs.baseline);
-						const [schemeDoc, schemeReceipt] = splitPair(inputs.scheme);
-						const files = [
-							["baseline-document", baselineDoc],
-							["baseline-receipt", baselineReceipt],
-							["scheme-set-document", schemeDoc],
-							["scheme-set-receipt", schemeReceipt],
-						] as const;
-						return [
-							"start",
-							"--reserved-session-id",
-							intent.sid,
-							"--start-key",
-							intent.key,
-							`--message-text=${intent.messageText}`,
-							...files.flatMap(([name, raw]) => {
-								const path = join(dir, `${name}.json`);
-								writeFileSync(path, raw, { flag: "wx", mode: 0o600 });
-								return [`--${name}`, path];
-							}),
-						];
-					}, signal);
-					const error = z.object({ code: z.string() }).safeParse(output.error);
-					const detail = z
-						.object({ code: z.literal("insufficient_candidates") })
-						.safeParse(output.detail);
-					if (!output.ok || output.reason === "return_to_scheme_generation") {
+				perform(
+					"selection_start",
+					details?.signal,
+					async ({ invoke, recover, fields, publish }, inputs) => {
+						const user = options.userText();
+						const prior = options.binding() && activeBinding();
+						const normalized = user
+							?.normalize("NFKC")
+							.trim()
+							.replace(/[。.!！]+$/u, "");
 						if (
-							!pointer(intent.sid) &&
-							((error.success && rejectedBeforeCommit.has(error.data.code)) ||
-								(output.reason === "return_to_scheme_generation" && detail.success))
+							!user ||
+							!options.inputId ||
+							!(
+								normalized &&
+								(/^(?:请)?(?:开始|启动)(?:方案)?优选$/u.test(normalized) ||
+									/^(?:please )?start (?:scheme )?selection$/iu.test(normalized) ||
+									(prior && /^(?:继续(?:方案优选)?|continue(?: selection)?)$/iu.test(normalized)))
+							)
 						)
-							options.saveBinding(undefined);
-						return { ...output, isError: true };
-					}
-					const result = await recover(binding, signal);
-					if (
-						!result ||
-						output.session_id !== intent.sid ||
-						output.run_id !== result.runId ||
-						output.phase !== result.snapshot.phase
-					)
-						throw new Error("Selection startup does not match the committed snapshot.");
-					return publish(binding, result);
-				}),
+							throw new Error("Request selection explicitly in the current chat.");
+						const signal = details?.signal;
+
+						if (prior?.kind === "active") {
+							const result = await recover(prior, signal);
+							if (!result) throw new Error("Selection run is missing");
+							return fields(result);
+						}
+						const intent = prior?.startIntent ?? {
+							designTaskId: inputs.designTaskId,
+							workspaceId: host.grant.workspaceId,
+							cwd: cwd(),
+							chatId: options.chatId,
+							inputId: options.inputId,
+							messageText: user,
+							sid: `session-${randomBytes(8).toString("hex")}`,
+							key: randomBytes(32).toString("hex"),
+							baselineReceipt: inputs.baselineReceipt,
+							schemeReceipt: inputs.schemeReceipt,
+						};
+						const binding = { kind: "starting", startIntent: intent } as const;
+						host.assertActive(signal);
+						options.saveBinding(binding);
+						const output = await invoke("selection_start", {
+							design_task_id: inputs.designTaskId,
+							reserved_session_id: intent.sid,
+							start_key: intent.key,
+							message_text: intent.messageText,
+							expected_input_digest: inputDigest(intent),
+						});
+						const error = z.object({ code: z.string() }).safeParse(output.error);
+						const detail = z
+							.object({ code: z.literal("insufficient_candidates") })
+							.safeParse(output.detail);
+						if (!output.ok || output.reason === "return_to_scheme_generation") {
+							if (
+								!pointer(intent.sid) &&
+								((error.success && rejectedBeforeCommit.has(error.data.code)) ||
+									(output.reason === "return_to_scheme_generation" && detail.success))
+							)
+								options.saveBinding(undefined);
+							return { ...output, isError: true };
+						}
+						const result = await recover(binding, signal);
+						if (
+							!result ||
+							output.session_id !== intent.sid ||
+							output.run_id !== result.runId ||
+							output.phase !== result.snapshot.phase
+						)
+							throw new Error("Selection startup does not match the committed snapshot.");
+						return publish(binding, result);
+					},
+				),
 		}),
 		tool({
 			name: "selection_status",
@@ -695,9 +720,9 @@ export function createSelectionTools(options: Options) {
 			parameters: z.object({ redisplay: z.boolean() }),
 			errorFunction: null,
 			execute: ({ redisplay }, _context, details) =>
-				host.perform(details?.signal, async () => {
+				perform("selection_status", details?.signal, async ({ recover, publish, fields }) => {
 					const binding = activeBinding();
-					await requireInputs(binding.startIntent, details?.signal);
+
 					const result = await recover(binding, details?.signal);
 					if (!result) return { ok: true, phase: "starting" };
 					if (!redisplay) {
@@ -727,26 +752,23 @@ export function createSelectionTools(options: Options) {
 			}),
 			errorFunction: null,
 			execute: ({ draft_json }, _context, details) =>
-				host.perform(details?.signal, async () => {
+				perform("selection_apply", details?.signal, async ({ recover, mutate }) => {
 					const binding = activeBinding();
 					const signal = details?.signal;
-					await requireInputs(binding.startIntent, signal);
+
 					const result = await recover(binding, signal);
 					const draft = z
 						.strictObject({ draft_binding: digest, policy: object })
 						.parse(JSON.parse(draft_json));
 					if (!result?.view || result.view.draft_binding !== draft.draft_binding)
 						throw new Error("Use the current selection policy draft binding.");
-					return host.withScratch((directory) => {
-						const relative = `${directory}/draft.json`;
-						writeFileSync(join(cwd(), relative), draft_json, { mode: 0o600, flag: "wx" });
-						return mutate(
-							binding,
-							() => ["apply", "--session-id", binding.startIntent.sid, "--draft", relative],
-							signal,
-							details?.toolCall?.callId,
-						);
-					});
+					return mutate(
+						binding,
+						"selection_apply",
+						{ draft: inlineObject(draft_json) },
+						signal,
+						details?.toolCall?.callId,
+					);
 				}),
 		}),
 		tool({
@@ -761,11 +783,11 @@ export function createSelectionTools(options: Options) {
 			}),
 			errorFunction: null,
 			execute: (input, _context, details) =>
-				host.perform(details?.signal, async () => {
+				perform("selection_decide", details?.signal, async ({ recover, mutate }) => {
 					const binding = activeBinding();
 					const signal = details?.signal;
 					const user = options.userText();
-					await requireInputs(binding.startIntent, signal);
+
 					const result = await recover(binding, signal);
 					const shown = result?.presentation;
 					const displayed = binding.kind === "active" ? binding.displayed : undefined;
@@ -811,17 +833,13 @@ export function createSelectionTools(options: Options) {
 					}
 					return mutate(
 						binding,
-						() => [
-							"decide",
-							"--session-id",
-							binding.startIntent.sid,
-							"--purpose",
-							input.purpose,
-							"--presentation-digest",
-							shown.presentation_digest,
-							`--message-text=${user}`,
-							...(input.candidate_id ? ["--candidate-id", input.candidate_id] : []),
-						],
+						"selection_decide",
+						{
+							purpose: input.purpose,
+							presentation_digest: shown.presentation_digest,
+							message_text: user,
+							...(input.candidate_id ? { candidate_id: input.candidate_id } : {}),
+						},
 						signal,
 						details?.toolCall?.callId,
 						(next) => {
@@ -844,7 +862,7 @@ export function createSelectionTools(options: Options) {
 			parameters: z.object({}),
 			errorFunction: null,
 			execute: (_input, _context, details) =>
-				host.perform(details?.signal, async () => {
+				perform("selection_revise", details?.signal, async ({ mutate }) => {
 					const user = options.userText();
 					if (
 						!user ||
@@ -854,10 +872,11 @@ export function createSelectionTools(options: Options) {
 					)
 						throw new Error("Request evaluation policy revision explicitly.");
 					const binding = activeBinding();
-					await requireInputs(binding.startIntent, details?.signal);
+
 					return mutate(
 						binding,
-						() => ["revise", "--session-id", binding.startIntent.sid, `--message-text=${user}`],
+						"selection_revise",
+						{ message_text: user },
 						details?.signal,
 						details?.toolCall?.callId,
 					);

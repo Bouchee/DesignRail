@@ -1,6 +1,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { Client, type Transport } from "@modelcontextprotocol/client";
 import { z } from "zod";
 import { dataDir } from "../persistence";
 import { DRAIN_GRACE_MS } from "../subprocess";
@@ -53,6 +54,15 @@ const schemeOperations = {
 	scheme_export: false,
 };
 export type SchemeOperation = keyof typeof schemeOperations;
+const selectionOperations = {
+	selection_start: false,
+	selection_status: true,
+	selection_read_view: true,
+	selection_apply: false,
+	selection_revise: false,
+	selection_decide: false,
+};
+export type SelectionOperation = keyof typeof selectionOperations;
 const operations = {
 	...schemeOperations,
 	design_capabilities: true,
@@ -60,7 +70,7 @@ const operations = {
 	...requirementOperations,
 	...explorationOperations,
 };
-type Operation = keyof typeof operations;
+type Operation = keyof typeof operations | SelectionOperation;
 const safeError = z.object({ code: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/) });
 const repairParameter = z.object({
 	code: z.enum(["fact_value_mismatch", "fact_semantic_mismatch"]),
@@ -92,7 +102,11 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 	if (name === "design_capabilities" || name === "scheme_draft_contract") {
 		if (!data.ok || data.outcome_kind !== "ok" || !schemas[name].safeParse(data).success)
 			throw new Error("Invalid engineering MCP contract");
-	} else if (Object.hasOwn(explorationOperations, name) || Object.hasOwn(schemeOperations, name)) {
+	} else if (
+		Object.hasOwn(explorationOperations, name) ||
+		Object.hasOwn(schemeOperations, name) ||
+		Object.hasOwn(selectionOperations, name)
+	) {
 		if (data.ok === false) {
 			const error = safeError.safeParse(data.error);
 			if (
@@ -110,7 +124,7 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 				safe.reason = "blocked";
 			return { raw: JSON.stringify(safe), data: safe };
 		}
-		const pending = Object.hasOwn(schemeOperations, name) && data.reason === "required_user";
+		const pending = !Object.hasOwn(explorationOperations, name) && data.reason === "required_user";
 		if (
 			!data.ok ||
 			data.outcome_kind !== (pending ? "needs_user" : "ok") ||
@@ -136,7 +150,7 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 	return { raw, data };
 }
 
-function serviceEntry() {
+export function serviceEntry() {
 	const command = join(
 		realpathSync(dataDir()),
 		"design-mcp",
@@ -160,7 +174,11 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 		await connection?.close();
 	}
 	let available: Set<string> | undefined;
-	async function call(name: Operation, args: Record<string, unknown>, signal?: AbortSignal) {
+	async function call(
+		name: keyof typeof operations,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
 		function check() {
 			assertActive(signal);
 			grant.signal.throwIfAborted();
@@ -264,4 +282,66 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 		return invoke(name, args, signal);
 	}
 	return { read, requirements, exploration, scheme, close };
+}
+
+export type SelectionCall = (
+	name: SelectionOperation,
+	args: Record<string, unknown>,
+) => Promise<Record<string, unknown>>;
+
+// Only the authenticated SDK sandbox transport may run selection operations.
+export async function withSelectionClient<T>(
+	transport: Transport,
+	signal: AbortSignal,
+	assertActive: () => void,
+	action: (call: SelectionCall) => Promise<T>,
+): Promise<T> {
+	const client = new Client({ name: "DesignRail", version: "1.0.0" });
+	const options = { timeout: 60000, signal };
+	function check() {
+		signal.throwIfAborted();
+		assertActive();
+	}
+	async function call(
+		name: SelectionOperation | "design_capabilities",
+		args: Record<string, unknown>,
+	) {
+		check();
+		if (Buffer.byteLength(JSON.stringify(args)) > 1024 * 1024)
+			throw new Error("Engineering MCP request exceeds 1 MiB");
+		const packet = await client.callTool({ name, arguments: args }, options).catch(() => {
+			check();
+			throw new Error("Selection MCP request interrupted. Check the current selection status.");
+		});
+		check();
+		return decodeDesignResult(name, packet).data;
+	}
+	try {
+		check();
+		await client.connect(transport, options);
+		check();
+		const { tools } = await client.listTools(undefined, options);
+		for (const [name, readOnly] of Object.entries({
+			design_capabilities: true,
+			...selectionOperations,
+		})) {
+			const tool = tools.find((t) => t.name === name);
+			if (
+				!tool ||
+				tool.annotations?.readOnlyHint !== readOnly ||
+				(name === "selection_start" &&
+					!Object.hasOwn(tool.inputSchema.properties ?? {}, "expected_input_digest"))
+			)
+				throw new Error("Install an engineering service with guarded selection startup.");
+		}
+		const capabilities = schemas.design_capabilities.parse(await call("design_capabilities", {}));
+		if (!Object.keys(selectionOperations).every((name) => capabilities.available.includes(name)))
+			throw new Error("Missing selection MCP dependency");
+		return await action((name, args) => {
+			if (!Object.hasOwn(selectionOperations, name)) throw new Error("Unknown selection operation");
+			return call(name, args);
+		});
+	} finally {
+		await client.close();
+	}
 }

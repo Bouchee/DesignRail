@@ -25,10 +25,15 @@ import {
 	type ScriptedModelInput,
 } from "@openai/agents/testing";
 import { z } from "zod";
-import { saveProjects, saveWorkspaces } from "../persistence";
+import { loadProjects, saveProjects, saveWorkspaces } from "../persistence";
 import { formatDesignReviewReport } from "./designReviewInput";
 import { configureAgentModelFactory } from "./modelConfiguration";
-import { requestedCandidateCount, schemeReview, schemeUserIntent } from "./schemeTools";
+import {
+	documentFingerprint,
+	requestedCandidateCount,
+	schemeReview,
+	schemeUserIntent,
+} from "./schemeTools";
 import {
 	abortSession,
 	createSession,
@@ -37,6 +42,7 @@ import {
 	getSessionMessages,
 	promptSession,
 	resolveExtUi,
+	revokeProjectSelection,
 	setExtUiPublisher,
 	setSessionProjectResolver,
 	setSessionPublisher,
@@ -269,6 +275,7 @@ function traceEngineeringCalls(
 	interrupt:
 		| "scheme_start"
 		| "scheme_task_bind"
+		| "selection_start"
 		| "scheme_save_direction" = "scheme_save_direction",
 ) {
 	const server = join(root, "data/design-mcp/server.py");
@@ -283,8 +290,19 @@ function traceEngineeringCalls(
             with log.open("a") as out: print(name,file=out)
             loss=log.with_name("loss")
             phase=loss.read_text() if name=="${interrupt}" and loss.exists() else None
+            if name=="selection_status" and loss.exists() and loss.read_text()=="revoke":
+                log.with_name("held").write_text(str(__import__("os").getpid()))
+                await anyio.sleep(4)
+                log.with_name("late").touch()
+            if name=="selection_start":
+                fingerprint = __import__("hashlib").sha256(json.dumps(arguments,sort_keys=True).encode()).hexdigest()
+                with log.with_name("starts").open("a") as out:
+                    print(json.dumps([sorted(arguments),arguments.get("design_task_id"),arguments.get("expected_input_digest"),fingerprint]),file=out)
             if phase=="before": __import__("os")._exit(0)
-            ${invoke}
+            if phase=="reject":
+                result={"ok":True,"reason":"return_to_scheme_generation","detail":{"code":"insufficient_candidates"}}
+            else:
+                ${invoke}
             if phase=="after": __import__("os")._exit(0)`,
 		),
 	);
@@ -497,6 +515,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			"Next stage expected_behaviors using candidate_key null",
 		);
 		expect(pendingStage.tool_instruction).toContain("known_condition is operating context only");
+		expect(partial.scheme?.designTaskId).toMatch(/^dt-[a-f0-9]{16}$/);
 		expect(partial.scheme?.state).toMatchObject({
 			kind: "draft",
 			staged: { digest: partialDigest },
@@ -1017,6 +1036,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		const reboundView = reboundResult.view;
 		expect(reboundView.baseline.receipt).toEqual(replacementReceipt);
 		expect(reboundView.reanalysis_required).toBe(true);
+		expect(rebound.scheme?.designTaskId).toBe(partial.scheme?.designTaskId);
 		expect(rebound.scheme?.state.kind).toBe("draft");
 		expect(calls()).toEqual(
 			expect.arrayContaining([
@@ -1084,7 +1104,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			"decompose-solution-structure",
 		);
 
-		const calls = traceEngineeringCalls();
+		const calls = traceEngineeringCalls("selection_start");
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
 		const power = "稳态输出机械功率不超过 15 W";
@@ -1107,7 +1127,7 @@ test.skipIf(!dist || process.platform === "win32")(
 				],
 			),
 		);
-		const testScripts = join(skills, "scheme-selection-workflow-host/scripts");
+
 		const fixture = Bun.spawnSync([
 			workflowPython(),
 			"-B",
@@ -1556,8 +1576,7 @@ test.skipIf(!dist || process.platform === "win32")(
 				resourceTrust: "granted",
 			},
 		]);
-		const runner = join(testScripts, "selection_runner.py");
-		const original = readFileSync(runner, "utf8");
+		const loss = join(root, "data/design-mcp/loss");
 		const selectionSkill = join(skills, "scheme-selection-workflow-host/SKILL.md");
 		const selectionMetadata = readFileSync(selectionSkill, "utf8");
 		writeFileSync(
@@ -1590,13 +1609,33 @@ test.skipIf(!dist || process.platform === "win32")(
 		} finally {
 			renameSync(siblingBackup, siblingFile);
 		}
+		const server = join(root, "data/design-mcp/server.py");
+		const guarded = readFileSync(server, "utf8");
+		const listing = "return list(operations.tools.values())";
+		expect(guarded).toContain(listing);
 		writeFileSync(
-			runner,
-			original.replace(
-				"result = selection.run(argv)",
-				'result = {"ok": True, "reason": "return_to_scheme_generation", "detail": {"code": "insufficient_candidates"}}',
+			server,
+			guarded.replace(
+				listing,
+				`operations.tools["selection_start"].inputSchema["properties"].pop("expected_input_digest")
+        ${listing}`,
 			),
 		);
+		try {
+			record = await turn(
+				owner,
+				"开始方案优选",
+				call("selection_start"),
+				reply("Upgrade required."),
+			);
+			expect(toolError(record, "selection_start")).toContain("guarded selection startup");
+			expect(record.selection).toBeUndefined();
+			expect(calls()).not.toContain("selection_start");
+			expect(existsSync(join(cwd, ".selection"))).toBe(false);
+		} finally {
+			writeFileSync(server, guarded);
+		}
+		writeFileSync(loss, "reject");
 		record = await turn(
 			owner,
 			"开始方案优选",
@@ -1606,13 +1645,19 @@ test.skipIf(!dist || process.platform === "win32")(
 		expect(output(record.history, "selection_start").detail.code).toBe("insufficient_candidates");
 		expect(record.selection).toBeUndefined();
 		expect(existsSync(join(cwd, ".selection"))).toBe(false);
-		writeFileSync(
-			runner,
-			original.replace(
-				"result = selection.run(argv)",
-				'result = selection.run(argv)\n        if argv[0] == "start":\n            __import__("os")._exit(0)',
-			),
+		writeFileSync(loss, "before");
+		record = await turn(
+			owner,
+			"开始方案优选",
+			call("selection_start"),
+			reply("Start not committed."),
 		);
+		expect(record.selection?.kind).toBe("starting");
+		const reserved = record.selection?.startIntent;
+		if (!reserved) throw new Error("Missing reserved selection start");
+		expect(calls().filter((name) => name === "selection_start")).toHaveLength(2);
+		expect(existsSync(join(cwd, ".selection"))).toBe(false);
+		writeFileSync(loss, "after");
 		record = await turn(
 			owner,
 			"开始方案优选",
@@ -1625,10 +1670,36 @@ test.skipIf(!dist || process.platform === "win32")(
 		const stateDir = join(cwd, ".selection", intent.sid);
 		const pointer = join(stateDir, "current.json");
 		const before = readFileSync(pointer);
-		writeFileSync(runner, original);
+		expect(calls().filter((name) => name === "selection_start")).toHaveLength(3);
+		expect(intent).toEqual(reserved);
+		await settleSessionsForShutdown();
+		disposeAllSessions();
+		expect(await ensureSessionAttached(owner, "worktree", cwd)).toBe(true);
+		expect(await ensureSessionAttached(foreign, "worktree", cwd)).toBe(true);
+		expect(readSessionRecord(owner)?.selection?.startIntent).toEqual(intent);
+		expect(intent).toMatchObject({ designTaskId: record.scheme?.designTaskId });
+		writeFileSync(loss, "");
 		record = await turn(owner, "继续", call("selection_start"), reply("Policy draft available."));
 		expect(record.selection).toMatchObject({ kind: "active", startIntent: intent });
 		expect(readFileSync(pointer)).toEqual(before);
+		const starts = readFileSync(join(root, "data/design-mcp/starts"), "utf8")
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		expect([3, 4]).toContain(starts.length);
+		for (const startCall of starts.slice(1))
+			expect(startCall).toEqual([
+				[
+					"design_task_id",
+					"expected_input_digest",
+					"message_text",
+					"reserved_session_id",
+					"start_key",
+				],
+				record.scheme?.designTaskId,
+				documentFingerprint(["开始方案优选", baseline.receipt, selected.receipt]),
+				starts[1][3],
+			]);
 		const state = JSON.parse(readFileSync(join(cwd, JSON.parse(before.toString()).path), "utf8"));
 		expect(state.messages[0]).toBe("开始方案优选");
 		const modelWork = output(record.history, "selection_start");
@@ -1674,6 +1745,8 @@ test.skipIf(!dist || process.platform === "win32")(
 			join(internalDrafts, `${modelWork.draft_binding.slice(7, 39)}.json`),
 			JSON.stringify(policyDraft),
 		);
+		const beforeStatus = projectSnapshot();
+		const callCount = calls().length;
 		await turn(
 			owner,
 			"查询优选状态",
@@ -1681,6 +1754,34 @@ test.skipIf(!dist || process.platform === "win32")(
 			reply("Draft phase."),
 		);
 		expect(readFileSync(pointer)).toEqual(before);
+
+		expect(projectSnapshot()).toEqual(beforeStatus);
+		expect(calls().slice(callCount)).toContain("selection_status");
+		const projects = loadProjects();
+		writeFileSync(loss, "revoke");
+		const held = join(root, "data/design-mcp/held");
+		configureAgentModelFactory(
+			() => new ScriptedModel([call("selection_status", { redisplay: false })]),
+		);
+		const reading = promptSession(owner, "查询优选状态");
+		try {
+			const until = Date.now() + 5000;
+			while (!existsSync(held) && Date.now() < until) await Bun.sleep(20);
+			const pid = Number(readFileSync(held, "utf8"));
+			saveProjects(
+				projects.map((project) => ({ ...project, resourceTrust: "untrusted" as const })),
+			);
+			await revokeProjectSelection("project");
+			expect(() => process.kill(pid, 0)).toThrow();
+			await reading;
+			expect(readSessionRecord(owner)?.state.completion?.outcome).toBe("cancelled");
+			expect(existsSync(join(root, "data/design-mcp/late"))).toBe(false);
+			expect(projectSnapshot()).toEqual(beforeStatus);
+		} finally {
+			await reading.catch(() => {});
+			saveProjects(projects);
+			writeFileSync(loss, "");
+		}
 
 		let stopped: Promise<void> | undefined;
 		setSessionPublisher((envelope) => {
@@ -1787,6 +1888,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			}),
 			reply("已处理本轮请求。"),
 		);
+		expect(calls().filter((name) => name === "selection_decide")).toHaveLength(1);
 		const recommendation = output(record.history, "selection_decide").presentation;
 		expect(recommendation.ranking).toHaveLength(2);
 		expect(record.selection).toMatchObject({
@@ -1822,6 +1924,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		);
 		expect(output(record.history, "selection_decide").selection).toMatchObject({
 			document: {
+				authority: "user",
 				candidate_ref: { concept_scheme_id: chosen },
 				message_text: "我选择候选 2",
 			},
@@ -1833,6 +1936,12 @@ test.skipIf(!dist || process.platform === "win32")(
 			"请修订当前方案：调整名称。",
 			call("scheme_revise"),
 			reply("Revision opened."),
+		);
+		expect(record.scheme?.designTaskId).toBe(intent.designTaskId);
+		expect(calls().filter((name) => name === "selection_decide")).toHaveLength(2);
+		expect(calls()).not.toContain("selection_resume");
+		expect(calls()).toEqual(
+			expect.arrayContaining(["selection_read_view", "selection_apply", "selection_revise"]),
 		);
 		expect(record.scheme?.state.kind).toBe("draft");
 		expect(record.selection).toBeUndefined();
@@ -2538,6 +2647,7 @@ test.skipIf(!mcpDist)(
 		const producer = saved.exploration?.generationSessionId;
 		if (!producer) throw new Error("Missing saved generation session");
 		expect(formal.scheme?.sessionId).toBe(producer);
+		expect(formal.scheme?.designTaskId).toBe(saved.exploration?.designTaskId);
 		for (const operation of [
 			"scheme_preview",
 			"scheme_task_resume",
