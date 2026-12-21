@@ -657,6 +657,18 @@ test("a note and Other grow in place, the note follows the pick, and the card ke
 			await page.keyboard.press("Shift+Enter");
 		}
 		await page.keyboard.type("Fifth line");
+		// Wait for the resize observer to record the expanded grid before committing the note.
+		await expect
+			.poll(() =>
+				card.locator('[style*="--ask-stack-height"]').evaluate((holder) => {
+					const kept = Number.parseFloat(
+						getComputedStyle(holder).getPropertyValue("--ask-stack-height"),
+					);
+					const grid = holder.firstElementChild;
+					return grid !== null && kept >= grid.getBoundingClientRect().height;
+				}),
+			)
+			.toBe(true);
 		const typed = (await box(card)).height;
 		expect(typed).toBeGreaterThan(resting);
 

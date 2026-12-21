@@ -40,8 +40,7 @@ for (const lineCount of [3, 1_500]) {
 		const toggle = page.getByTestId("diff-toggle-wrap");
 		await expect(pierreLines(surface, LONG_LINE).last()).toBeVisible();
 		await expect(toggle).toHaveAttribute("aria-pressed", "false");
-		const unwrapped = await pierreLineLayout(surface, LONG_LINE);
-		expect(unwrapped.height).toBeLessThanOrEqual(unwrapped.lineHeight * 1.2);
+		await expectUnwrapped(surface);
 		if (lineCount === 3) await page.screenshot({ path: test.info().outputPath("diff-scroll.png") });
 
 		const scrollOwner = await surface.elementHandle();
@@ -74,13 +73,23 @@ for (const lineCount of [3, 1_500]) {
 		);
 		await toggle.click();
 		await expect(toggle).toHaveAttribute("aria-pressed", "false");
-		await expect
-			.poll(async () => {
-				const layout = await pierreLineLayout(surface, LONG_LINE);
-				return layout.height <= layout.lineHeight * 1.2;
-			})
-			.toBe(true);
+		await expectUnwrapped(surface);
 	});
+}
+
+async function expectUnwrapped(surface: Locator) {
+	await expect
+		.poll(async () => {
+			const { height, lineHeight } = await pierreLineLayout(surface, LONG_LINE);
+			return (
+				Number.isFinite(height) &&
+				height > 0 &&
+				Number.isFinite(lineHeight) &&
+				lineHeight > 0 &&
+				height <= lineHeight * 1.2
+			);
+		})
+		.toBe(true);
 }
 
 async function expectWrapKeepsLine(page: Page, target: Locator, scroller: Locator) {
