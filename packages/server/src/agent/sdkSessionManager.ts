@@ -4191,8 +4191,8 @@ async function executeRun(
 			assertOwnerAgent(entry, next.currentAgent);
 			run.state = next;
 		}
-		await run.closeDesign?.();
 		await finishDesignReview(entry, run, model);
+		await run.closeDesign?.();
 		await run.selectionExecution?.close();
 		delete run.selectionExecution;
 		if (run.sandbox) {

@@ -519,7 +519,7 @@ Opening the chat never starts a new review.
 Require generation Host 3.5.0 or later in the admitted application package.
 Use the private MCP connection for exploration and for the task binding before formal revision.
 Verify the bound requirements and generation sessions before starting the formal handoff.
-Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only.
+Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only among exploration operations.
 A preview records the ordered display. Task recovery can reconcile a pending write.
 Never replay an uncertain write or use task recovery for a hypothetical change.
 Preserve numerical literals in drafts, revisions and recalculation inputs.
@@ -535,12 +535,16 @@ Independent review checks the four review resources and distribution catalog 2.2
 
 ## Formal concept scheme tools
 
-The same trusted worktree and application Skill admission used by requirements understanding
-govern formal scheme generation. One native workflow tool runs per chat, including the upstream
-requirements tools. The current requirements binding supplies the exact committed document and
-receipt. Only actual user messages authorize start, revision, review, candidate selection authorization or delivery. New baseline
-versions require explicit rebinding and same-identity validation by the scheme runner. The native
-tools preserve the full runner view and verify any paged reference before use.
+Use the private engineering MCP service for formal scheme generation.
+Keep one active workflow operation per chat. Only actual user messages authorize a change or delivery.
+Read requirements_status and scheme_status for progress. Read frozen pages with scheme_read_view for explicit redisplay.
+Check each page against its session, byte offset, length and hash.
+For operations requiring the full confirmed pair, verify requirements_resume against the current pointer and status.
+Preserve exact numbers from the text result. Use scheme_revise for a new version of the same baseline.
+For an independent baseline, start a fresh session and verify both producers with scheme_task_bind before switching chats' bindings.
+Never replay an uncertain start. An unbound session is absent from scheme_tasks.
+Map review and selection authorization to distinct scheme_decide purposes.
+Keep the connection available until independent review finishes its evidence checks.
 For first drafts, DesignRail asks the model to call `scheme_stage` immediately with only the
 functions supported by the confirmed baseline. Each receipt suggests one missing shared field,
 then one missing candidate field, and supplies guidance for that field. Explicitly requesting
@@ -551,7 +555,7 @@ the current content digest and missing fields. DesignRail retains this progress 
 session. `scheme_apply` takes the draft binding and exact staged digest to validate and publish the
 assembled design. After a validation error, the model can replace the affected fields and submit
 the new digest. With a current design, the runner supplies a revision template. The model sends only replacements against its bound revision, using stable
-candidate and item IDs. DesignRail forwards the submitted bytes. The shared runner applies the
+candidate and item IDs. DesignRail preserves submitted numerical literals. The shared runner applies the
 changes to the frozen design, records their impact and validates the complete result before publishing.
 The full draft view is accompanied by a read-only projection of confirmed hard constraints, with
 the exact statement for direct constraints, the distinct baseline target criterion (including null),
@@ -580,13 +584,14 @@ revision and fingerprint across a selection-purpose change. Content revision or 
 invalidates current display authority and selection input. Historical review delivery remains tied
 to its original receipt. Status is read-only and does not invoke scheme resume.
 
-Formal JSON delivery requires an explicit user request and generation Host 3.5.0 or later in
-major version 3 for `--review-pair-sha256`. The host stages the runner's export, verifies the
-bound review revision, fingerprint and read-back bytes, and publishes them atomically.
+Formal JSON delivery requires an explicit user request. Pass review_pair_sha256 and json_path to scheme_export.
+The service verifies the committed review, read-back bytes and digest. Check the returned path and delivery receipt.
+Identical bytes allow retry. Reject a different file or a symbolic link. Test these cases in sdkScheme.test.ts.
 
 ## Scheme selection in Sandbox
 
 Trusted root chats with an active Unix-local SDK session can use the dedicated selection tools.
+Keep the workbench MCP connection disabled in Sandbox. Check immutable inputs against both current pointers.
 The app reads the currently authorized generation pair and its baseline from the same chat,
 verifies both receipts and binds them to a reserved selection SID and startup key. Startup retries
 preserve the original user message and source receipts. Only a verified pre-commit rejection

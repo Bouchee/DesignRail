@@ -23,7 +23,7 @@ bun run dev
 
 打开终端提示的地址。要在对话中使用智能体，请在设置里添加支持 OpenAI Responses API 的模型。
 
-工程工作流使用由 design-agent 发行方提供的可信 MCP 包。POSIX 安装时，将同一发行包的 `skills/`、`distribution/` 和 `design-mcp/` 放在应用数据目录下，按发行包说明完成服务自检。请勿覆盖已有安装。工作台按需调用 `design-mcp/design-mcp --project <项目目录>`，无需在通用 MCP 设置中重复注册。需求分析的录入、提交、查询、展示、确认和导出均通过此入口执行。方案探索的任务查询与恢复、方向预览、保存、拒绝、修订和影响分析也使用该服务。
+工程工作流使用由 design-agent 发行方提供的可信 MCP 包。POSIX 安装时，将同一发行包的 `skills/`、`distribution/` 和 `design-mcp/` 放在应用数据目录下，按发行包说明完成服务自检。请勿覆盖已有安装。工作台按需调用 `design-mcp/design-mcp --project <项目目录>`，无需在通用 MCP 设置中重复注册。需求分析的录入、提交、查询、展示、确认和导出均通过此入口执行。方案探索的任务查询与恢复、方向预览、保存、拒绝、修订和影响分析也使用该服务。正式方案生成、计算、修订、评审提交、优选授权和 JSON 交付均使用同一入口。优选执行仍在 Sandbox 内。
 
 [开发与启动指南](CONTRIBUTING.md) · [设计工作流说明](packages/server/src/agent/SPEC.md#requirements-understanding-tools) · [许可证](LICENSE)
 

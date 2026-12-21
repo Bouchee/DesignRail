@@ -1,10 +1,13 @@
 import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { dataDir } from "../persistence";
-import { runBounded } from "../subprocess";
-import { designService, type ExplorationOperation, type RequirementsOperation } from "./designMcp";
-import { modelKeyEnvironmentNames } from "./modelConfiguration";
-import { type ToolGrant, toolEnvironment } from "./sdkTools";
+import {
+	designService,
+	type ExplorationOperation,
+	type RequirementsOperation,
+	type SchemeOperation,
+} from "./designMcp";
+import type { ToolGrant } from "./sdkTools";
 import { readAdmittedSkill, type SkillToolOptions } from "./skillTools";
 import { requireWorkflowVersion, workflowPython } from "./workflowInstallation";
 
@@ -47,9 +50,6 @@ export function createWorkflowHost(
 	enableDesign = false,
 ) {
 	let busy = false;
-	const env = toolEnvironment(
-		new Set(modelKeyEnvironmentNames().map((name) => name.toUpperCase())),
-	);
 
 	function assertActive(signal?: AbortSignal) {
 		grant.assertActive();
@@ -82,30 +82,6 @@ export function createWorkflowHost(
 		if (realpathSync(path) !== path || !statSync(path).isFile())
 			throw new Error(`Reinstall the application Skill containing ${name}.`);
 		return path;
-	}
-
-	async function run(skill: string, name: string, args: string[], signal?: AbortSignal) {
-		assertActive(signal);
-		const python = workflowPython(env);
-		const output = await runBounded(
-			[python, "-E", "-s", "-B", "-X", "utf8", script(skill, name), ...args],
-			{
-				cwd: grant.cwd,
-				env,
-				maxOutputBytes: 4 * 1024 * 1024,
-				timeoutMs: 60_000,
-				signal: signal ? AbortSignal.any([signal, grant.signal]) : grant.signal,
-			},
-		);
-		assertActive(signal);
-		if (output.timedOut)
-			throw new Error("设计命令执行超过 60 秒。请先恢复任务并核对已提交的结果。");
-		if (output.launchFailed || output.aborted || output.outputLimitExceeded)
-			throw new Error(
-				`${skill} runner did not finish. Check the current workflow before retrying.`,
-			);
-		const data: unknown = JSON.parse(output.out);
-		return { ok: output.ok, data, raw: output.out };
 	}
 
 	async function withScratch<Result>(action: (relativePath: string) => Promise<Result>) {
@@ -141,7 +117,12 @@ export function createWorkflowHost(
 		if (!service || !busy) throw new Error("Exploration must run inside an authorized workflow");
 		return service.exploration(name, args, signal);
 	}
+	function scheme(name: SchemeOperation, args: Record<string, unknown>, signal?: AbortSignal) {
+		if (!service || !busy) throw new Error("Schemes must run inside an authorized workflow");
+		return service.scheme(name, args, signal);
+	}
 	return {
+		scheme,
 		exploration,
 		requirements,
 		grant,
@@ -149,7 +130,6 @@ export function createWorkflowHost(
 		perform,
 		installed,
 		script,
-		run,
 		withScratch,
 		readDesign,
 		closeDesign: async () => service?.close(),

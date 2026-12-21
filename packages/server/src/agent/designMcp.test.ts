@@ -74,6 +74,16 @@ test.skipIf(!data)(
 					host.exploration("scheme_preview", { input: { title: "测".repeat(350000) } }),
 				),
 			).rejects.toThrow("1 MiB");
+			expect(() => host.scheme("scheme_status", {})).toThrow("authorized workflow");
+			for (const name of [
+				"scheme_status",
+				"scheme_read_view",
+				"scheme_start",
+				"scheme_export",
+			] as const) {
+				const invalid = await host.perform(undefined, () => host.scheme(name, {}));
+				expect(invalid.data.error).toEqual({ code: "invalid_arguments" });
+			}
 			const tasks = await host.perform(undefined, () => host.exploration("scheme_tasks", {}));
 			expect(tasks.data.tasks).toEqual([]);
 			expect(readdirSync(cwd)).toEqual([]);
@@ -164,4 +174,47 @@ test("exploration preserves incomplete saves and strips private diagnostics", ()
 	]) {
 		expect(() => decodeDesignResult("scheme_preview", packet(value))).toThrow();
 	}
+});
+
+test("formal scheme results keep precise values and expose only verified repair identifiers", () => {
+	const packet = (text: string, isError = false) => ({
+		content: [{ type: "text", text }],
+		structuredContent: JSON.parse(text),
+		isError,
+	});
+	const pending =
+		'{"ok":true,"reason":"required_user","outcome_kind":"needs_user","sample":[9007199254740993,15.0]}';
+	expect(
+		JSON.stringify(parseWithExactNumbers(decodeDesignResult("scheme_apply", packet(pending)).raw)),
+	).toBe(pending);
+	const blocked = (message: string) =>
+		packet(
+			JSON.stringify({
+				ok: false,
+				reason: "blocked",
+				outcome_kind: "blocked",
+				error: { code: "fact_value_mismatch", message, diagnostics: "private" },
+			}),
+			true,
+		);
+	expect(decodeDesignResult("scheme_apply", blocked("span")).data.error).toEqual({
+		code: "fact_value_mismatch",
+		message: "span",
+	});
+	expect(decodeDesignResult("scheme_apply", blocked("/private/input")).raw).not.toContain(
+		"private",
+	);
+	expect(
+		decodeDesignResult(
+			"scheme_export",
+			packet(
+				'{"ok":false,"outcome_kind":"failed","error":{"code":"destination_exists","message":"private"}}',
+				true,
+			),
+		).data.error,
+	).toEqual({ code: "destination_exists" });
+	expect(() => decodeDesignResult("scheme_status", packet('{"outcome_kind":"ok"}'))).toThrow();
+	expect(() =>
+		decodeDesignResult("scheme_apply", packet(pending.replace("needs_user", "ok"))),
+	).toThrow();
 });

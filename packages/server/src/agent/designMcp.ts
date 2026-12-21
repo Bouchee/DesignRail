@@ -41,7 +41,20 @@ const explorationOperations = {
 	scheme_revise_direction: false,
 };
 export type ExplorationOperation = keyof typeof explorationOperations;
+const schemeOperations = {
+	scheme_start: false,
+	scheme_stage: false,
+	scheme_calculate: false,
+	scheme_apply: false,
+	scheme_revise: false,
+	scheme_decide: false,
+	scheme_status: true,
+	scheme_read_view: true,
+	scheme_export: false,
+};
+export type SchemeOperation = keyof typeof schemeOperations;
 const operations = {
+	...schemeOperations,
 	design_capabilities: true,
 	scheme_draft_contract: true,
 	...requirementOperations,
@@ -49,6 +62,10 @@ const operations = {
 };
 type Operation = keyof typeof operations;
 const safeError = z.object({ code: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/) });
+const repairParameter = z.object({
+	code: z.enum(["fact_value_mismatch", "fact_semantic_mismatch"]),
+	message: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/),
+});
 const envelope = z.object({
 	content: z.tuple([z.object({ type: z.literal("text"), text: z.string() })]),
 	structuredContent: z.looseObject({ ok: z.boolean().optional(), outcome_kind: z.string() }),
@@ -75,19 +92,31 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 	if (name === "design_capabilities" || name === "scheme_draft_contract") {
 		if (!data.ok || data.outcome_kind !== "ok" || !schemas[name].safeParse(data).success)
 			throw new Error("Invalid engineering MCP contract");
-	} else if (Object.hasOwn(explorationOperations, name)) {
+	} else if (Object.hasOwn(explorationOperations, name) || Object.hasOwn(schemeOperations, name)) {
 		if (data.ok === false) {
 			const error = safeError.safeParse(data.error);
 			if (
 				!error.success ||
 				data.outcome_kind !== (data.reason === "blocked" ? "blocked" : "failed")
 			)
-				throw new Error("Invalid exploration MCP failure");
-			const safe: typeof data = { ok: false, error: error.data, outcome_kind: data.outcome_kind };
+				throw new Error("Invalid scheme MCP failure");
+			const repair = name === "scheme_apply" ? repairParameter.safeParse(data.error) : undefined;
+			const safe: typeof data = {
+				ok: false,
+				error: repair?.success ? repair.data : error.data,
+				outcome_kind: data.outcome_kind,
+			};
+			if (Object.hasOwn(schemeOperations, name) && data.reason === "blocked")
+				safe.reason = "blocked";
 			return { raw: JSON.stringify(safe), data: safe };
 		}
-		if (!data.ok || data.outcome_kind !== "ok" || data.reason === "blocked")
-			throw new Error("Invalid exploration MCP outcome");
+		const pending = Object.hasOwn(schemeOperations, name) && data.reason === "required_user";
+		if (
+			!data.ok ||
+			data.outcome_kind !== (pending ? "needs_user" : "ok") ||
+			data.reason === "blocked"
+		)
+			throw new Error("Invalid scheme MCP outcome");
 	} else if (data.outcome_kind === "blocked" && data.reason === "blocked" && data.ok === false) {
 		return { raw, data };
 	} else if (data.outcome_kind === "failed" && data.ok === false) {
@@ -195,7 +224,7 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 		return value;
 	}
 	async function invoke(
-		name: RequirementsOperation | ExplorationOperation,
+		name: RequirementsOperation | ExplorationOperation | SchemeOperation,
 		args: Record<string, unknown>,
 		signal?: AbortSignal,
 	) {
@@ -230,5 +259,9 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 			throw new Error("Exploration task changed");
 		return result;
 	}
-	return { read, requirements, exploration, close };
+	function scheme(name: SchemeOperation, args: Record<string, unknown>, signal?: AbortSignal) {
+		if (!Object.hasOwn(schemeOperations, name)) throw new Error("Unknown formal scheme operation");
+		return invoke(name, args, signal);
+	}
+	return { read, requirements, exploration, scheme, close };
 }

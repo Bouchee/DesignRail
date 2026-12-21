@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { readFile, resolveWorktreeFile } from "../fs";
+import type { SchemeOperation } from "./designMcp";
 import {
 	type DesignReviewInput,
 	designReviewEvidence,
@@ -16,11 +17,11 @@ import {
 } from "./explorationTools";
 import { requirementsSkill } from "./requirementsTools";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
-import { exactJson, parseWithExactNumbers } from "./workflowJson";
+import { exactJson, inlineObject, parseWithExactNumbers } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
 export const schemeSkill = "scheme-generation-workflow-host";
-const exporterSkill = "json-exporter";
+
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/);
 const sessionId = z.string().regex(/^session-[a-f0-9]{16}$/);
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
@@ -508,6 +509,7 @@ export function createSchemeWorkflow(options: Options) {
 	const { host } = options;
 	const { grant, perform } = host;
 	let editingThisTurn = false;
+	let startAttempted = false;
 
 	function userText(intent: "start" | "revise" | "review" | "retry_review" | "export") {
 		const message = options.userText();
@@ -516,11 +518,6 @@ export function createSchemeWorkflow(options: Options) {
 				`An explicit scheme ${intent} request in the current user message is required.`,
 			);
 		return message;
-	}
-
-	function dependencies() {
-		host.script("fbs-transformer", "design_semantics.py");
-		host.script("scheme-constraint-checker", "check_constraints.py");
 	}
 
 	function worktreePath(path: string) {
@@ -553,31 +550,47 @@ export function createSchemeWorkflow(options: Options) {
 			);
 	}
 
-	async function baseline(signal?: AbortSignal) {
+	async function baselineStatus(signal?: AbortSignal) {
 		const sid = options.requirementsSession();
 		if (!sid)
 			throw new Error(
 				"Confirm the requirements baseline in this chat before generating a formal scheme.",
 			);
-		const response = await host.run(
-			requirementsSkill,
-			"requirements_runner.py",
-			["resume", "--session-id", sid],
-			signal,
-		);
-		const envelope = z
-			.looseObject({
-				reason: z.string(),
-				session_id: sessionId.optional(),
-				pair: z.unknown().optional(),
-			})
-			.parse(response.data);
-		if (!response.ok || envelope.reason !== "complete" || envelope.session_id !== sid)
+		const { data } = await host.requirements("requirements_status", { session_id: sid }, signal);
+		if (!data.ok || data.session_id !== sid || data.reason !== "complete" || !data.has_pair)
 			throw new Error(
 				"The requirements workflow in this chat does not have a current confirmed baseline.",
 			);
+		return {
+			sid,
+			baselineId: id.parse(data.baseline_id),
+			version: revision.parse(data.baseline_version),
+		};
+	}
+
+	async function baseline(signal?: AbortSignal) {
+		const { sid, baselineId, version } = await baselineStatus(signal);
+		const pointer = `.requirements/${sid}/current.json`;
+		const before = workflowFile(pointer, 4096).hash;
+		// Only resume a confirmed session. Status has no pair and read_view excludes pairs.
+		const response = await host
+			.requirements("requirements_resume", { session_id: sid }, signal)
+			.catch(() => {
+				host.assertActive(signal);
+				throw new Error("Unable to verify the current confirmed baseline.");
+			});
+		const envelope = response.data;
+		if (
+			envelope.ok === false ||
+			envelope.reason !== "complete" ||
+			envelope.session_id !== sid ||
+			before !== workflowFile(pointer, 4096).hash
+		)
+			throw new Error("The current confirmed baseline changed during verification.");
 		const pair = requirementsPair.parse(envelope.pair);
 		if (
+			pair.document.baseline.baseline_id !== baselineId ||
+			pair.receipt.revision !== version ||
 			pair.receipt.artifact_type !== "design_requirement_baseline" ||
 			pair.receipt.producer_skill !== requirementsSkill ||
 			pair.receipt.artifact_id !== pair.document.export_id ||
@@ -614,12 +627,13 @@ export function createSchemeWorkflow(options: Options) {
 		return active;
 	}
 
-	async function invoke(args: string[], signal?: AbortSignal) {
-		const response = await host.run(schemeSkill, "scheme_runner.py", args, signal);
-		const value = resultSchema.parse(response.data);
-		if (!response.ok && value.ok)
-			throw new Error("The scheme runner exited without a valid result.");
-		return { value, raw: response.raw };
+	async function invoke(
+		name: SchemeOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
+		const { data } = await host.scheme(name, args, signal);
+		return { value: resultSchema.parse(data) };
 	}
 
 	async function expand(
@@ -650,17 +664,8 @@ export function createSchemeWorkflow(options: Options) {
 		let offset = 0;
 		for (;;) {
 			const response = await invoke(
-				[
-					"read-view",
-					"--session-id",
-					sid,
-					"--path",
-					path,
-					"--sha256",
-					hash,
-					"--offset",
-					String(offset),
-				],
+				"scheme_read_view",
+				{ session_id: sid, path, sha256: hash, offset },
 				signal,
 			);
 			const fragment = page.parse(response.value);
@@ -842,7 +847,7 @@ export function createSchemeWorkflow(options: Options) {
 				!isDeepStrictEqual(schemeReview(current), state)
 			)
 				throw new Error("The scheme version changed during independent review.");
-			const active = await requireBaseline(binding, checkSignal);
+			const active = await perform(checkSignal, () => requireBaseline(binding, checkSignal));
 			if (documentFingerprint(active.exactPair) !== baselineFingerprint)
 				throw new Error("The stored requirements changed during independent review.");
 			for (const ref of tracked) {
@@ -880,26 +885,23 @@ export function createSchemeWorkflow(options: Options) {
 			);
 		if (draftBinding !== state.draftBinding)
 			throw new Error("The scheme draft was produced for an older context.");
-		dependencies();
+
 		await requireBaseline(binding, signal);
 		currentPointer(binding);
 		return { binding, state };
 	}
 
-	function sendDraftFile(
+	function sendDraft(
 		command: "stage" | "apply" | "calculate",
 		sid: string,
 		json: string,
 		signal?: AbortSignal,
 	) {
-		return host.withScratch(async (directory) => {
-			const path = `${directory}/draft.json`;
-			writeFileSync(join(grant.cwd, path), json, { flag: "wx", mode: 0o600 });
-			return invoke(
-				[command, "--session-id", sid, command === "apply" ? "--draft" : "--input", path],
-				signal,
-			);
-		});
+		return invoke(
+			`scheme_${command}`,
+			{ session_id: sid, [command === "apply" ? "draft" : "input"]: inlineObject(json) },
+			signal,
+		);
 	}
 
 	async function openDraft(
@@ -956,23 +958,49 @@ export function createSchemeWorkflow(options: Options) {
 		};
 	}
 
-	function withBaseline<Result>(
-		pair: Record<string, unknown>,
-		action: (args: string[]) => Promise<Result>,
+	function baselineArgs(pair: Record<string, unknown>) {
+		return { baseline_document: pair.document, baseline_receipt: pair.receipt };
+	}
+
+	async function bindTask(
+		requirements: string,
+		generation: string,
+		signal?: AbortSignal,
+		task?: string,
 	) {
-		return host.withScratch(async (directory) => {
-			const document = `${directory}/baseline.json`;
-			const receipt = `${directory}/receipt.json`;
-			writeFileSync(join(grant.cwd, document), JSON.stringify(pair.document), {
-				flag: "wx",
-				mode: 0o600,
-			});
-			writeFileSync(join(grant.cwd, receipt), JSON.stringify(pair.receipt), {
-				flag: "wx",
-				mode: 0o600,
-			});
-			return action(["--baseline-document", document, "--baseline-receipt", receipt]);
-		});
+		const { data } = await host.exploration(
+			"scheme_task_bind",
+			task
+				? { design_task_id: task, requirements_session_id: requirements }
+				: { requirements_session_id: requirements, generation_session_id: generation },
+			signal,
+		);
+		if (
+			!data.ok ||
+			!z
+				.object({
+					design_task_id: task ? z.literal(task) : z.string().regex(/^dt-[a-f0-9]{16}$/),
+					workflows: z.object({
+						requirements: z.object({ session_id: z.literal(requirements) }),
+						generation: z.object({ session_id: z.literal(generation) }),
+					}),
+				})
+				.safeParse(data).success
+		)
+			throw new Error("请核对此方案与已确认需求的任务归属。");
+	}
+
+	// Sandbox selection cannot use the workbench MCP process. Verify only its bound immutable inputs.
+	function selectionFile(
+		prefix: string,
+		kind: "snapshots" | "pairs" | "baselines",
+		ref: z.infer<typeof storedReference>,
+	) {
+		if (ref.path !== `${prefix}/${kind}/${ref.sha256.slice(0, 32)}.json`)
+			throw new Error("Invalid selection source path.");
+		const file = workflowFile(ref.path, viewLimit);
+		if (file.hash !== ref.sha256) throw new Error("Selection source changed.");
+		return { value: JSON.parse(file.content) as unknown, raw: file.content };
 	}
 
 	async function selectionInputs(signal?: AbortSignal) {
@@ -982,21 +1010,40 @@ export function createSchemeWorkflow(options: Options) {
 				"Authorize at least two eligible candidates in the ordinary chat before starting selection.",
 			);
 		const selected = binding.state.selection;
-		const baseline = await requireBaseline(binding, signal);
-		currentPointer(binding);
-		const { snapshot } = await readSnapshot(binding.sessionId, signal);
+		host.assertActive(signal);
+		const sid = binding.upstream.sessionId;
+		if (sid !== options.requirementsSession())
+			throw new Error("The requirements baseline has changed.");
+		const req = `.requirements/${sid}`;
+		const gen = `.generation/${binding.sessionId}`;
+		const pointer = workflowFile(`${req}/current.json`, 4096);
+		const state = z
+			.object({
+				format: z.literal(6),
+				session_id: z.literal(sid),
+				context_ref: z.null(),
+				pair_ref: storedReference,
+			})
+			.parse(
+				selectionFile(req, "snapshots", storedReference.parse(JSON.parse(pointer.content))).value,
+			);
+		const baseline = selectionFile(req, "pairs", state.pair_ref);
+		const current = workflowFile(`${gen}/current.json`, 4096);
+		if (current.hash !== binding.pointerSha256)
+			throw new Error("The scheme changed before selection.");
+		const snapshot = reviewSnapshot.parse(
+			selectionFile(gen, "snapshots", storedReference.parse(JSON.parse(current.content))).value,
+		);
 		if (
+			snapshot.session_id !== binding.sessionId ||
 			snapshot.run_id !== binding.runId ||
 			snapshot.revision !== binding.revision ||
-			snapshot.context_ref ||
 			!isDeepStrictEqual(snapshot.pair_ref, selected.pairRef) ||
 			!isDeepStrictEqual(snapshot.presentation_ref, binding.state.presentation.ref)
 		)
 			throw new Error("The selection authorization is outside this chat’s current scheme.");
-		const [schemes, requirements] = await Promise.all([
-			readView(binding.sessionId, "pairs", selected.pairRef, signal),
-			readView(binding.sessionId, "baselines", snapshot.baseline_ref, signal),
-		]);
+		const schemes = selectionFile(gen, "pairs", selected.pairRef);
+		const requirements = selectionFile(gen, "baselines", snapshot.baseline_ref);
 		const pair = selectionPair.parse(schemes.value);
 		verifyDesign(pair.document, binding, selected.receipt.revision);
 		if (
@@ -1007,7 +1054,8 @@ export function createSchemeWorkflow(options: Options) {
 			documentFingerprint(object.parse(parseWithExactNumbers(schemes.raw)).document) !==
 				selected.documentFingerprint ||
 			documentFingerprint(parseWithExactNumbers(requirements.raw)) !==
-				documentFingerprint(baseline.exactPair)
+				documentFingerprint(parseWithExactNumbers(baseline.raw)) ||
+			pointer.hash !== workflowFile(`${req}/current.json`, 4096).hash
 		)
 			throw new Error("The selection handoff documents, receipts or authorization differ.");
 		currentPointer(binding);
@@ -1031,8 +1079,10 @@ export function createSchemeWorkflow(options: Options) {
 			execute: (_input, _context, details) =>
 				perform(details?.signal, async () => {
 					const message = userText("start");
+					if (startAttempted)
+						throw new Error("本轮已请求启动方案。请先核对工程会话，不要自动重试。");
 					const count = requestedCandidateCount(message);
-					dependencies();
+
 					const current = await baseline(details?.signal);
 					const prior = options.binding();
 					if (prior) {
@@ -1042,22 +1092,36 @@ export function createSchemeWorkflow(options: Options) {
 								"This requirements baseline already has a formal scheme. Ask to revise or view it.",
 							);
 					}
-					const result = await withBaseline(current.exactPair, (input) =>
-						invoke(
-							[
-								"start",
-								...(prior ? ["--session-id", prior.sessionId, "--new-task"] : ["--new-session"]),
-								`--message-text=${message}`,
-								"--design-depth",
-								"concept",
-								...(count === undefined ? [] : ["--candidate-count", String(count)]),
-								...input,
-							],
-							details?.signal,
-						),
-					);
-					if (prior && result.value.ok && result.value.session_id !== prior.sessionId)
-						throw new Error("The replacement formal scheme did not stay in the bound session.");
+					if (prior?.upstream.sessionId === current.binding.sessionId)
+						throw new Error("A different baseline needs an independent requirements session.");
+					startAttempted = true;
+					const result = await invoke(
+						"scheme_start",
+						{
+							new_session: true,
+							message_text: message,
+							design_depth: "concept",
+							...(count === undefined ? {} : { candidate_count: count }),
+							...baselineArgs(current.exactPair),
+						},
+						details?.signal,
+					).catch(() => {
+						host.assertActive(details?.signal);
+						throw new Error("无法确认方案是否已创建。请先核对工程会话，不要自动重试。");
+					});
+					if (result.value.ok) {
+						const started = successful(result.value);
+						if (started.session_id === prior?.sessionId || started.reason !== "model_work")
+							throw new Error("Expected a new formal scheme session.");
+						await bindTask(current.binding.sessionId, started.session_id, details?.signal).catch(
+							() => {
+								host.assertActive(details?.signal);
+								throw new Error(
+									`方案会话 ${started.session_id} 已创建，任务归属未核实。请核对项目任务，不要自动重试。`,
+								);
+							},
+						);
+					}
 					return openDraft(result.value, current.binding, details?.signal);
 				}),
 		}),
@@ -1081,7 +1145,7 @@ export function createSchemeWorkflow(options: Options) {
 					if (binding.revision !== 0) throw new Error("Use revision edits for an existing scheme.");
 					object.nullable().parse(JSON.parse(fields_json));
 					const input = `{"draft_binding":${JSON.stringify(draft_binding)},"candidate_key":${JSON.stringify(candidate_key)},"fields":${fields_json}}`;
-					const result = await sendDraftFile("stage", binding.sessionId, input, details?.signal);
+					const result = await sendDraft("stage", binding.sessionId, input, details?.signal);
 					if (!result.value.ok) return failure(result.value);
 					const value = successful(result.value, binding);
 					if (
@@ -1127,7 +1191,7 @@ export function createSchemeWorkflow(options: Options) {
 					const signal = details?.signal;
 					await requireBaseline(binding, signal);
 					currentPointer(binding);
-					const result = await sendDraftFile("calculate", binding.sessionId, request_json, signal);
+					const result = await sendDraft("calculate", binding.sessionId, request_json, signal);
 					if (!result.value.ok) return failure(result.value);
 					const calculated = resultSchema
 						.extend({
@@ -1218,11 +1282,12 @@ export function createSchemeWorkflow(options: Options) {
 						if (final.staged_digest !== draftState.staged?.digest)
 							throw new Error("Submit the latest staged digest from this draft.");
 						result = await invoke(
-							["apply", "--session-id", binding.sessionId, "--staged", final.staged_digest],
+							"scheme_apply",
+							{ session_id: binding.sessionId, staged: final.staged_digest },
 							details?.signal,
 						);
 					} else {
-						result = await sendDraftFile("apply", binding.sessionId, draft_json, details?.signal);
+						result = await sendDraft("apply", binding.sessionId, draft_json, details?.signal);
 					}
 					if (!result.value.ok) {
 						const rejected = failure(result.value);
@@ -1313,9 +1378,29 @@ export function createSchemeWorkflow(options: Options) {
 				perform(details?.signal, async () => {
 					const binding = bound();
 					currentPointer(binding);
-					const active = await baseline(details?.signal);
-					const upstream_current = isDeepStrictEqual(active.binding, binding.upstream);
+					const active = await baselineStatus(details?.signal);
+					const upstream_current =
+						active.sid === binding.upstream.sessionId &&
+						active.baselineId === binding.upstream.baselineId &&
+						active.version === binding.upstream.receipt.revision;
 					const state = binding.state;
+					const status = successful(
+						(await invoke("scheme_status", { session_id: binding.sessionId }, details?.signal))
+							.value,
+						binding,
+					);
+					if (
+						status.mode !== "formal" ||
+						status.revision !== binding.revision ||
+						(state.kind === "draft"
+							? status.has_context !== true ||
+								status.staged_digest !== (state.staged?.digest ?? null)
+							: status.has_context !== false ||
+								status.presentation_digest !== state.presentation.digest ||
+								!isDeepStrictEqual(status.presentation_ref, state.presentation.ref))
+					)
+						throw new Error("Scheme status does not match the bound revision.");
+					currentPointer(binding);
 					const intent = schemeUserIntent(options.userText() ?? "");
 					if (!upstream_current) invalidateDisplay(binding);
 					if (upstream_current && state.kind === "presented" && intent === "redisplay") {
@@ -1400,37 +1485,23 @@ export function createSchemeWorkflow(options: Options) {
 						exploration?.generationSessionId &&
 						/转为?正式/u.test(message)
 					) {
-						dependencies();
 						const current = await baseline(details?.signal);
-						const { data: linked } = await host.exploration(
-							"scheme_task_bind",
-							{
-								design_task_id: exploration.designTaskId,
-								requirements_session_id: current.binding.sessionId,
-							},
-							details?.signal,
-						);
-						if (
-							!linked.ok ||
-							!z
-								.object({
-									requirements: z.object({ session_id: z.literal(current.binding.sessionId) }),
-									generation: z.object({ session_id: z.literal(exploration.generationSessionId) }),
-								})
-								.safeParse(linked.workflows).success
-						)
-							throw new Error("请核对此方案与已确认需求的任务归属。");
 						const sid = exploration.generationSessionId;
-						const result = await withBaseline(current.exactPair, (input) =>
-							invoke(
-								["revise", "--session-id", sid, `--message-text=${message}`, ...input],
-								details?.signal,
-							),
+						await bindTask(
+							current.binding.sessionId,
+							sid,
+							details?.signal,
+							exploration.designTaskId,
+						);
+						const result = await invoke(
+							"scheme_revise",
+							{ session_id: sid, message_text: message, ...baselineArgs(current.exactPair) },
+							details?.signal,
 						);
 						return openDraft(result.value, current.binding, details?.signal);
 					}
 					const binding = bound();
-					dependencies();
+
 					const current = await baseline(details?.signal);
 					const rebind = !isDeepStrictEqual(current.binding, binding.upstream);
 					if (current.binding.baselineId !== binding.upstream.baselineId)
@@ -1442,12 +1513,15 @@ export function createSchemeWorkflow(options: Options) {
 							"Explicitly request revision against the updated requirements baseline.",
 						);
 					currentPointer(binding);
-					const cmd = ["revise", "--session-id", binding.sessionId, `--message-text=${message}`];
-					const result = rebind
-						? await withBaseline(current.exactPair, (input) =>
-								invoke([...cmd, ...input], details?.signal),
-							)
-						: await invoke(cmd, details?.signal);
+					const result = await invoke(
+						"scheme_revise",
+						{
+							session_id: binding.sessionId,
+							message_text: message,
+							...(rebind ? baselineArgs(current.exactPair) : {}),
+						},
+						details?.signal,
+					);
 					return openDraft(result.value, current.binding, details?.signal, binding);
 				}),
 		}),
@@ -1542,20 +1616,16 @@ export function createSchemeWorkflow(options: Options) {
 							);
 						currentPointer(binding);
 						const result = await invoke(
-							[
-								"decide",
-								"--session-id",
-								binding.sessionId,
-								"--purpose",
+							"scheme_decide",
+							{
+								session_id: binding.sessionId,
 								purpose,
-								"--presentation-digest",
-								frozen.digest,
-								...authorized.flatMap((candidate) => [
-									"--candidate-id",
-									candidate.concept_scheme_id,
-								]),
-								`--message-text=${message}`,
-							],
+								presentation_digest: frozen.digest,
+								...(authorized.length
+									? { candidate_id: authorized.map((c) => c.concept_scheme_id) }
+									: {}),
+								message_text: message,
+							},
 							signal,
 						);
 						if (!result.value.ok) return failure(result.value);
@@ -1627,7 +1697,7 @@ export function createSchemeWorkflow(options: Options) {
 						const independent =
 							purpose === "review"
 								? options.onIndependentReview?.(
-										(checkSignal) => prepareReview(next, checkSignal),
+										(checkSignal) => perform(checkSignal, () => prepareReview(next, checkSignal)),
 										"commit",
 										details?.toolCall?.callId,
 									)
@@ -1658,7 +1728,7 @@ export function createSchemeWorkflow(options: Options) {
 								await requireBaseline(binding, details?.signal);
 								currentPointer(binding);
 								const review = options.onIndependentReview?.(
-									(signal) => prepareReview(binding, signal),
+									(signal) => perform(signal, () => prepareReview(binding, signal)),
 									"retry",
 									details?.toolCall?.callId,
 								);
@@ -1680,71 +1750,30 @@ export function createSchemeWorkflow(options: Options) {
 					const binding = bound();
 					const committed = schemeReview(binding);
 					if (!committed) throw new Error("Only a committed current review can be delivered.");
-					host.installed(schemeSkill, [3, 5, 0]);
+
 					await requireBaseline(binding, details?.signal);
 					currentPointer(binding);
-					const exporter = dirname(dirname(host.script(exporterSkill, "json_exporter.py")));
-					return host.withScratch(async (directory) => {
-						const staged = `${directory}/scheme.json`;
-						const result = await invoke(
-							[
-								"export",
-								"--session-id",
-								binding.sessionId,
-								"--json-path",
-								staged,
-								"--review-pair-sha256",
-								committed.pairRef.sha256,
-								"--exporter-root",
-								exporter,
-								`--message-text=${message}`,
-							],
-							details?.signal,
-						);
-						if (!result.value.ok) return failure(result.value);
-						const delivery = z
-							.looseObject({
-								reason: z.literal("delivered"),
-								internal_commit: z.literal(true),
-								deliveries: z.tuple([reference]),
-							})
-							.parse(result.value).deliveries[0];
-						const sourceFile = worktreePath(staged);
-						if (
-							!lstatSync(sourceFile).isFile() ||
-							realpathSync(sourceFile) !== resolve(realpathSync(grant.cwd), staged)
-						)
-							throw new Error("Invalid staged scheme delivery file.");
-						const raw = readFileSync(sourceFile);
-						if (
-							delivery.path !== staged ||
-							raw.byteLength !== delivery.bytes ||
-							sha(raw) !== delivery.sha256 ||
-							documentFingerprint(parseWithExactNumbers(raw.toString("utf8"))) !==
-								committed.documentFingerprint
-						)
-							throw new Error(
-								"The staged export does not match the committed scheme and its file receipt.",
-							);
-						await requireBaseline(binding, details?.signal);
-						currentPointer(binding);
-						const path = `scheme-outputs/${committed.receipt.artifact_id}-v${committed.receipt.revision}.json`;
-						const target = worktreePath(path);
-						const parent = dirname(target);
-						mkdirSync(parent, { recursive: true });
-						if (realpathSync(parent) !== resolve(realpathSync(grant.cwd), "scheme-outputs"))
-							throw new Error("Invalid scheme delivery directory.");
-						host.assertActive(details?.signal);
-						try {
-							linkSync(sourceFile, target);
-						} catch (error) {
-							if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
-								throw error;
-						}
-						if (!lstatSync(target).isFile() || !readFileSync(target).equals(raw))
-							throw new Error("A conflicting scheme delivery file already exists.");
-						return { ...result.value, deliveries: [{ ...delivery, path }] };
-					});
+					const path = `scheme-outputs/${committed.receipt.artifact_id}-v${committed.receipt.revision}.json`;
+					const result = await invoke(
+						"scheme_export",
+						{
+							session_id: binding.sessionId,
+							json_path: path,
+							review_pair_sha256: committed.pairRef.sha256,
+							message_text: message,
+						},
+						details?.signal,
+					);
+					if (!result.value.ok) return failure(result.value);
+					const delivery = z
+						.object({
+							reason: z.literal("delivered"),
+							internal_commit: z.literal(true),
+							deliveries: z.tuple([reference.extend({ path: z.literal(path) })]),
+						})
+						.parse(result.value);
+					currentPointer(binding);
+					return { ok: true, ...delivery };
 				}),
 		}),
 	];

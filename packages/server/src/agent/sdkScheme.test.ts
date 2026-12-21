@@ -10,6 +10,7 @@ import {
 	realpathSync,
 	renameSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -264,6 +265,32 @@ function installEngineeringSkills(...extra: string[]) {
 	return skills;
 }
 
+function traceEngineeringCalls(
+	interrupt:
+		| "scheme_start"
+		| "scheme_task_bind"
+		| "scheme_save_direction" = "scheme_save_direction",
+) {
+	const server = join(root, "data/design-mcp/server.py");
+	const source = readFileSync(server, "utf8");
+	const invoke = "result = await operations.call(name, arguments)";
+	expect(source).toContain(invoke);
+	writeFileSync(
+		server,
+		source.replace(
+			invoke,
+			`log=Path(__file__).with_name("calls")
+            with log.open("a") as out: print(name,file=out)
+            loss=log.with_name("loss")
+            phase=loss.read_text() if name=="${interrupt}" and loss.exists() else None
+            if phase=="before": __import__("os")._exit(0)
+            ${invoke}
+            if phase=="after": __import__("os")._exit(0)`,
+		),
+	);
+	return () => readFileSync(join(root, "data/design-mcp/calls"), "utf8").trim().split("\n");
+}
+
 function projectSnapshot() {
 	return readdirSync(cwd, { recursive: true, withFileTypes: true })
 		.filter((entry) => entry.isFile())
@@ -274,11 +301,60 @@ function projectSnapshot() {
 		.sort();
 }
 
+for (const operation of ["scheme_start", "scheme_task_bind"] as const) {
+	test.skipIf(!mcpDist)(
+		`real formal start does not replay or bind a session after losing ${operation} response`,
+		async () => {
+			installEngineeringSkills();
+			const calls = traceEngineeringCalls(operation);
+			const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
+			const requirements = await proposeRequirements(
+				owner,
+				goal,
+				limit,
+				2,
+				"mm",
+				"位移不大于 2 mm",
+			);
+			await turn(
+				owner,
+				"我确认当前展示的需求。",
+				call("requirements_decide", {
+					presentation_id: requirements.requirements?.displayed?.presentationId,
+					decision: "confirm",
+				}),
+				reply("Confirmed"),
+			);
+			writeFileSync(join(root, "data/design-mcp/loss"), "after");
+			const interrupted = await turn(
+				owner,
+				start,
+				call("scheme_start"),
+				call("scheme_start"),
+				reply("核对状态。"),
+			);
+			expect(toolError(interrupted, "scheme_start")).toContain("不要自动重试");
+			expect(interrupted.scheme).toBeUndefined();
+			expect(calls().filter((name) => name === "scheme_start")).toHaveLength(1);
+			expect(calls().filter((name) => name === "scheme_task_bind")).toHaveLength(
+				operation === "scheme_start" ? 0 : 1,
+			);
+			expect(
+				readdirSync(join(cwd, ".generation")).filter((sid) =>
+					existsSync(join(cwd, ".generation", sid, "current.json")),
+				),
+			).toHaveLength(1);
+		},
+		30_000,
+	);
+}
+
 function checkInstalledScheme(independent: false | "pass" | "revise") {
 	return async () => {
 		if (!dist)
 			throw new Error("Set DESIGNRAIL_SCHEME_TEST_DIST to a staged design-agent distribution.");
 		const skills = installEngineeringSkills();
+		const calls = traceEngineeringCalls();
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
 		await turn(owner, start, call("scheme_start"), reply("Needs confirmation"));
@@ -431,12 +507,23 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		disposeAllSessions();
 		expect(await ensureSessionAttached(owner, "worktree", cwd)).toBe(true);
 		expect(await ensureSessionAttached(foreign, "worktree", cwd)).toBe(true);
+		const beforeStatus = projectSnapshot();
+		const duplicate = await turn(owner, start, call("scheme_start"), reply("Already started"));
+		expect(toolError(duplicate, "scheme_start")).toContain("already has a formal scheme");
+		expect(calls().filter((name) => name === "scheme_start")).toHaveLength(1);
+		expect(projectSnapshot()).toEqual(beforeStatus);
+		const previousCalls = calls().length;
 		const paused = await turn(
 			owner,
 			"请说明方案进度",
 			call("scheme_status"),
 			reply("Fields saved."),
 		);
+		expect(projectSnapshot()).toEqual(beforeStatus);
+		const reads = calls().slice(previousCalls);
+		expect(reads).toContain("scheme_status");
+		expect(reads).not.toContain("requirements_resume");
+		expect(reads).not.toContain("scheme_resume");
 		expect(output(paused.history, "scheme_status")).toMatchObject({
 			state: "draft",
 			staged: { digest: partialDigest },
@@ -592,6 +679,7 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			unknowns: previous.unknowns,
 		});
 		const revisedPointer = readFileSync(pointer);
+		const beforeDecision = calls().length;
 		await turn(
 			owner,
 			accept,
@@ -626,6 +714,11 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			? await turn(owner, accept, submit)
 			: await turn(owner, accept, submit, call("scheme_export"), reply("Review saved"));
 		const pair = output(reviewed.history, "scheme_review").pair;
+		expect(
+			calls()
+				.slice(beforeDecision)
+				.filter((name) => name === "scheme_decide"),
+		).toHaveLength(1);
 		expect(pair.receipt.committed).toBe(true);
 		expect(pair.document.confirmation).toMatchObject({
 			purpose: "review",
@@ -799,6 +892,35 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		expect(JSON.parse(data.toString("utf8"))).toEqual(pair.document);
 		expect(readFileSync(requirementsPointer)).toEqual(confirmedRequirementsBytes);
 
+		const retry = await turn(owner, exportRequest, call("scheme_export"), reply("Verified"));
+		expect(output(retry.history, "scheme_export").deliveries).toEqual(deliveries);
+		expect(readFileSync(join(cwd, deliveries[0].path))).toEqual(data);
+		expect(calls().filter((name) => name === "scheme_export")).toHaveLength(2);
+
+		if (!independent) {
+			const target = join(cwd, deliveries[0].path);
+			writeFileSync(target, "other content");
+			const conflict = await turn(owner, exportRequest, call("scheme_export"), reply("Conflict"));
+			expect(toolError(conflict, "scheme_export")).toBeTruthy();
+			expect(readFileSync(target, "utf8")).toBe("other content");
+			if (process.platform !== "win32") {
+				const original = join(root, "original.json");
+				writeFileSync(original, data);
+				rmSync(target);
+				symlinkSync(original, target);
+				const linked = await turn(
+					owner,
+					exportRequest,
+					call("scheme_export"),
+					reply("Link blocked"),
+				);
+				expect(toolError(linked, "scheme_export")).toBeTruthy();
+				expect(realpathSync(target)).toBe(realpathSync(original));
+				rmSync(target);
+			}
+			writeFileSync(target, data);
+		}
+
 		const updatedLimit = "导向端位移不大于 1.5 mm";
 		const updated = await turn(
 			owner,
@@ -896,6 +1018,16 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		expect(reboundView.baseline.receipt).toEqual(replacementReceipt);
 		expect(reboundView.reanalysis_required).toBe(true);
 		expect(rebound.scheme?.state.kind).toBe("draft");
+		expect(calls()).toEqual(
+			expect.arrayContaining([
+				"requirements_status",
+				"scheme_start",
+				"scheme_stage",
+				"scheme_apply",
+				"scheme_read_view",
+				"scheme_revise",
+			]),
+		);
 
 		const reboundPointer = readFileSync(pointer);
 		const externalPointer = Buffer.concat([reboundPointer, Buffer.from("\n")]);
@@ -952,6 +1084,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			"decompose-solution-structure",
 		);
 
+		const calls = traceEngineeringCalls();
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
 		const power = "稳态输出机械功率不超过 15 W";
@@ -1324,6 +1457,8 @@ test.skipIf(!dist || process.platform === "win32")(
 			reply("Authorized."),
 		);
 		const selected = output(record.history, "scheme_authorize_selection").pair;
+		expect(calls()).toContain("scheme_calculate");
+		expect(calls()).toContain("scheme_decide");
 		expect(selected.receipt.revision).toBe(review.receipt.revision + 1);
 		record = await turn(
 			owner,
@@ -1379,7 +1514,8 @@ test.skipIf(!dist || process.platform === "win32")(
 			generatorMetadata.replace('version: "3.5.0"', 'version: "3.2.0"'),
 		);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Upgrade required."));
-		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 3.5.0");
+		expect(toolError(record, "scheme_export")).toContain("version_or_layout_mismatch");
+		expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
 		writeFileSync(generatorSkill, generatorMetadata);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Exported review."));
 		const file = output(record.history, "scheme_export").deliveries[0];
@@ -1972,24 +2108,7 @@ function installExploration() {
 			.replaceAll("$limit", "R-limit"),
 	);
 	draft.candidates = draft.candidates.slice(1);
-	const server = join(root, "data/design-mcp/server.py");
-	const source = readFileSync(server, "utf8");
-	const invoke = "result = await operations.call(name, arguments)";
-	expect(source).toContain(invoke);
-	writeFileSync(
-		server,
-		source.replace(
-			invoke,
-			`log=Path(__file__).with_name("calls")
-            with log.open("a") as out: print(name,file=out)
-            loss=log.with_name("loss")
-            phase=loss.read_text() if name=="scheme_save_direction" and loss.exists() else None
-            if phase=="before": __import__("os")._exit(0)
-            ${invoke}
-            if phase=="after": __import__("os")._exit(0)`,
-		),
-	);
-	const calls = () => readFileSync(join(root, "data/design-mcp/calls"), "utf8").trim().split("\n");
+	const calls = traceEngineeringCalls();
 	return { preview, draft, calls };
 }
 
