@@ -546,11 +546,18 @@ Opening the chat never starts a new review.
 
 ## Project exploration
 
-Require generation Host 4.0.0 or later in the admitted application package.
+Require generation Host 5.0.0 or later in the admitted application package.
 Use the private MCP connection for exploration and for the task binding before formal revision.
 Verify the bound requirements and generation sessions before starting the formal handoff.
 Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only among exploration operations.
-Only rendered_summary appears in the frozen preview. Summarize the directions and tradeoffs in displayed order.
+Send ordered directions and the actual user input. The service generates IDs, order and rendered_summary.
+Display the frozen service text. Store the ordered identity, title and mechanism from the same preview for approval.
+Approve the selected version and ordinal using that projection. Never parse the display or accept a draft identity override.
+On task resume, read large public drafts through verified direction-drafts pages for that generation session. Keep draft references private.
+An ordinal alone saves a staged direction. Show unresolved items separately from published candidates.
+Do not convert an incomplete exploration or promote it automatically. Complete it with the same frozen selection.
+Warn that rejecting this preview releases all its staged directions. Require approval and send the displayed task version.
+Keep committed candidates and historical records intact.
 A preview records the ordered display. Task recovery can reconcile a pending write.
 For a new chat, resolve the task ID through scheme_tasks and ask for approval.
 Show the listed title, ID and version. Recheck them before recovery.
@@ -567,7 +574,7 @@ exploration to its generation session. Use task-resume to reconcile interruption
 a save. Compare hypothetical changes through impact. Use explicit revision instructions for writes.
 An exploratory document may lack a baseline. A formal scheme set requires version 2.1, a committed
 baseline pair and null exploration authorization. Reassess it before asking for a fresh decision.
-MCP capability discovery and independent review both require catalog 2.4.0. Independent review also checks the four review resources before loading code.
+MCP capability discovery and independent review both require catalog 2.5.0. Independent review also checks the four review resources before loading code.
 
 ## Formal concept scheme tools
 
@@ -578,7 +585,7 @@ Check each page against its session, byte offset, length and hash.
 For operations requiring the full confirmed pair, verify requirements_resume against the current pointer and status.
 Preserve exact numbers from the text result. Use scheme_revise for a new version of the same baseline.
 For an independent baseline, start a fresh session and verify both producers with scheme_task_bind before switching chats' bindings.
-Before scheme_start, require scheme_tasks.persistence_ready from generation host 4.0.0 or later.
+Before scheme_start, require scheme_tasks.persistence_ready from generation host 5.0.0 or later.
 A false or missing flag stops creation before any generation session exists. Never edit the project Git rules automatically.
 Never replay an uncertain start. An unbound session is absent from scheme_tasks.
 Map review and selection authorization to distinct scheme_decide purposes.

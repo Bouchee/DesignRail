@@ -9,6 +9,20 @@ import { workflowTool as tool } from "./workflowTool";
 const taskId = z.string().regex(/^dt-[a-f0-9]{16}$/);
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const sid = z.string().regex(/^session-[a-f0-9]{16}$/);
+const direction = z.object({
+	order: z.number().int().positive(),
+	direction_id: z.string().min(1),
+	title: z.string().min(1),
+	mechanism: z.string().min(1),
+});
+const directions = z
+	.array(direction)
+	.min(1)
+	.refine(
+		(rows) =>
+			rows.every((row, i) => row.order === i + 1) &&
+			new Set(rows.map((row) => row.direction_id)).size === rows.length,
+	);
 export const explorationBindingSchema = z.strictObject({
 	designTaskId: taskId,
 	previewDigest: digest.nullable(),
@@ -16,6 +30,8 @@ export const explorationBindingSchema = z.strictObject({
 	generationSessionId: sid.nullable(),
 	revision: z.number().int().nonnegative().nullable(),
 	messageId: z.string().optional(),
+	directions: directions.optional(),
+	hasStaged: z.boolean().optional(),
 });
 export type ExplorationBinding = z.infer<typeof explorationBindingSchema>;
 export interface ExplorationOptions {
@@ -44,12 +60,29 @@ const task = z.looseObject({
 		.nullable()
 		.optional(),
 	saved: z.boolean().optional(),
+	staged: z.boolean().optional(),
+	staged_digest: digest.optional(),
+	staged_directions: z
+		.array(
+			z.object({
+				direction_id: z.string().min(1),
+				select_index: z.number().int().positive(),
+				preview_digest: digest,
+				title: z.string().min(1),
+				mechanism: z.string().min(1),
+				staged_digest: digest,
+				draft: z.looseObject({}).optional(),
+				missing: z.array(z.string()),
+			}),
+		)
+		.optional(),
 	design_task_id: taskId,
 	version: z.number().int().positive(),
 	preview_digest: digest.nullable(),
 	preview: z
 		.looseObject({
 			rendered_summary: z.string().min(1),
+			directions: z.array(z.looseObject(direction.shape)).min(1),
 			design_task_id: taskId,
 			preview_digest: digest,
 		})
@@ -83,14 +116,12 @@ const skill = "scheme-generation-workflow-host";
 const text = z.string().min(1);
 const previewInput = z.strictObject({
 	title: text,
-	known_conditions: z.array(z.strictObject({ item_id: text, statement: text, source_ref: text })),
-	assumptions: z.array(z.strictObject({ assumption_id: text, statement: text, impact: text })),
-	open_items: z.array(z.strictObject({ item_id: text, statement: text, affects: z.array(text) })),
+	known_conditions: z.array(z.strictObject({ statement: text, source_ref: text })),
+	assumptions: z.array(z.strictObject({ statement: text, impact: text })),
+	open_items: z.array(z.strictObject({ statement: text, affects: z.array(text) })),
 	directions: z
 		.array(
 			z.strictObject({
-				direction_id: text,
-				order: z.number().int().positive(),
 				title: text,
 				mechanism: text,
 				prerequisites: z.array(text),
@@ -101,14 +132,15 @@ const previewInput = z.strictObject({
 			}),
 		)
 		.min(1),
-	rendered_summary: text.describe(
-		"Exact Markdown shown to the user, with numbered directions, evidence, limitations and tradeoffs.",
-	),
 });
 export const previewHint =
-	"请将 preview 作为对象提交，填写 title、known_conditions、assumptions、open_items、directions 和 rendered_summary。Markdown 只放在 rendered_summary 中。方向从 1 连续编号，每组标识不得重复。";
+	"请将 preview 作为对象提交，填写 title、known_conditions、assumptions、open_items、directions。按展示顺序列出方向，编号和摘要由工程服务生成。";
 export const draftHint =
-	"尚未保存。请用当前所选方向补全 draft_json，提供有效的 JSON 对象，candidates 数组只包含一个带 local_key 的完整候选方案。";
+	"invalid_draft：请按所见序号保存。可选 draft_json 只含一个候选，不得覆盖 local_key、name 或 operating_principle。";
+const saveInput = z.strictObject({
+	select_index: z.number().int().positive(),
+	draft_json: text.optional(),
+});
 const resumeInput = z.strictObject({
 	design_task_id: taskId.nullish(),
 	redisplay: z.boolean().optional(),
@@ -131,7 +163,7 @@ function draftIssues(missing: unknown) {
 
 export const explorationInstructions =
 	"Use scheme_preview when comparing directions serves the user’s request. Respect requests limited to requirements. Do not invent missing quantities. " +
-	"Before an explicit save read scheme_draft_contract for the semantic draft fields. Use scheme_save_direction on the displayed direction with a single complete candidate. On invalid_draft fix only the draft and retry for the same selection. On stale_preview ask the user to review the current preview. Never call scheme_start to save previews. For rejection use scheme_reject_decision. " +
+	"Use scheme_save_direction with only select_index to save the displayed direction as an incomplete exploration. Only supply draft_json to add actual design details. A staged direction has no committed candidate or formal authority. Complete it via the same displayed selection before conversion. On invalid_draft fix only the draft and retry for the same selection. On stale_preview ask the user to review the current preview. Never call scheme_start to save previews. For rejection use scheme_reject_decision. " +
 	"Use scheme_impact for hypothetical changes or after recording real requirements updates. Only explicit edits call scheme_revise_direction. Inspect via scheme_task_resume with {}. Set redisplay=true only for an explicit redisplay request. Do not present internal keys, IDs or digests. To convert a saved exploration use scheme_revise against this chat's confirmed baseline.";
 
 function requireApproval(
@@ -159,6 +191,11 @@ export function createExplorationTools(
 		workflows: unknown,
 		signal?: AbortSignal,
 	) => Promise<unknown[]>,
+	readDirectionDraft: (
+		sid: string,
+		ref: unknown,
+		signal?: AbortSignal,
+	) => Promise<Record<string, unknown>>,
 ) {
 	const { host } = o;
 	const bound = () => {
@@ -232,12 +269,26 @@ export function createExplorationTools(
 		)
 			throw new Error("预览与当前任务或摘要不一致。");
 		const g = value.workflows.generation;
+		for (const row of value.staged_directions ?? []) {
+			const source = value.preview?.directions[row.select_index - 1];
+			if (
+				!source ||
+				row.preview_digest !== value.preview_digest ||
+				source.direction_id !== row.direction_id ||
+				source.title !== row.title ||
+				source.mechanism !== row.mechanism ||
+				g?.mode !== "exploratory"
+			)
+				throw new Error("暂存方向与当前预览不一致。");
+		}
 		const binding: ExplorationBinding = {
 			designTaskId: value.design_task_id,
 			version: value.version,
 			previewDigest: value.preview_digest,
 			generationSessionId: g?.session_id ?? null,
 			revision: g?.revision ?? null,
+			directions: value.preview ? directions.parse(value.preview.directions) : undefined,
+			hasStaged: Boolean(value.staged_directions?.length),
 		};
 		o.saveExploration(binding);
 		const mode = g?.mode ?? "preview";
@@ -250,10 +301,14 @@ export function createExplorationTools(
 			const saved = g?.revision
 				? `\n\n${g.mode === "formal" ? "正式方案" : "探索方案"} · 第 ${g.revision} 版`
 				: "";
+			const staged = value.staged_directions?.length
+				? "\n\n已保存探索草稿，待补全。方向序号：" +
+					value.staged_directions.map((row) => row.select_index).join("、")
+				: "";
 			o.onPresentation({
 				workflow: "scheme",
 				id: value.preview_digest,
-				markdown: `### 只读预览\n\n${value.preview.rendered_summary}${saved}`,
+				markdown: `### 只读预览\n\n${value.preview.rendered_summary}${saved}${staged}`,
 				applyCallId: callId,
 			});
 		}
@@ -328,14 +383,14 @@ export function createExplorationTools(
 					example: data.example,
 					rules: data.rules,
 					instruction:
-						"Use exactly one candidate with its own local_key. Ground it in the selected direction and actual user conditions. Keep unknown quantities unresolved.",
+						"For direction saves omit candidate local_key, name and operating_principle. The service binds them to the frozen direction. Reuse a top-level conditions map via condition_ref only for explicitly shared conditions.",
 				};
 			},
 		}),
 		tool({
 			name: "scheme_preview",
 			description:
-				"Display an ordered preview recorded in the current project. Use unique IDs within each group and consecutive order starting at 1. Pass the preview object directly. Only rendered_summary is shown to the user. Summarize the directions and their tradeoffs in displayed order.",
+				"Display an ordered preview recorded in the current project. Supply the structured directions in display order. The service assigns identifiers and renders the preview.",
 			parameters: z.strictObject({ preview: previewInput }),
 			errorFunction: null,
 			execute: ({ preview }, _, d) =>
@@ -365,7 +420,7 @@ export function createExplorationTools(
 					const value = await execute(
 						"scheme_preview",
 						{
-							input: preview,
+							input: { ...preview, prompt: o.userText() },
 							...(prior ? target(prior) : {}),
 							...(sid ? { requirements_session_id: sid } : {}),
 						},
@@ -435,6 +490,17 @@ export function createExplorationTools(
 					const current = task.parse(response);
 					if (current.design_task_id !== id) throw new Error("任务归属已改变。");
 					const g = current.workflows.generation;
+					if (current.staged_directions?.length) {
+						if (g?.mode !== "exploratory") throw new Error("暂存方向没有对应的探索会话。");
+						const refs = z
+							.array(z.object({ draft_ref: z.unknown().optional() }))
+							.parse(response.staged_directions);
+						for (const [i, row] of current.staged_directions.entries()) {
+							const ref = refs[i]?.draft_ref;
+							if (row.draft !== undefined) continue;
+							row.draft = await readDirectionDraft(g.session_id, ref, d?.signal);
+						}
+					}
 					if (g?.mode === "exploratory" && g.revision > 0)
 						current.saved_candidates = await savedCandidates(g, response.workflows, d?.signal);
 					if (prior && !redisplay) return current;
@@ -468,49 +534,86 @@ export function createExplorationTools(
 		}),
 		tool({
 			name: "scheme_save_direction",
-			needsApproval: async () =>
-				Boolean(o.exploration()?.messageId && o.exploration()?.messageId === o.priorDisplay()),
+			needsApproval: async (_, raw) => {
+				const binding = o.exploration();
+				const parsed = saveInput.safeParse(raw);
+				return Boolean(
+					parsed.success &&
+						binding?.messageId &&
+						binding.messageId === o.priorDisplay() &&
+						binding.directions?.[parsed.data.select_index - 1],
+				);
+			},
 			isEnabled: hasPreview,
 			description:
-				"Save the explicitly selected direction. Use its displayed ordinal and a complete one-candidate semantic design draft as JSON. Null draft opens a recoverable draft only.",
-			parameters: z.object({
-				select_index: z.number().int().positive(),
-				draft_json: text.nullable(),
-			}),
+				"Save the explicitly selected frozen direction by select_index. Optional draft_json supplies design details for one candidate without local_key, name or operating_principle.",
+			strict: false,
+			parameters: {
+				type: "object",
+				properties: z.toJSONSchema(saveInput, { target: "draft-7" }).properties ?? {},
+				required: ["select_index"],
+				additionalProperties: true,
+			},
 			errorFunction: null,
-			execute: ({ select_index, draft_json }, context, d) =>
+			execute: (raw, context, d) =>
 				host.perform(d?.signal, async () => {
 					const { args, binding, message } = decision();
+					const parsed = saveInput.safeParse(raw);
+					if (!parsed.success) throw new Error(draftHint);
+					const { select_index, draft_json } = parsed.data;
+					const selected = binding.directions?.[select_index - 1];
+					if (!selected) throw new Error("请重新展示当前预览，并选择其中一项。");
 					requireApproval(context, "scheme_save_direction", d?.toolCall?.callId);
 					let draft: Record<string, unknown> | undefined;
-					if (draft_json !== null) {
+					if (draft_json !== undefined) {
 						try {
 							draft = inlineObject(draft_json);
 						} catch {
 							throw new Error(draftHint);
 						}
+						const candidate = z
+							.object({ candidates: z.array(z.looseObject({})).length(1) })
+							.safeParse(draft).data?.candidates[0];
 						if (
-							!z
-								.object({ candidates: z.array(z.object({ local_key: text })).length(1) })
-								.safeParse(draft).success
+							!candidate ||
+							["local_key", "name", "operating_principle"].some((key) =>
+								Object.hasOwn(candidate, key),
+							)
 						)
 							throw new Error(draftHint);
 					}
 					const data = await execute(
 						"scheme_save_direction",
-						{ ...args, select_index, ...(draft ? { draft } : {}) },
+						{
+							...args,
+							select_index,
+							direction_id: selected.direction_id,
+							...(draft ? { draft } : {}),
+						},
 						d?.signal,
 					);
-					const result = publish(data, undefined, binding.designTaskId);
+					if (data.staged === true) {
+						const staged = task.parse(data);
+						if (
+							!staged.saved ||
+							!staged.staged_digest ||
+							!staged.staged_directions?.some(
+								(row) =>
+									row.staged_digest === staged.staged_digest &&
+									row.direction_id === selected.direction_id &&
+									row.preview_digest === binding.previewDigest &&
+									row.select_index === select_index,
+							)
+						)
+							throw new Error("无法核实暂存方向，请恢复任务。");
+					}
+					const result = publish(
+						data,
+						data.staged === true ? d?.toolCall?.callId : undefined,
+						binding.designTaskId,
+					);
 					if (result.saved !== true) {
 						await recoverSave(binding, message, select_index, d?.signal);
-						if (draft_json === null)
-							return {
-								saved: false,
-								design_task_id: result.design_task_id,
-								version: result.version,
-								missing: ["draft"],
-							};
 						throw new Error(
 							`invalid_draft：${draftIssues(result.missing) || draftHint}。请按 scheme_draft_contract 修正同一候选。`,
 						);
@@ -523,7 +626,8 @@ export function createExplorationTools(
 			needsApproval: async () =>
 				Boolean(o.exploration()?.messageId && o.exploration()?.messageId === o.priorDisplay()),
 			isEnabled: hasPreview,
-			description: "Reject this displayed preview only on explicit refusal.",
+			description:
+				"Reject this displayed preview only on explicit refusal. This releases all its staged directions and keeps committed candidates.",
 			parameters: z.object({}),
 			errorFunction: null,
 			execute: (_, context, d) =>

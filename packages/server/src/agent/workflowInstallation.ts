@@ -13,7 +13,7 @@ const hosts = new Map<string, { minimum: Minimum; dependencies: string[] }>([
 	[
 		"scheme-generation-workflow-host",
 		{
-			minimum: [4, 0, 0],
+			minimum: [5, 0, 0],
 			dependencies: ["fbs-transformer", "scheme-constraint-checker"],
 		},
 	],

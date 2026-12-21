@@ -584,7 +584,7 @@ export function createSchemeWorkflow(options: Options) {
 
 	async function readView(
 		sid: string,
-		kind: ReviewViewKind | "designs" | "contexts" | "draft-progress",
+		kind: ReviewViewKind | "direction-drafts" | "designs" | "contexts" | "draft-progress",
 		ref: z.infer<typeof storedReference> & { bytes?: number },
 		signal?: AbortSignal,
 	) {
@@ -1041,9 +1041,14 @@ export function createSchemeWorkflow(options: Options) {
 					throw new Error("探索方案在读取时发生变化。");
 				return saved.schemes;
 			},
+			async (sid, ref, signal) => {
+				const page = await readView(sid, "direction-drafts", storedReference.parse(ref), signal);
+				return object.parse(parseWithExactNumbers(page.raw));
+			},
 		),
 		tool({
 			name: "scheme_start",
+			isEnabled: () => !options.exploration()?.hasStaged,
 			description:
 				"Start formal concept scheme generation only on the user's explicit request, using this chat's current confirmed requirements. Set candidate_count to the requested number or null if unspecified.",
 			parameters: z.object({ candidate_count: z.number().int().positive().nullish() }),
@@ -1456,7 +1461,9 @@ export function createSchemeWorkflow(options: Options) {
 		}),
 		tool({
 			name: "scheme_revise",
-			isEnabled: () => Boolean(options.binding() || options.exploration()?.revision),
+			isEnabled: () =>
+				!options.exploration()?.hasStaged &&
+				Boolean(options.binding() || options.exploration()?.revision),
 			description:
 				"Open a fresh source-bound draft after an explicit user request to revise the current concept scheme. A changed requirements baseline requires the user to explicitly ask to revise against the updated baseline.",
 			parameters: z.object({}),

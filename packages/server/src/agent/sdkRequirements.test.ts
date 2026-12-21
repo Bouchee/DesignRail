@@ -72,7 +72,8 @@ def run(command,args):
         digest="sha256:"+"a"*64
         base=dict(design_task_id=tid,version=1,preview_digest=digest,preview_decision=dict(status="pending",saved_directions=[]),workflows=dict(requirements=None,generation=None,selection=None))
         if command=="scheme_preview":
-            base["preview"]=dict(args["input"],preview_digest=digest,design_task_id=tid)
+            directions=[dict(row,order=i,direction_id=f"dir-{i}") for i,row in enumerate(args["input"]["directions"],1)]
+            base["preview"]=dict(args["input"],directions=directions,rendered_summary="、".join(d["title"] for d in directions),preview_digest=digest,design_task_id=tid)
         elif command=="scheme_task_resume" and Path("pending-save").exists():
             base.update(saved=False,workspace=dict(read_command="/private/scratch"),missing=["draft"])
         elif command=="scheme_task_resume" and Path("wrong-task").exists():
@@ -212,7 +213,7 @@ function install(base: string, skill: string, script: string, content: string) {
 	mkdirSync(join(dir, "scripts"), { recursive: true });
 	writeFileSync(
 		join(dir, "SKILL.md"),
-		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "4.0.0"}"\n---\nTest fixture\n`,
+		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "5.0.0"}"\n---\nTest fixture\n`,
 	);
 	writeFileSync(join(dir, "scripts", script), content);
 	if (content === runner && base === join(root, "data", "skills")) {
@@ -673,9 +674,7 @@ const preview = {
 	known_conditions: [],
 	assumptions: [],
 	open_items: [],
-	directions: ["轴流循环", "径向剪切"].map((title, index) => ({
-		order: index + 1,
-		direction_id: `dir-${index + 1}`,
+	directions: ["轴流循环", "径向剪切"].map((title) => ({
 		title,
 		mechanism: title,
 		prerequisites: ["需要校核流变性"],
@@ -684,7 +683,6 @@ const preview = {
 		change_conditions: ["黏度变化"],
 		missing_calculations: ["电机功率"],
 	})),
-	rendered_summary: "轴流循环与径向剪切，功率待定。",
 };
 function explore(action: string, args: Record<string, unknown>) {
 	return modelResponse([
@@ -788,15 +786,20 @@ test("denied direction approval never submits a save", async () => {
 	);
 	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
 	await turn(sessionId, "比较方向", explore("preview", { preview }), done("请核对。"));
-	const approvals = respondToApproval(false);
+	const approvals = respondToApproval(false, (message) => {
+		expect(message).toContain("第 2 项");
+		expect(message).toContain('名称 "径向剪切"');
+		expect(message).toContain('机制 "径向剪切"');
+	});
 	await turn(
 		sessionId,
 		"我倾向于第二项，考虑保存第二项。",
-		explore("save_direction", { select_index: 2, draft_json: null }),
+		explore("save_direction", { select_index: 2 }),
 		done("未保存。"),
 	);
 	expect(approvals()).toBe(1);
 	expect(executionLog().map(([name]) => name)).toEqual(["scheme_preview"]);
+	expect(executionLog()[0]?.[1].input).toMatchObject({ prompt: "比较方向" });
 });
 
 for (const text of [
@@ -855,7 +858,7 @@ for (const text of [
 					"scheme_save_direction",
 					JSON.stringify({
 						select_index: 2,
-						draft_json: '{"candidates":[{"local_key":"second","n":9007199254740993,"ratio":2.0}]}',
+						draft_json: '{"candidates":[{"n":9007199254740993,"ratio":2.0}]}',
 					}),
 					{ callId: "call-save" },
 				),

@@ -880,13 +880,21 @@ function workflowApproval(
 		}
 		case "scheme_task_bind":
 			return { title: "关联需求", message: `将当前需求关联到此探索任务？${task}` };
-		case "scheme_save_direction":
+		case "scheme_save_direction": {
+			const selected = record.exploration?.directions?.find(
+				(row) => row.order === args.select_index,
+			);
+			if (!selected) throw new Error("Cannot verify the selected direction.");
 			return {
 				title: "保存探索方向",
-				message: `确认保存当前预览第 ${args.select_index} 项？${task}`,
+				message: `确认保存当前预览第 ${selected.order} 项？${task}\n名称 ${JSON.stringify(selected.title)}\n机制 ${JSON.stringify(selected.mechanism)}`,
 			};
+		}
 		case "scheme_reject_decision":
-			return { title: "拒绝预览", message: `确认拒绝当前预览？${task}` };
+			return {
+				title: "拒绝预览",
+				message: `确认拒绝当前预览？${task}${record.exploration?.hasStaged ? "\n将一并撤销当前预览的全部暂存方向，保留历史记录和已提交候选。" : ""}`,
+			};
 		case "scheme_revise_direction": {
 			let revision: Record<string, unknown>;
 			try {
