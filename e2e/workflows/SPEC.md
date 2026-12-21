@@ -37,7 +37,8 @@ budgets. A scenario may override individual budget fields; omitted fields retain
 The resolved wall-time bound governs both the prompt RPC timeout and the observation watchdog.
 Routing retains the default 180 seconds / 60 tools. The prompt RPC may delay its acknowledgement for the host's send window; dispatch it with the
 turn budget as its explicit timeout and observe/respond concurrently. Attach its rejection handler at
-dispatch, fail promptly on rejection, and await the request after abort before returning. An unchanged
+dispatch and fail promptly on rejection. Await the prompt before returning. After normal completion,
+leave the host running so it can finish its automatic summary. Abort only on failure or a stop signal. An unchanged
 idle snapshot from before admission is not completion of the new turn. After forbid/error/budget
 checks, a satisfied stop signal aborts before answering any further question or approval. Otherwise,
 denied confirmations fail and abort immediately. Stop signals succeed only when no prohibition was

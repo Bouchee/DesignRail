@@ -172,7 +172,10 @@ export async function driveTurn(
 		failure = error instanceof Error ? error.message : String(error);
 	} finally {
 		try {
-			await wire.request("session.abort", { sessionId: ids.sessionId });
+			// The host can still be summarizing an already successful turn.
+			if (!failure && !stoppedBy) await promptRequest;
+			if (failure || stoppedBy || promptFailure)
+				await wire.request("session.abort", { sessionId: ids.sessionId });
 			await expect
 				.poll(
 					async () => {

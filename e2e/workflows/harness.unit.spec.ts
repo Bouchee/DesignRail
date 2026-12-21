@@ -705,7 +705,10 @@ function scriptedWire(snapshots: WsResult<"session.getMessages">[]) {
 		requests.push({ method, params, timeoutMs });
 		if (method === "session.prompt") await prompt;
 		if (method === "session.abort") acknowledge();
-		if (method === "session.getMessages") return snapshots[Math.min(index++, snapshots.length - 1)];
+		if (method === "session.getMessages") {
+			if (index === snapshots.length - 1) acknowledge();
+			return snapshots[Math.min(index++, snapshots.length - 1)];
+		}
 		return { ok: true };
 	};
 	return { request: request as E2eWire["request"], requests };
@@ -1089,7 +1092,10 @@ test("driveTurn: success without the required routing signal fails", async () =>
 });
 
 test("driveTurn: abort failure retains the snapshot and fails acceptance", async () => {
-	const snapshot = turnSnapshot([{ role: "user", content: "answer", timestamp: 1 }]);
+	const snapshot = turnSnapshot([
+		assistantCall("a", "skill_read", { name: "brainstorming", path: null }),
+		completedCall("a", "skill_read"),
+	]);
 	const wire = scriptedWire([turnSnapshot(), snapshot]);
 	const request = wire.request;
 	wire.request = async (method, params) => {
@@ -1099,7 +1105,9 @@ test("driveTurn: abort failure retains the snapshot and fails acceptance", async
 		}
 		return request(method, params);
 	};
-	const turn = await driveTurn(wire, IDS, "answer");
+	const turn = await driveTurn(wire, IDS, "answer", {
+		stopWhen: [signals.skillRead("brainstorming")],
+	});
 	expect(turn.failure).toBe("Failed to settle after abort: host closed");
 	expect(turn.snapshot).toEqual(snapshot);
 });
@@ -1120,6 +1128,7 @@ test("driveTurn: ignores the old idle completion until the new prompt is admitte
 	const turn = await driveTurn(wire, IDS, "ask");
 	expect(turn.failure).toBeNull();
 	expect(turn.answered).toEqual(["interaction"]);
+	expect(wire.requests.some((request) => request.method === "session.abort")).toBe(false);
 	expect(turn.snapshot).toEqual(done);
 	expect(
 		turn.log.events.some((event) => event.type === "message_end" && event.message === oldMessage),
