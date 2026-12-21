@@ -23,28 +23,6 @@ const BROWSER_RESERVED = [
 
 type ChordOwners = Readonly<Record<string, string>>;
 
-const DESKTOP_SHARED = {
-	"Mod+KeyW": "tab.close",
-	"Mod+KeyQ": "desktop.quit",
-	"Mod+Comma": "desktop.settings",
-	"Mod+Equal": "desktop.zoomIn",
-	"Mod+Shift+Equal": "desktop.zoomIn",
-	"Mod+NumpadAdd": "desktop.zoomIn",
-	"Mod+Minus": "desktop.zoomOut",
-	"Mod+NumpadSubtract": "desktop.zoomOut",
-	"Mod+Numpad0": "desktop.zoomReset",
-} as const satisfies ChordOwners;
-
-const DESKTOP_NATIVE = {
-	apple: {
-		...DESKTOP_SHARED,
-		"Mod+KeyH": "desktop.hide",
-		"Mod+Alt+KeyH": "desktop.hideOthers",
-		"Mod+KeyM": "desktop.minimize",
-	},
-	other: { ...DESKTOP_SHARED, "Mod+F4": "desktop.closeItem" },
-} as const satisfies Record<"apple" | "other", ChordOwners>;
-
 const APP_FIXED = { "Mod+Shift+Space": "dictation" } as const satisfies ChordOwners;
 
 const TYPED_POSITIONS: Readonly<Record<string, Pick<PhysicalChord, "code" | "shift">>> = {
@@ -143,29 +121,16 @@ function ownerIn(chord: KeyChord, owners: ChordOwners, apple: boolean): string |
 	return text === undefined ? null : (owners[text] ?? null);
 }
 
-function nativeOwner(chord: KeyChord, apple: boolean): string | null {
-	return ownerIn(chord, apple ? DESKTOP_NATIVE.apple : DESKTOP_NATIVE.other, apple);
-}
-
 export function isBrowserReservedChord(chord: KeyChord | string, platform: string): boolean {
 	const parsed = typeof chord === "string" ? parseChord(chord) : chord;
 	if (parsed === null || parsed.typed) return false;
 	return chordIn(parsed, BROWSER_RESERVED, platformFamily(platform) === "apple") !== undefined;
 }
 
-export function isDesktopNativeChord(chord: KeyChord | string): boolean {
-	const parsed = typeof chord === "string" ? parseChord(chord) : chord;
-	return (
-		parsed !== null &&
-		!parsed.typed &&
-		(nativeOwner(parsed, true) ?? nativeOwner(parsed, false)) !== null
-	);
-}
-
 export function reservedChordOwner(chord: KeyChord, apple?: boolean): string | null {
 	if (chord.typed) return null;
 	for (const family of apple === undefined ? [true, false] : [apple]) {
-		const owner = nativeOwner(chord, family) ?? ownerIn(chord, APP_FIXED, family);
+		const owner = ownerIn(chord, APP_FIXED, family);
 		if (owner !== null) return owner;
 	}
 	return null;

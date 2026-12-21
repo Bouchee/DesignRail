@@ -1,4 +1,3 @@
-import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../clientPreferences";
 import { isRecord } from "../lib";
 import { type ArtifactsView, useAppStore } from "../store";
 import { preferenceStorage, readPreference, writePreference } from "./preferenceStorage";
@@ -45,10 +44,7 @@ function parseView(raw: string | null): ArtifactsView | null {
 	return raw === "outputs" || raw === "list" || raw === "tree" || raw === "smart" ? raw : null;
 }
 
-export function initArtifactsPersistence(
-	stablePreferences: StablePreferenceAdapter | null = getStablePreferenceAdapter(),
-): () => void {
-	const storage = preferenceStorage(stablePreferences);
+export function initArtifactsPersistence(storage = preferenceStorage()): () => void {
 	useAppStore.getState().hydrateArtifactsPreferences({
 		seen: parseSeen(readPreference(storage, SEEN_KEY)),
 		showIgnored: readPreference(storage, SHOW_IGNORED_KEY) !== "false",

@@ -50,7 +50,6 @@ import {
 	supportsUserThemes,
 } from "../transport";
 import { UpdateReadyButton, UpdateSettings, useUpdates } from "../updates";
-import { AppShortcuts } from "./AppShortcuts";
 import { BrandLogo } from "./BrandLogo";
 import {
 	closeActiveItem,
@@ -72,17 +71,13 @@ import { useKeybindingLabel, useLocalKeymap } from "./keybindingState";
 import { LayoutSettings } from "./LayoutSettings";
 import { useLocalLayoutState } from "./layoutState";
 import { LocationBar } from "./locationBar";
-import { NativeWindowControls } from "./NativeWindowControls";
 import { PROJECT_HOME_PROJECTS_REGION_ID, ProjectHome } from "./ProjectHome";
-import { installPageZoomToast } from "./pageZoomToast";
 import { RecentSwitcherHost, recentSwitcher } from "./RecentSwitcherHost";
 import { installRegionTracker, pressRegionKey } from "./regions";
 import { SearchPaletteHost } from "./SearchPaletteHost";
 import { ShortcutsDialogHost } from "./ShortcutsDialog";
-import { hasNativeShortcuts, readSettingsShortcutLabel } from "./useAppShortcuts";
 import { useCollapsibleRegion } from "./useCollapsibleRegion";
 import { useGlobalHotkeys } from "./useGlobalHotkeys";
-import { useNativeWindowControls } from "./useNativeWindowControls";
 import { WorkspaceWorkbench } from "./WorkspaceWorkbench";
 import { runActiveTabAction } from "./workbenchCommands";
 
@@ -130,7 +125,6 @@ function ShellLayout() {
 	const hasActiveWorkspace = activeWorkspaceId != null;
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const updates = useUpdates(supportsHostUpdateRun(protocolVersion) ? runHostUpdate : null);
-	const windowControls = useNativeWindowControls();
 	const [newWorkspace, setNewWorkspace] = useState<{
 		projectId: string | null;
 		initialPrompt?: string;
@@ -153,11 +147,9 @@ function ShellLayout() {
 
 	const homeProjects = useCollapsibleRegion<HTMLDivElement>(PROJECT_HOME_PROJECTS_REGION_ID);
 	const searchShortcut = useKeybindingLabel("search.open");
-	const [nativeShortcuts] = useState(hasNativeShortcuts);
-	const newWorkspaceShortcut = useKeybindingLabel("workspace.new", { browser: !nativeShortcuts });
+	const newWorkspaceShortcut = useKeybindingLabel("workspace.new", { browser: true });
 
 	const [themeHint] = useState(readThemeHint);
-	const [settingsShortcut] = useState(readSettingsShortcutLabel);
 	const welcomeGeneration = useAppStore((s) => s.welcomeGeneration);
 	const theme = useAppStore((s) => s.theme);
 	const themeMode = useAppStore((s) => s.themeMode);
@@ -225,7 +217,6 @@ function ShellLayout() {
 	useEffect(installRegionTracker, []);
 	useEffect(installFocusRecovery, []);
 	useEffect(installEscapeLeavesField, []);
-	useEffect(installPageZoomToast, []);
 	useGlobalHotkeys({
 		onProjects: () => toggleLeftSide(homeProjects.toggle),
 		...(hasActiveWorkspace
@@ -262,13 +253,8 @@ function ShellLayout() {
 				data-testid="topbar"
 				data-region="topbar"
 				data-region-kind="topbar"
-				className="relative window-drag flex h-topbar-row min-w-0 select-none items-center border-b border-border-default bg-container-header-bg px-16"
+				className="relative flex h-topbar-row min-w-0 select-none items-center border-b border-border-default bg-container-header-bg px-16"
 			>
-				<div
-					aria-hidden="true"
-					data-testid="window-chrome-inset-left"
-					className="w-window-chrome-inset-left shrink-0"
-				/>
 				<div className="flex min-w-0 flex-1 items-center gap-12 self-stretch pr-12">
 					<BrandLogo />
 					{contextProject ? (
@@ -284,10 +270,7 @@ function ShellLayout() {
 						/>
 					) : null}
 				</div>
-				<div
-					data-testid="topbar-actions"
-					className="window-no-drag ml-auto flex shrink-0 items-center gap-12"
-				>
+				<div data-testid="topbar-actions" className="ml-auto flex shrink-0 items-center gap-12">
 					{updates ? (
 						<UpdateReadyButton
 							updates={updates}
@@ -327,28 +310,11 @@ function ShellLayout() {
 						size="m"
 						icon={Settings}
 						label={t("shell.topbar.settings")}
-						tooltip={
-							settingsShortcut
-								? t("shell.topbar.settingsWithShortcut", { shortcut: settingsShortcut })
-								: t("shell.topbar.settings")
-						}
+						tooltip={t("shell.topbar.settings")}
 						data-testid="open-settings"
 						onClick={() => useAppStore.getState().openSettings()}
 					/>
 				</div>
-				<div
-					aria-hidden="true"
-					data-testid="window-chrome-inset-right"
-					className="w-window-chrome-inset-right shrink-0"
-				/>
-				{windowControls ? (
-					<NativeWindowControls
-						state={windowControls.state}
-						onMinimize={windowControls.minimize}
-						onToggleMaximize={windowControls.toggleMaximize}
-						onClose={windowControls.close}
-					/>
-				) : null}
 				<SettingsDialog
 					layoutSettings={<LayoutSettings />}
 					keyboardSettings={
@@ -398,7 +364,6 @@ function ShellLayout() {
 			<ShortcutsDialogHost />
 			<NotificationPermissionPrompt />
 			<Toaster />
-			<AppShortcuts />
 			<ExtensionOverlays />
 		</div>
 	);

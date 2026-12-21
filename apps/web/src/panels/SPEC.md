@@ -110,8 +110,7 @@ treatment.
   workspace `+` in a fixed right-edge column**. That `+` is the **same control as the Projects-header Add
   project `+`** — both are `IconButton` ghost `s`, so they render identically and their glyphs
   line up on one vertical axis (both sit at the row's `pr-xs` right edge). The Create workspace `+`'s tooltip
-  shows the one `workspace.new` chord that reaches this client as keycaps — `Mod+N` on the desktop, the
-  `Mod+Alt+N` alias in a browser — from `ProjectTree`'s `newWorkspaceShortcut` caps, which the shell
+  shows the one `workspace.new` chord that reaches this client as keycaps — `Mod+Alt+N` — from `ProjectTree`'s `newWorkspaceShortcut` caps, which the shell
   injects from the resolved table (see `submodule-web-shell` global chords, *Chords in tooltips*); the
   context-menu item stays plain.
   Long names truncate before the count/action; there is deliberately **no visible Close or overflow icon**.
@@ -289,8 +288,7 @@ treatment.
   **Section collapse is the same per-browser view state at a coarser grain**
   (`store.collapsedPanelSections`, `PanelSectionId` `chats`/`projects`): the two top-level headers are
   disclosure headers (chevron + a collapsed-only plain count; the `+` action stays available and never
-  toggles), persisted by `panels/panelSectionCollapse` — native stable preferences first, host-qualified
-  localStorage fallback, because the desktop host's port-0 origin changes every launch. A section never
+  toggles), persisted by `panels/panelSectionCollapse` — host-qualified localStorage. A section never
   hides the active workspace: activating a chat reveals Chats and activating a repo workspace reveals
   Projects (a chat's `projectId` is the container, so the Projects reveal is gated on a non-chat active
   workspace); `selectProject`'s reveal gesture expands Projects in the same atomic write, while a
@@ -398,8 +396,7 @@ treatment.
   System Reveal follows the open actions. Next come **Copy path** (absolute, through
   `joinWorkspacePath`) and **Copy relative
   path** (worktree-relative). "Open in browser" opens the host's `/view/` URL with `window.open(…,
-  "noopener,noreferrer")`: a new tab on the web, the system browser on the desktop
-  ([[submodule-server-host]] serves it sandboxed, a native bridge may route it to the OS). A compacted folder copies its deepest path, matching its label, and copying
+  "noopener,noreferrer")`: a new browser tab. [[submodule-server-host]] serves it sandboxed. A compacted folder copies its deepest path, matching its label, and copying
   neither opens nor selects the row. The row stays highlighted while its menu is open. From a host at
   `FS_MUTATIONS_PROTOCOL_VERSION` (v118) the menu adds the tree's two mutations, both host-owned and
   watcher-refreshed, never patched into the rows (`fileTreeActions`): **Copy** puts the row's entry — file,
@@ -422,8 +419,7 @@ treatment.
   last ones, like the Changed list. The tree's look is remembered per workspace across reloads (`store.filesTreeByWorkspace`:
   All expanded folders, Changed-tree collapsed folders shared by every scope, scroll per view through
   `RememberedScrollArea` — a Changed view's scroll belongs to its scope and compare target, so changing
-  either starts at the top), persisted by the `filesTreeState` module (native stable preferences, else
-  localStorage under a host-qualified key; hydrated from `main.tsx`, debounced writes plus a `pagehide`
+  either starts at the top), persisted by the `filesTreeState` module (localStorage under a host-qualified key; hydrated from `main.tsx`, debounced writes plus a `pagehide`
   flush; windows share it, last write wins, no live sync). A **Collapse all folders** `HeaderIconButton` at the
   right of the switch row collapses All, or — only in Changed's Tree view with at least one change —
   every changed-tree folder (`changeTreeFolderPaths`)), `FileTree`, `SpecsPanel`, `ReviewPanel`,
@@ -1025,8 +1021,7 @@ a project picker, the prompt hero, and the reused
   integer field as Line width over `questionPanelHeight`, 40–100 with an inline range error, hidden below
   `QUESTION_PANEL_PROTOCOL_VERSION`), and the chat `LineWidthControl`. It exposes no scroll-follow controls: streaming follow is
   fixed (see `apps/web/src/chat/SPEC.md`). Message order applies immediately and persists only in this
-  client through the chat preference seam: browsers use current-host-qualified keys, while a native shell
-  may inject its stable backend-profile/window adapter. Another browser, native window, or host is unaffected. Composer growth
+  browser under current-host-qualified keys. Another browser or host is unaffected. Composer growth
   remains a top-level `AppConfig` field and converges on `settings.changed`, with a toast on rejection.
   Explanatory copy says “message box” rather than the internal “composer” name for where the user types.
   The final **Subagents** group (`SubagentSettings.tsx`) exposes global enablement and concurrency limits, workspace inheritance, Custom/Global source tags, resets, range validation, and real persistence callbacks. A missing override inherits its global value; a disabled workspace also disables its limit. SDK child execution uses these settings; switches, editable limits and custom resets remain active);
@@ -1128,8 +1123,7 @@ a project picker, the prompt hero, and the reused
   [[submodule-web-notifications]] barrel: an **Allow in browser** notice while permission is still
   `default` (the click is the user gesture that calls the channel's `requestPermission`; switching the
   master on from `default` asks too), a warning on `denied` with collapsible **How to enable** steps, a
-  warning without steps when the browser has no Notification API, and nothing once granted or on the OS
-  channel — the visible, in-app acquisition path that does not depend on an
+  warning without steps when the browser has no Notification API, and nothing once granted — the visible, in-app acquisition path that does not depend on an
   out-of-focus event. The notification pipeline, suppression, and away-path permission preface live in
   [[submodule-web-notifications]].
   **`ModelsSettings`** is the **Models** section, visible only at protocol v72 or newer. It re-reads
@@ -1784,8 +1778,7 @@ own section. The kebab menu (`plan-menu`, a
   remapped to the other side's line numbers.
 
   **Pierre diff text-selection crash (WebKit) — a vendored `@pierre/diffs` patch.** Drag-selecting code
-  in a review diff crashed WebKit's web-content process (Electrobun desktop: "A problem repeatedly
-  occurred"; `EXC_BREAKPOINT` in `WebCore::EventHandler::handleMouseDraggedEvent`). The root cause is a
+  in a review diff crashed WebKit's web-content process (`EXC_BREAKPOINT` in `WebCore::EventHandler::handleMouseDraggedEvent`). The root cause is a
   WebKit regression from 307588@main (WebKit bug 307875): `handleMouseDraggedEvent` holds a `CheckedPtr`
   to the drag target's renderer across `hitTest()` / `updateStyleIfNeeded()`. A `<slot>` moved
   synchronously from `pointermove` invalidates the shadow host's style, that update destroys the
@@ -1801,8 +1794,7 @@ own section. The kebab menu (`plan-menu`, a
   `pointerleave`, so a drag whose first move already exits the diff cannot remove the slot — and the
   first button-free move re-places the utility, even on the row where the drag ended. Upstream tracking:
   pierrecomputer/pierre#1184 and WebKit bug 330739. Removal gate: a Pierre release stops moving the slot synchronously during a
-  pointer drag. A WebKit fix alone is not enough: the desktop app uses the system WebKit, and users update
-  macOS late. The same patch also fixes `FileDiff.trimColumnRows`: when a virtualized window's end
+  pointer drag. A WebKit fix alone is not enough: users can run older WebKit versions. The same patch also fixes `FileDiff.trimColumnRows`: when a virtualized window's end
   shrinks, Pierre trims the annotation and no-newline rows trailing the last kept line along with the
   dropped lines, and later appended chunks never re-emit them, so a composer, thread, or toolbar on that
   line stays hidden while the line is still rendered. Rows trailing a kept line now stay; separators,
@@ -2529,11 +2521,6 @@ menu has closed, because a closing menu returns focus to its row; disabled
   renderer, so the rendered spec scrolls to its heading). An open that finds a read of the same file in flight joins it —
   `openReadTab` hands every caller that read's completion — so each caller reveals after the tab is
   installed, in call order, and the latest hit wins.
-  **`workspaceForPath.resolveWorkspaceFile(path)`** asks the current host's `workspace.resolvePath`
-  (v122) which open repository workspace contains an absolute path. Only the host can match real paths,
-  including symlinked roots and `/tmp` aliases. It answers `WorkspacePathMatch` (`workspaceId`, `projectId`,
-  POSIX `relativePath`) or `null`; the caller owns entering the workspace and opening the file.
-
   `MarkdownPreview` retains the document typography, frontmatter stripping, alerts, Mermaid rendering,
   source-line stamps, review commenting, and bounded reading measure described above. These are renderer
   behavior, not dispatch policy.
@@ -2621,7 +2608,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   otherwise open inspect-element), so it never writes `^C`; xterm itself encodes Ctrl+letter only without
   Shift. Plain Ctrl+C stays xterm's SIGINT, and macOS keeps xterm's defaults. Ctrl+Shift+V needs no handler:
   xterm leaves it unencoded, so Chromium's paste-as-plain-text reaches xterm's own paste listener.
-- **Korean IME replacement bridge (WebKit).** WebKit — Safari and the desktop app's WKWebView — drives
+- **Korean IME replacement bridge (WebKit).** Safari drives
   the macOS Korean input method without `composition*` events: a syllable's first jamo lands as an
   `insertText` input, every re-composition of it (`ㄱ`→`가`→`간`) as `insertReplacementText`, the next
   syllable as a fresh `insertText`, and the `keyCode` 229 keydown *follows* the input it produced.

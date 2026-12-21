@@ -55,8 +55,6 @@
 	--spacing-panel-inset: var(--panel-inset);
 	--spacing-tree-indent: var(--tree-indent);
 	--spacing-chat-gutter: var(--chat-gutter);
-	--spacing-window-chrome-inset-left: var(--window-chrome-inset-left, 0px);
-	--spacing-window-chrome-inset-right: var(--window-chrome-inset-right, 0px);
 
 	/* A block appearing in place (e.g. the ask-question card's atomic reveal once its args are final). */
 	--animate-reveal: reveal 150ms ease-out;
@@ -220,19 +218,6 @@
 	}
 }
 
-@utility window-drag {
-	-webkit-app-region: no-drag;
-	app-region: no-drag;
-
-	:root[data-window-chrome-drag-region="drag"] & {
-		-webkit-app-region: drag;
-		app-region: drag;
-	}
-}
-@utility window-no-drag {
-	-webkit-app-region: no-drag;
-	app-region: no-drag;
-}
 @utility focus-ring {
 	outline: 1px solid var(--color-focus-ring);
 	outline-offset: 1px;

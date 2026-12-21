@@ -159,14 +159,10 @@ rebuilds Monaco/xterm like a swap. Writing the first-paint hint also caches the 
 preference names (the fixed id and both pair slots — at most three, never the whole folder), and
 `initializeThemes` installs them, so a user theme paints on first frame instead of flashing the default
 before the host answers; the next snapshot replaces them, and a welcomed host below the user-theme
-protocol clears them (`clearUserThemes`). A cache value over 64 K characters is dropped rather than
-written, trading a first-paint flash for staying well inside the desktop per-value cap. The bound matters on desktop, where this cache
-shares the native preference store's per-value and whole-document caps with every other preference. Deleting the active theme's file resolves
+protocol clears them (`clearUserThemes`). A cache value over 64 K characters is dropped to bound browser storage. Deleting the active theme's file resolves
 like any unavailable id below. Fixed mode resolves `AppConfig.theme`. System mode reads
 `matchMedia("(prefers-color-scheme: dark)")` and resolves that appearance's configured slot; a missing,
-failing, or non-matching media API means light. The query is the one cross-platform path for ordinary
-browsers and native system webviews on Windows, Linux, and macOS—there is no native appearance branch and
-`prefers-contrast` is deliberately ignored.
+failing, or non-matching media API means light. The browser ignores prefers-contrast for this setting.
 
 A configured system slot is usable only when its manifest exists and declares the required appearance.
 Otherwise resolution keeps the opaque host value intact and chooses the lowest-order normal manifest of
@@ -190,9 +186,7 @@ The first-paint hint is a versioned snapshot of fixed id, mode, and optional pai
 id. A legacy string parses as fixed mode; malformed data becomes the fixed Dark default. Startup resolves
 the snapshot synchronously against the current media query, so a schedule change while the app was closed
 is reflected on first paint. The host-synced config always reconciles it after the first welcome; until
-then the shell retains and observes the hint instead of overwriting it with store defaults. Storage uses
-the native shell's already-injected stable preference adapter when present and localStorage otherwise,
-which survives Electrobun's changing loopback origins without giving the launcher theme semantics.
+then the shell retains and observes the hint instead of overwriting it with store defaults. The hint uses localStorage.
 
 Chat and Pierre diffs use `THINKRAIL_PIERRE_THEME`: a table from Pierre token names to the same semantic variables, so a
 theme swap needs no re-highlight. Pierre's theme sets a color per token kind it reports, so an exact match with

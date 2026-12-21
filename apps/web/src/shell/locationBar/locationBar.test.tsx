@@ -139,13 +139,6 @@ test("an open review follows the project, workspace, branch and remote segments"
 	]);
 });
 
-test("every interactive control in the drag strip opts out of dragging", () => {
-	const html = render(worktree, review);
-	for (const tag of html.matchAll(/<(?:button|a|input)\b[^>]*class="([^"]*)"/g)) {
-		expect(tag[1]?.split(/\s+/)).toContain("window-no-drag");
-	}
-});
-
 test("a merged review turns the Pull request chip info and drops the Remote segment", () => {
 	const merged: OpenBranchReview = { ...review, state: "merged", changedAt: 1 };
 	const html = render(worktree, merged);
@@ -229,9 +222,6 @@ test("v87: Remote and Pull request render for a review-free branch with the next
 	expect(html).toMatch(/data-testid="scope-ship-review-primary"[^>]*data-action="openPr"/);
 	expect(ids).toContain("scope-ship-review-menu");
 	expect(ids).not.toContain("scope-review-value");
-	for (const tag of html.matchAll(/<(?:button|a|input)\b[^>]*class="([^"]*)"/g)) {
-		expect(tag[1]?.split(/\s+/)).toContain("window-no-drag");
-	}
 });
 
 test("v87: an in-sync branch states it; Default on its base shows — and no PR action", () => {

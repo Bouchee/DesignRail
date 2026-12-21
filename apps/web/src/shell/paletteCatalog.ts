@@ -33,21 +33,17 @@ import {
 	RiMailUnreadLine,
 	RiNodeTree,
 	RiPushpinLine,
-	RiResetLeftLine,
 	RiSearchEyeLine,
 	RiSettings3Line,
 	RiShapesLine,
 	RiSparkling2Line,
 	RiTerminalBoxLine,
-	RiZoomInLine,
-	RiZoomOutLine,
 } from "@remixicon/react";
-import type { EditorInfo, NativePageZoomBridge, Workspace } from "@thinkrail/contracts";
+import type { EditorInfo, Workspace } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import type { Command, CommandShortcut } from "../commands";
 import {
-	DESKTOP_KEYS,
 	FOCUS_GROUP_BINDINGS,
 	KEYBINDINGS,
 	type KeybindingId,
@@ -86,10 +82,7 @@ export interface PaletteCatalogDeps {
 	readonly editors: readonly EditorInfo[];
 	readonly historyAvailable: boolean;
 	readonly canCreateProject: boolean;
-	readonly nativeShortcuts: boolean;
 	readonly keybindings: ResolvedKeybindings;
-	readonly pageZoom: NativePageZoomBridge | null;
-	readonly pageZoomValue: number | null;
 	readonly findInFilesAvailable: boolean;
 	readonly changesAvailable: boolean;
 	readonly centerGroupCount: number;
@@ -137,10 +130,10 @@ export interface PaletteCatalogActions {
 }
 
 function shortcutOf(
-	{ keybindings, nativeShortcuts }: PaletteCatalogDeps,
+	{ keybindings }: PaletteCatalogDeps,
 	id: KeybindingId,
 ): { shortcut?: CommandShortcut } {
-	const shortcut = keybindingShortcut(keybindings, id, { browser: !nativeShortcuts });
+	const shortcut = keybindingShortcut(keybindings, id, { browser: true });
 	return shortcut ? { shortcut } : {};
 }
 
@@ -304,46 +297,6 @@ function focusCommands(deps: PaletteCatalogDeps): Command[] {
 	return commands;
 }
 
-function pageZoomCommands({ t, pageZoom, pageZoomValue }: PaletteCatalogDeps): Command[] {
-	if (!pageZoom) return [];
-	return [
-		{
-			id: "view.zoomIn",
-			title: t("commands.view.zoomIn"),
-			group: "view",
-			icon: RiZoomInLine,
-			keywords: ["zoom", "bigger", "larger", "scale"],
-			shortcut: DESKTOP_KEYS.zoomIn,
-			run: () => pageZoom.request("in", "palette"),
-		},
-		{
-			id: "view.zoomOut",
-			title: t("commands.view.zoomOut"),
-			group: "view",
-			icon: RiZoomOutLine,
-			keywords: ["zoom", "smaller", "scale"],
-			shortcut: DESKTOP_KEYS.zoomOut,
-			run: () => pageZoom.request("out", "palette"),
-		},
-		{
-			id: "view.zoomReset",
-			title: t("commands.view.zoomReset"),
-			group: "view",
-			icon: RiResetLeftLine,
-			keywords: ["zoom", "actual size", "100%", "scale"],
-			shortcut: DESKTOP_KEYS.zoomReset,
-			...(pageZoomValue === null
-				? {}
-				: {
-						badge: t("settings.appearance.zoom.value", {
-							percent: Math.round(pageZoomValue * 100),
-						}),
-					}),
-			run: () => pageZoom.request("reset", "palette"),
-		},
-	];
-}
-
 function viewCommands(deps: PaletteCatalogDeps): Command[] {
 	const { t, actions, activeWorkspace } = deps;
 	const commands: Command[] = [];
@@ -427,14 +380,12 @@ function viewCommands(deps: PaletteCatalogDeps): Command[] {
 		);
 	}
 	commands.push(
-		...pageZoomCommands(deps),
 		{
 			id: "settings.open",
 			title: t("commands.settings.open"),
 			group: "settings",
 			icon: RiSettings3Line,
 			keywords: ["preferences", "options"],
-			...(deps.nativeShortcuts ? { shortcut: DESKTOP_KEYS.settings } : {}),
 			run: () => actions.openSettings(),
 		},
 		{

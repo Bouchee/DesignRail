@@ -156,7 +156,7 @@ needs a caller-supplied accessible description. Native disabled behavior and hov
   (red-on-hover raw actions that `tone` does not express; extension select options that must wrap long
   labels).
 - **Not buttons**: tabs, menu items, switches, toggle segments, radio/segmented options, tree and list rows,
-  disclosure headers, chips, inline text links, the composer send pill, native window controls and large
+  disclosure headers, chips, inline text links, the composer send pill, and large
   choice cards keep their own primitives or components.
 - The dialog close button and `ToastClose` are `IconButton ghost m`.
 

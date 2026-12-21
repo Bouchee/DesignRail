@@ -62,7 +62,7 @@ actions through the panels-owned ship runner; it owns no host state.
   pills' own padding (≈42px text to text, 8px between hover fills) is the separation, because full-height
   rules read as a table and never line up with the tab strip's dividers below. A caption fragment (`· from <base>`,
   `· settled`) uses the caption's own face — never a second typeface inside the caption.
-- Values are pills (`pillClass`: 20px, `window-no-drag`, hover `control-bg-hovered`, open
+- Values are pills (`pillClass`: 20px, hover `control-bg-hovered`, open
   `control-bg-selected`; the chevron is hidden at rest and appears on hover, keyboard focus, or while open)
   or status chips (`chipClass`: 20px, rounded-full, `tr-text-emphasis`, feedback-tinted `-subtle` fill with
   the solid feedback text; interactive chips hover to the `-muted` step), or a segment's **split button**
@@ -73,14 +73,11 @@ actions through the panels-owned ship runner; it owns no host state.
   only resting tonal step in the strip is caption (`text-subtle`) versus value. The project initial is a neutral tile (`control-bg-selected` / `text-muted`) so the
   least important glyph is not the only coloured one. Monospace stays inside the branch card, where the
   ref is the content, not in the strip.
-- Captions stay part of the header drag region; every pill, chip, link, and the inline rename
-  input opts out with `window-no-drag` (unit-tested), which is the deliberate relaxation of the shell's
-  "buttons only in `topbar-actions`" rule for this strip alone.
 - Drop order as the window narrows: project segment below `sm`, branch segment below `md`, a Remote
   segment **without an action** below `md`, and a Pull request segment with neither a review nor a next
   action below `sm`. The workspace segment, a Pull request segment with a review or a next action, and a
   Remote segment carrying an action never hide; below `md` their split buttons collapse to the icon. The
-  workspace keeps a 64px minimum, so a strip squeezed by native insets clips its trailing segments, never
+  workspace keeps a 64px minimum, so a narrow strip clips its trailing segments, never
   the workspace name (e2e `topbar-chrome` keeps `scope-name` visible at phone width with insets). Inside the
   row the branch shrinks first (`shrink-[4]`), then the project (`shrink-[3]`), then the workspace, each
   capped by a `max-w`; the Remote and Pull request segments do not shrink. Against a host without `workspace.branchStatus` the old

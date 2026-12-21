@@ -22,7 +22,7 @@ compatibility fixtures to the public live E2E runner. SDK construction and reque
 server-side; no browser entry point or debug RPC is added. It is not a production execution service.
 
 The embeddable Bun host serves the application HTTP/WebSocket protocol and owns workspace services
-and DesignRail state. CLI, desktop and development entries launch the same host. The installed OpenAI
+and DesignRail state. CLI and development entries launch the same host. The installed OpenAI
 Agents SDK owns model calls, the agent loop and FunctionTool dispatch. There is one execution path.
 
 ## Boundary
@@ -45,7 +45,7 @@ Agents SDK owns model calls, the agent loop and FunctionTool dispatch. There is 
   credentials, Central service, telemetry or survey is initialized by a product entry.
 - Feature behavior belongs in its owning module; launchers supply boot options and native assets.
   Browser code never imports server/shared internals or receives model keys/full SDK checkpoints.
-  Feature modules cannot import `host`, web, CLI or desktop.
+  Feature modules cannot import `host`, web or CLI.
 
 ## Internal modules
 

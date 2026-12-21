@@ -30,14 +30,12 @@ test("an older host's stored overrides are ignored: the client runs the defaults
 	expect(keybindingLabel(current, "search.open")).toBe(apple ? "⌥⌘S" : "Ctrl+Alt+S");
 });
 
-test("a winner the browser's list lacks, a desktop row, is still named by its catalog title", () => {
+test("known commands use catalog titles and unknown commands use their id", () => {
 	const keybindings = resolveKeybindings({
 		platform: "Linux x86_64",
 		overrides: { "search.open": ["Mod+KeyQ"] },
 	});
-	const list = keybindingList({ desktop: false, keybindings, extensions: [] });
-	const winner = keybindings.byId.get("search.open")?.chords[0]?.lostTo ?? "";
-	expect(commandTitle(currentTranslator(), list, winner)).toBe("Quit DesignRail");
+	const list = keybindingList({ keybindings, extensions: [] });
 	expect(commandTitle(currentTranslator(), list, "tab.close")).toBe("Close tab");
 	expect(commandTitle(currentTranslator(), list, "retired.command")).toBe("retired.command");
 });
@@ -82,7 +80,6 @@ test("the local keymap follows the resolved table: the same object until a rebin
 test("the review surfaces' set resolves in its scope beside the arrow twins, each command with a titled row", () => {
 	const rows = (platform: string) =>
 		shortcutRows({
-			desktop: false,
 			keybindings: resolveKeybindings({ platform, local: LOCAL_SETS }),
 		});
 	const labels = (platform: string, id: string) =>

@@ -1,20 +1,17 @@
 import { expect, test } from "bun:test";
-import type { StablePreferenceAdapter } from "../clientPreferences";
+
 import { useAppStore } from "../store";
 import {
 	initPanelSectionCollapsePersistence,
 	parseCollapsedSections,
 } from "./panelSectionCollapse";
 
-function memoryAdapter(initial: string | null): StablePreferenceAdapter & { value: string | null } {
+function memoryAdapter(initial: string | null) {
 	const adapter = {
 		value: initial,
-		getItem: () => adapter.value,
-		setItem: (_key: string, value: string) => {
+		read: () => adapter.value,
+		write: (value: string) => {
 			adapter.value = value;
-		},
-		removeItem: () => {
-			adapter.value = null;
 		},
 	};
 	return adapter;
@@ -49,14 +46,13 @@ test("persistence hydrates the store and writes later changes back", () => {
 });
 
 test("a throwing storage degrades to an in-memory toggle", () => {
-	const adapter: StablePreferenceAdapter = {
-		getItem: () => {
+	const adapter = {
+		read: () => {
 			throw new Error("unreadable");
 		},
-		setItem: () => {
+		write: () => {
 			throw new Error("unwritable");
 		},
-		removeItem: () => {},
 	};
 	useAppStore.setState({ collapsedPanelSections: {} });
 	const dispose = initPanelSectionCollapsePersistence(adapter);

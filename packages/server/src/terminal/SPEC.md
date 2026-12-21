@@ -90,7 +90,7 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   to a terminal that isn't there, and runner-set `FORCE_COLOR`/`CLICOLOR_FORCE`/`DEBUG_COLORS` could
   override a tool's own colour detection. Those, a launching pi's markers (`PI_CODING_AGENT`, `AI_AGENT`, and
   the bash tool's `PI_SESSION_ID`/`PI_SESSION_FILE`/`PI_PROVIDER`/`PI_MODEL`/`PI_REASONING_LEVEL`), the
-  host's own variables (`THINKRAIL_*`, `ELECTROBUN_*`, `JITI_*`, `BUN_PTY_LIB`), per-shell bookkeeping (`PWD`, `OLDPWD`, `SHLVL`, `_`) and the
+  host's own variables (`THINKRAIL_*`, `JITI_*`, `BUN_PTY_LIB`), per-shell bookkeeping (`PWD`, `OLDPWD`, `SHLVL`, `_`) and the
   parent terminal's `WINDOW`/`TERMCAP`/`COLUMNS`/`LINES` (bun-pty strips those itself only from its own
   `process.env` default, which a copied map bypasses) are dropped. VS Code's askpass overrides go with their
   support variables: a `VSCODE_GIT_ASKPASS_*` variable drops `GIT_ASKPASS`, a `VSCODE_SSH_ASKPASS_*` variable

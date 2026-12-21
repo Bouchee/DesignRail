@@ -76,8 +76,7 @@ not here — `auth` stays presentational + types, so nothing here imports `store
 - `panels/McpSettings` is the second integration piece: `mcp.login` / `mcp.testConnection` return a login id
   whose `provider.login` frames reach only the starting connection; it begins the login with the server as
   `target`, mounts the same `LoginDialog` only for a targeted login, and answers through the same
-  `provider.loginReply` / `loginCancel`. The sign-in page still opens only from the dialog's button (the
-  desktop shell routes `window.open` to the system browser); the paste field takes the full redirected URL.
+  `provider.loginReply` / `loginCancel`. The sign-in page still opens only from the dialog's button; the paste field takes the full redirected URL.
 
 ## Get right
 
@@ -91,7 +90,7 @@ not here — `auth` stays presentational + types, so nothing here imports `store
   listener runs (Codex keeps its loopback URL when port 1455 is taken and then needs the paste), so the
   fallback is always one click away and its copy covers both cases: "Sign-in didn't finish? Paste the
   final URL". A remote browser can only finish by pasting (the loopback redirect fails there), so the
-  fallback starts **collapsed** on a loopback UI origin (desktop, local dev) and **expanded** on any other;
+  fallback starts **collapsed** on a loopback UI origin (local dev) and **expanded** on any other;
   an SSH port-forward looks local but still needs it (accepted). Its one-line hint is host copy and
   replaces the prompt's message.
 - Device-code **auto-open** is best-effort (a popup blocker may stop the async `window.open`); the clickable

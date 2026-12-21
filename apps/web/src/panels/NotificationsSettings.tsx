@@ -3,9 +3,9 @@ import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { useId, useState } from "react";
 import {
-	type NotificationChannel,
 	type NotificationPermissionState,
-	selectNotificationChannel,
+	notificationPermission,
+	requestNotificationPermission,
 } from "@/notifications";
 import { toast, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
@@ -52,25 +52,21 @@ function HowToEnableInstructions() {
 export function NotificationsSettings() {
 	const t = useT();
 	const enabled = useAppStore((s) => s.notificationsEnabled);
-	const [channelKind] = useState<NotificationChannel["kind"]>(
-		() => selectNotificationChannel().kind,
-	);
+
 	const [permission, setPermission] = useState<NotificationPermissionState>(() =>
-		selectNotificationChannel().permission(),
+		notificationPermission(),
 	);
 
 	const requestPermission = () => {
-		void selectNotificationChannel()
-			.requestPermission()
-			.then((result) => {
-				setPermission(result);
-				if (result === "denied") {
-					toast.error(
-						t("settings.notifications.blockedToast"),
-						t("settings.notifications.blockedToastTitle"),
-					);
-				}
-			});
+		void requestNotificationPermission().then((result) => {
+			setPermission(result);
+			if (result === "denied") {
+				toast.error(
+					t("settings.notifications.blockedToast"),
+					t("settings.notifications.blockedToastTitle"),
+				);
+			}
+		});
 	};
 
 	const setEnabled = (notificationsEnabled: boolean) => {
@@ -82,18 +78,14 @@ export function NotificationsSettings() {
 		}
 	};
 
-	const browserPermission = enabled && channelKind === "browser" ? permission : "granted";
+	const browserPermission = enabled ? permission : "granted";
 
 	return (
 		<div data-testid="settings-notifications" className={SETTINGS_ROWS_CONTAINER}>
 			<SettingsRow
 				settingId="notifications-enabled"
 				label={t("settings.notifications.enable")}
-				description={
-					channelKind === "os"
-						? t("settings.notifications.osDescription")
-						: t("settings.notifications.browserDescription")
-				}
+				description={t("settings.notifications.browserDescription")}
 				control={
 					<SettingsSwitch
 						checked={enabled}

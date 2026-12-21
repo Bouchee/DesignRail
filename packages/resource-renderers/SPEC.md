@@ -575,7 +575,7 @@ comments on HTML are not offered yet.
 
 `thinkrail/html-interactive` ("Interactive") is the candidate for HTML matching the host's
 `interactiveHtml` globs — ThinkRail passes its agents' mockup directory (`WORKSPACE_MOCKUP_DIR`,
-`.designrail/context/mockups/`) in a browser and **nothing inside the desktop window** (below) — ranked above
+`.designrail/context/mockups/`) in a browser and **nothing in WebViews with native message bridges** (below) — ranked above
 `thinkrail/html`, so a mockup opens interactive while tabs keep **Preview** (static) and **Source** as
 toggles. Any other HTML never runs script. The point is clickable prototypes (tabs, toggles, form controls)
 for comparing alternatives. Because the host has no auth ([[architecture]] Decision 7), a script that could
@@ -610,11 +610,9 @@ reach it over WebSocket would control the agent, so the property that matters is
   `csp` attribute carries `HTML_INTERACTIVE_FRAME_CSP` — the same no-network policy with `'unsafe-inline'`
   in place of the per-document hashes, enforced together with the document's own — so Chromium and WebView2
   (CSP Embedded Enforcement) refuse any foreign document the frame is navigated to.
-- **Never inside the desktop window.** Electrobun's message bridges (`webkit.messageHandlers.bunBridge` /
-  `internalBridge`, WebView2's `chrome.webview`) answer every frame, opaque or not, and its internal RPC
-  runs JavaScript in a view the caller names — a mockup script there would escape to the trusted page. So
-  the app registers no interactive globs when its page has a native message bridge
-  (`hasNativeMessageBridge`). It uses the static path in that case.
+- **Embedded pages.** In a WebView, native message handlers can expose privileges to untrusted frames.
+  The app registers no interactive globs when `hasNativeMessageBridge` detects WebKit handlers or
+  a WebView2 bridge. Render static previews in those environments.
 - **Leaving is stopped.** The bridge removes its own `<script>` on start and carries a random per-document
   token (`buildInteractiveHtmlDocument` returns it), so the mockup can neither read nor forge it. It posts
   `loaded` on its document's `load` and `left` on `pagehide`; the frame accepts them only from its own window
@@ -685,7 +683,7 @@ and are absent in this mode. Each run of one kind is one text node rather than a
 stays a handful of nodes without a virtualizer, which the mirrored `PierreScroller` would have to feed.
 
 **Pierre surfaces are virtualized.** Unvirtualized Pierre puts every line in the DOM (≈400k nodes for a
-100k-line file), which WebKit — the desktop shell's engine — cannot style or lay out, hanging the app.
+100k-line file), which WebKit cannot style or lay out, hanging the app.
 `pierreVirtualizer.ts` owns one `PierreVirtualizer` (a core `Virtualizer` subclass) per surface,
 provided through `VirtualizerContext` so `FileDiff`/`File` build their virtualized instances, and set up
 from the same ref callback as `useScrollViewState` so scroll restoration keeps working. The scroller's
@@ -745,7 +743,7 @@ the opposite split column (it cut paint area but not dropped frames in either en
 overscroll (about twice the dropped split frames at 5-line chunks, and no fewer blank frames in fast
 flings).
 
-**`PierreScroller` keeps the compositor from showing unpainted rows.** WebKit (the desktop shell)
+**`PierreScroller` keeps the compositor from showing unpainted rows.** WebKit
 scrolls overflow off the main thread: a scrollbar drag in a 20k-line file jumps ~2,600 px per step,
 and each step showed one fully blank frame before the main thread painted the new window. No
 overscroll covers that, and painting Pierre's spacer elements like rows did not help: the blank was

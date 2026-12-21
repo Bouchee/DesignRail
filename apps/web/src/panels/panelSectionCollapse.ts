@@ -1,10 +1,8 @@
-import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../clientPreferences";
 import { STORAGE_PREFIX } from "../constants/branding";
 import { type PanelSectionId, useAppStore } from "../store";
 import { getTransport } from "../transport";
 
 const SECTION_IDS: readonly PanelSectionId[] = ["chats", "projects"];
-const STABLE_KEY = "collapsed-panel-sections";
 
 export function parseCollapsedSections(raw: string | null): PanelSectionId[] {
 	try {
@@ -22,13 +20,6 @@ interface SectionStorage {
 	write: (value: string) => void;
 }
 
-function stableStorage(adapter: StablePreferenceAdapter): SectionStorage {
-	return {
-		read: () => adapter.getItem(STABLE_KEY),
-		write: (value) => adapter.setItem(STABLE_KEY, value),
-	};
-}
-
 function browserStorage(): SectionStorage | null {
 	try {
 		const storage = window.localStorage;
@@ -42,10 +33,7 @@ function browserStorage(): SectionStorage | null {
 	}
 }
 
-export function initPanelSectionCollapsePersistence(
-	stablePreferences: StablePreferenceAdapter | null = getStablePreferenceAdapter(),
-): () => void {
-	const storage = stablePreferences ? stableStorage(stablePreferences) : browserStorage();
+export function initPanelSectionCollapsePersistence(storage = browserStorage()): () => void {
 	if (!storage) return () => {};
 	let initial: PanelSectionId[] = [];
 	try {

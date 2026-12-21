@@ -77,7 +77,7 @@ untouched by this utility.
   own group misses the terminal's Ctrl-C, and the blocked host cannot run its `SIGINT` handler until the
   child exits, so when the host has a controlling terminal a small `/bin/sh` supervisor stays in the
   host's group, starts the command in a new group (`setsid`, else `set -m`) and turns Ctrl-C, a terminal
-  hang-up or a quit into a group `SIGTERM`, so closing the terminal never orphans a hung command. Without a terminal the child is spawned detached directly, so the desktop host pays
+  hang-up or a quit into a group `SIGTERM`, so closing the terminal never orphans a hung command. Without a terminal the child is spawned detached directly, so the host pays
   no extra fork),
   `spawnSyncCapturedBytes()` (the same launch and exit semantics with **`stdout` left as bytes**, for a
   caller reading binary child output the UTF-8 decoder would replace — stderr stays decoded text, since a
@@ -206,7 +206,7 @@ untouched by this utility.
   a login-shell import or locale repair does not.
 - **Async, one run per process, awaited before the first spawn.** `resolveShellEnv()` returns one
   promise cached on a `Symbol.for` global key, so every caller awaits that same run, even from a second
-  bundled copy of the module (the desktop shell and its server bundle). A GUI launch pays for the login
+  bundled copy of the module (a launcher and its server bundle). A GUI launch pays for the login
   shell (~100 ms typical, seconds with nvm/conda), and a sync probe stalls the whole boot for it. The
   async probe lets a launcher overlap it with work that spawns nothing (bundle import, logging init) and
   await it before the first spawn.

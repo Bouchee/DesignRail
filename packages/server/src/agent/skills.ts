@@ -80,7 +80,7 @@ export function formatSkillsForPrompt(skills: readonly Skill[]): string {
 
 let bundledSkillsDir: string | undefined;
 
-/** Physical content staged by CLI/desktop launchers; no extension executor is registered here. */
+/** Physical content staged by the CLI; no extension executor is registered here. */
 export function setBundledSkillPaths(skillsDir: string | undefined): void {
 	bundledSkillsDir = skillsDir === undefined ? undefined : resolve(skillsDir);
 }

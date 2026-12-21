@@ -1,12 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import type { NativeWindowControlsBridge, NativeWindowState } from "@thinkrail/contracts";
-import {
-	enterDefaultWorkspace,
-	expandDisclosure,
-	openAppFresh,
-	openFixtureProject,
-	PHONE_VIEWPORT,
-} from "./fixtures/app";
+import { expandDisclosure, openAppFresh, PHONE_VIEWPORT } from "./fixtures/app";
 
 interface Rect {
 	x: number;
@@ -24,41 +17,23 @@ async function bounds(locator: Locator): Promise<Rect> {
 	});
 }
 
-async function setInsets(page: Page, left: number, right: number): Promise<void> {
-	await page.evaluate(
-		(insets) => {
-			for (const [side, value] of Object.entries(insets)) {
-				document.documentElement.style.setProperty(`--window-chrome-inset-${side}`, `${value}px`);
-			}
-		},
-		{ left, right },
-	);
-	await expect(page.getByTestId("window-chrome-inset-left")).toHaveCSS("width", `${left}px`);
-	await expect(page.getByTestId("window-chrome-inset-right")).toHaveCSS("width", `${right}px`);
-}
-
 async function expectUsableHeader(
 	page: Page,
 	buttonIds: string[] = ["open-settings"],
-	dragRegion: "drag" | "no-drag" = "no-drag",
 ): Promise<void> {
 	const header = page.getByTestId("topbar");
 	const actions = page.getByTestId("topbar-actions");
 	await expect(header).toHaveCSS("height", "40px");
-	await expect(header).toHaveCSS("-webkit-app-region", dragRegion);
-	await expect(actions).toHaveCSS("-webkit-app-region", "no-drag");
 	const headerBox = await bounds(header);
 	const actionsBox = await bounds(actions);
 	const logoBox = await bounds(page.getByTestId("brand-logo"));
-	const leftInsetBox = await bounds(page.getByTestId("window-chrome-inset-left"));
-	const rightInsetBox = await bounds(page.getByTestId("window-chrome-inset-right"));
 	expect(headerBox.x).toBe(0);
 	expect(headerBox.y).toBe(0);
 	expect(headerBox.width).toBe(page.viewportSize()?.width);
 	expect(logoBox.width).toBe(32);
 	expect(logoBox.height).toBe(32);
-	expect(logoBox.x).toBeGreaterThanOrEqual(leftInsetBox.right);
-	expect(actionsBox.right).toBeLessThanOrEqual(rightInsetBox.x);
+	expect(logoBox.x).toBeGreaterThanOrEqual(headerBox.x);
+	expect(actionsBox.right).toBeLessThanOrEqual(headerBox.right);
 	expect(logoBox.right).toBeLessThanOrEqual(actionsBox.x);
 	expect(actionsBox.y).toBeGreaterThanOrEqual(headerBox.y);
 	expect(actionsBox.bottom).toBeLessThanOrEqual(headerBox.bottom);
@@ -99,16 +74,10 @@ async function selectOppositeAppearanceTheme(page: Page): Promise<string> {
 	return originalTheme;
 }
 
-test("ordinary browsers have a fixed themed header with zero native insets", async ({ page }) => {
+test("ordinary browsers have a fixed themed header", async ({ page }) => {
 	await openAppFresh(page);
 	const header = page.getByTestId("topbar");
-	for (const side of ["left", "right"] as const) {
-		const inset = page.getByTestId(`window-chrome-inset-${side}`);
-		await expect(inset).toHaveAttribute("aria-hidden", "true");
-		await expect(inset).toHaveCSS("width", "0px");
-	}
 	await expect(page.getByTestId("update-ready")).toHaveCount(0);
-	await expect(page.getByTestId("window-controls")).toHaveCount(0);
 	await expectUsableHeader(page);
 	expect((await bounds(page.getByTestId("welcome-shell-layout"))).y).toBe(40);
 	const initialColors = await headerColors(page);
@@ -134,143 +103,4 @@ test("ordinary browsers have a fixed themed header with zero native insets", asy
 	await expect(page.getByTestId("settings-dialog")).toBeVisible();
 	await page.keyboard.press("Escape");
 	await expect(page.getByTestId("settings-dialog")).toBeHidden();
-});
-
-test("live safe areas on either edge preserve header and workbench geometry", async ({
-	page,
-}, testInfo) => {
-	await openFixtureProject(page);
-	await enterDefaultWorkspace(page);
-	await page.evaluate(() => document.fonts.ready);
-	const logo = page.getByTestId("brand-logo");
-	const actions = page.getByTestId("topbar-actions");
-	const workbench = page.getByTestId("workspace-shell-layout");
-
-	for (const viewport of [{ width: 1280, height: 720 }, PHONE_VIEWPORT]) {
-		await page.setViewportSize(viewport);
-		await setInsets(page, 0, 0);
-		const baselineLogo = await bounds(logo);
-		const baselineActions = await bounds(actions);
-		const baselineWorkbench = await bounds(workbench);
-		for (const [left, right] of [
-			[80, 138],
-			[96, 0],
-			[0, 112],
-			[0, 0],
-		] as const) {
-			await setInsets(page, left, right);
-			await expectUsableHeader(page);
-			expect((await bounds(logo)).x).toBeCloseTo(baselineLogo.x + left, 1);
-			expect((await bounds(actions)).right).toBeCloseTo(baselineActions.right - right, 1);
-			const workbenchBox = await bounds(workbench);
-			expect(workbenchBox).toEqual(baselineWorkbench);
-			expect(workbenchBox.y).toBe(40);
-			await expect(page.getByTestId("scope-name")).toBeVisible();
-			await expect(page.getByTestId("center-tabs")).toBeVisible();
-			if (left === 80 && right === 138) {
-				await testInfo.attach(`injected-insets-${viewport.width}`, {
-					body: await page.getByTestId("topbar").screenshot({
-						path: testInfo.outputPath(`injected-insets-${viewport.width}.png`),
-					}),
-					contentType: "image/png",
-				});
-			}
-		}
-	}
-});
-
-test("HTML window controls appear only with the native bridge and drive it", async ({ page }) => {
-	await page.addInitScript(() => {
-		const actions: string[] = [];
-		const listeners = new Set<(state: NativeWindowState) => void>();
-		let state: NativeWindowState = { maximized: false, fullScreen: false };
-		const bridge: NativeWindowControlsBridge = {
-			getState: async () => state,
-			minimize: async () => {
-				actions.push("minimize");
-			},
-			toggleMaximize: async () => {
-				actions.push("toggleMaximize");
-				state = { ...state, maximized: !state.maximized };
-				for (const listener of listeners) listener(state);
-			},
-			close: async () => {
-				actions.push("close");
-			},
-			subscribe: (listener) => {
-				listeners.add(listener);
-				return () => {
-					listeners.delete(listener);
-				};
-			},
-		};
-		Object.defineProperty(globalThis, "__THINKRAIL_NATIVE_WINDOW_CONTROLS__", { value: bridge });
-		Object.defineProperty(globalThis, "__TEST_WINDOW_ACTIONS__", { value: actions });
-		Object.defineProperty(globalThis, "__TEST_WINDOW_LISTENERS__", { value: listeners });
-	});
-	await openAppFresh(page);
-	await page.evaluate(() =>
-		document.documentElement.setAttribute("data-window-chrome-drag-region", "drag"),
-	);
-	await setInsets(page, 0, 138);
-
-	const controls = page.getByTestId("window-controls");
-	await expect(controls).toHaveCSS("-webkit-app-region", "no-drag");
-	await expect(controls.locator("button")).toHaveCount(3);
-	const minimize = controls.getByTestId("window-minimize");
-	const maximize = controls.getByTestId("window-maximize");
-	const close = controls.getByTestId("window-close");
-	await expect(minimize).toHaveAttribute("aria-label", "Minimize");
-	await expect(maximize).toHaveAttribute("aria-label", "Maximize");
-	await expect(close).toHaveAttribute("aria-label", "Close");
-
-	const header = page.getByTestId("topbar");
-	const spacer = page.getByTestId("window-chrome-inset-right");
-	const headerBox = await bounds(header);
-	const spacerBox = await bounds(spacer);
-	const controlsBox = await bounds(controls);
-	expect(controlsBox.right).toBe(headerBox.right);
-	expect(controlsBox.y).toBe(headerBox.y);
-	expect(controlsBox.height).toBe(40);
-	expect(controlsBox.x).toBeGreaterThanOrEqual(spacerBox.x);
-	await expectUsableHeader(page, ["open-settings"], "drag");
-
-	const getActions = () => page.evaluate(() => Reflect.get(globalThis, "__TEST_WINDOW_ACTIONS__"));
-
-	await maximize.click();
-	await expect.poll(getActions).toEqual(["toggleMaximize"]);
-	await expect(maximize).toHaveAttribute("aria-label", "Restore");
-	await expect(maximize).toHaveAttribute("data-maximized", "true");
-
-	await maximize.click();
-	await expect.poll(getActions).toEqual(["toggleMaximize", "toggleMaximize"]);
-	await expect(maximize).toHaveAttribute("aria-label", "Maximize");
-	await expect(maximize).toHaveAttribute("data-maximized", "false");
-
-	await minimize.click();
-	await expect.poll(getActions).toEqual(["toggleMaximize", "toggleMaximize", "minimize"]);
-
-	await close.click();
-	await expect.poll(getActions).toEqual(["toggleMaximize", "toggleMaximize", "minimize", "close"]);
-
-	await page.evaluate(() => {
-		const listeners = Reflect.get(globalThis, "__TEST_WINDOW_LISTENERS__") as Set<
-			(state: NativeWindowState) => void
-		>;
-		const next: NativeWindowState = { maximized: false, fullScreen: true };
-		for (const listener of listeners) listener(next);
-	});
-	await setInsets(page, 0, 0);
-	await expect(controls).toHaveCount(0);
-	await expectUsableHeader(page, ["open-settings"], "drag");
-
-	await page.evaluate(() => {
-		const listeners = Reflect.get(globalThis, "__TEST_WINDOW_LISTENERS__") as Set<
-			(state: NativeWindowState) => void
-		>;
-		const next: NativeWindowState = { maximized: false, fullScreen: false };
-		for (const listener of listeners) listener(next);
-	});
-	await setInsets(page, 0, 138);
-	await expect(controls).toHaveCount(1);
 });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { StablePreferenceAdapter } from "../clientPreferences";
+
 import { nullProto } from "../lib";
 import { useAppStore } from "../store";
 import {
@@ -8,15 +8,12 @@ import {
 	serializeFilesTreeDocument,
 } from "./filesTreeState";
 
-function memoryAdapter(initial: string | null): StablePreferenceAdapter & { value: string | null } {
+function memoryAdapter(initial: string | null) {
 	const adapter = {
 		value: initial,
-		getItem: () => adapter.value,
-		setItem: (_key: string, value: string) => {
+		read: () => adapter.value,
+		write: (value: string) => {
 			adapter.value = value;
-		},
-		removeItem: () => {
-			adapter.value = null;
 		},
 	};
 	return adapter;

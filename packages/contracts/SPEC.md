@@ -73,7 +73,7 @@ The model endpoint key remains separate from the web-tool key.
 
 The browser↔host wire spine: the single source of truth for the protocol. Types plus a small
 dependency-free runtime: the WS method/channel constants, protocol/feature versions, the small config
-default, narrow cross-ring guards, the quit-confirmation rule both clients drive, and the search matcher
+default, narrow cross-ring guards, and the search matcher
 the palette ranks with — kept here so host-side search can rank with the same copy. The one package
 `apps/web` may depend on—which is what lets the UI ship independently of the host.
 
@@ -130,12 +130,7 @@ for Git diagnostics and reasons the client cannot interpret.
   (below) — the composer hands that prompt back to its draft instead of losing it.
   Everything else stays a plain `error` string. Expected method-specific outcomes remain typed method
   results rather than generic WS failures; no current-layout protocol exists.
-- **Public surface (`index.ts`):** `export type *` of `sessionProtocol` + `domain` + `nativeClient`
-  (`NativeWindowState` / `NativeWindowControlsBridge`,
-  `NativeQuitHint` / `NativeCommand` / `NativeShortcutsBridge`, and
-  `NativeNotificationInput` / `NativeNotificationBridge`, `NativePageZoomAction` / `NativePageZoomBridge`,
-  and `NativeMenuBridge` (translated native menu labels), the optional shell-local desktop capabilities);
-  `QUIT_CONFIRMATION` + **`createQuitConfirmation`** + `QuitConfirmationDependencies` from `quitConfirmation`;
+- **Public surface (`index.ts`):** `export type *` of `sessionProtocol` + `domain`;
   **`matchFields`** + `parseMatchTerms` + `foldMatchText` + `MATCH_TIER` and the `Match*` types from
   `match` (the one search matcher: fixed tiers exact > prefix > word start/camel hump/acronym > substring >
   bounded subsequence of at least three characters > `content` for a body or message match, every term
@@ -210,19 +205,7 @@ for Git diagnostics and reasons the client cannot interpret.
   feature-introduction versions).
 - **Allowed deps:** no runtime or Pi dependencies. Session wire types are owned here and do not import engine SDK types.
 - **Deployment obligation:** wire contracts describe host behavior and compatibility, never the launcher
-  or deployment that supplies it. A feature's wire shape is shared by browser, desktop, and future clients.
-  Separate type-only native client capabilities describe an optional shell-local bridge, not host WS
-  methods. `NativeWindowState` and `NativeWindowControlsBridge` carry the maximized/fullscreen snapshot and
-  the minimize / toggle-maximize / close actions a frameless native window delegates to HTML controls;
-  `NativeQuitHint`, `NativeCommand`, and `NativeShortcutsBridge` push the confirmed-quit hint and forwarded
-  native menu commands, and offer `quit()` for a client that confirms the quit gesture itself;
-  `NativeNotificationInput` and `NativeNotificationBridge` carry `show({ title, subtitle?, body,
-  silent? })` (fire-and-forget OS notification, no callback or id) and an optional `isWindowFocused()`
-  that reports OS-level window focus (true even when DevTools has renderer focus);
-  `NativePageZoomAction` and `NativePageZoomBridge` carry `request("in" | "out" | "reset", source?)`, a
-  fire-and-forget step of the native page zoom, plus `current()` and `subscribe` for the zoom the native
-  side applied. The
-  same web bundle discovers these capabilities without importing a native SDK. An optional
+  or deployment that supplies it. An optional
   `HostUpdateNotice` carries a closed CLI-host update lifecycle; protocol-gated `host.update` is an empty
   request that can start only the launcher's pre-bound updater. The browser never supplies a command, path,
   channel, version, URL, restart, or feed authority.
@@ -694,33 +677,6 @@ for Git diagnostics and reasons the client cannot interpret.
   attention, or current/default-selection identity. Every current-layout type—including the projected
   `WorkspaceLayoutDocument`, `WorkbenchFrame`, and `WorkspaceViewState`—is web-local and deliberately absent
   from contracts. There is no current-layout method or push channel.
-- **nativeClient.ts** — type-only optional native-client capabilities outside the host wire. The desktop
-  update bridge exposes a monotonic state snapshot, prompt check/download/install actions, failed-operation
-  identity, and state subscription without exposing feed selection. Available, byte-transfer, preparation,
-  ready, and installing are distinct states. While installing, the snapshot carries a coarse install step
-  and a bounded log of structured events (`diagnostic` alone carries raw SDK text). After a relaunch it carries the durable last-install result as data, never as display
-  text: outcome, from/to version, native failed step, raw cause, and saved log. Only
-  `dismissInstallResult()` clears it. The window-controls bridge exposes the same
-  snapshot/action/subscription shape for window state. The shortcuts bridge pushes quit-hint changes
-  (`hidden` / `armed` / `release` / `quitting`) and `NativeCommand` ids (today `close-item`, close the
-  focused in-app item, and `open-settings`, open Settings unless a modal is open), and its one action `quit()` asks the host for an ordinary coordinated quit. The
-  notification bridge exposes `show({ title, subtitle?, body, silent? })` (fire-and-forget OS notification,
-  no callback or id) and an optional `isWindowFocused()` that reports OS-level window focus — true even
-  when DevTools has renderer focus, unlike `document.hasFocus()`. The deep-link bridge pushes
-  `NativeOpenFileRequest` (`file`, `line`, optional `column`) from an OS `designrail://` URL; it is a
-  desktop-only subscription seam, not host-wire state. `isNativeOpenFileRequest` rejects malformed
-  preload payloads using shared `NATIVE_OPEN_FILE_LIMITS`: a nonempty file path up to 4,096 characters without controls, and one-based whole
-  line/column numbers up to 2,000,000. URI parsing and host containment remain separate checks. The page-zoom bridge requests `in`, `out` or `reset` through the native owner; the web keeps no zoom state. A browser
-  connection has none of these bridges and renders none of their affordances.
-- **quitConfirmation.ts** — the single home of the quit-confirmation gesture shared by the desktop main
-  process (macOS Cmd+Q, key state polled through CoreGraphics) and the web shell (Linux Ctrl+Q, key state
-  from keydown/keyup). `QUIT_CONFIRMATION` holds the 1200 ms hold, 500 ms double-press window (measured from
-  the first release), and 40 ms poll. `createQuitConfirmation` is the state machine over injected
-  `readHeld` / `canShowHint` / `now` / `every` / `onHint` / `quit`: `press(held)`, `sync()` (re-read held
-  now), `cancel()` (a confirmed gesture quits, an unconfirmed one hides), idempotent `quitNow()`, and `reset()` (back to idle, hint hidden; for a client whose quit request failed). A
-  quit fires only once the chord is released. It lives here, not in `shared`, because `apps/web` may import
-  only contracts and two copies of the gesture would drift; it is framework-free and touches no global,
-  so it stays within the no-runtime-deps rule. Each client keeps only a thin key-state adapter.
 - **`HostUpdateNotice`** — the optional host-wire CLI lifecycle: current version, newer available version,
   channel, and an optional closed `available | running | succeeded | failed` status (absent means the legacy
   v64 advisory). `host.updateAvailable` publishes full replacements. Protocol v70 adds parameterless

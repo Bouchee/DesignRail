@@ -86,7 +86,7 @@ describe.each(Object.entries(PLATFORMS))("keybindings on %s", (family, platform)
 		expect(match(press("KeyF", { ...mod, shiftKey: true, altKey: true }), platform)).toBeNull();
 	});
 
-	test("Mod+Alt+W closes a tab and Mod+\\ splits right, while Mod+W stays the native owner's", () => {
+	test("Mod+Alt+W closes a tab and Mod+\\ splits right, while Mod+W stays with the browser", () => {
 		expect(match(press("KeyW", { ...mod, altKey: true }), platform)).toBe("tab.close");
 		expect(match(press("KeyW", mod), platform)).toBeNull();
 		expect(match(press("KeyW", { ...mod, altKey: true, shiftKey: true }), platform)).toBeNull();
@@ -252,7 +252,7 @@ describe("keybinding shortcuts", () => {
 		expect(shown("group.splitRight")).toEqual({ key: "\\", mod: true });
 	});
 
-	test("Close tab shows the native Mod+W on desktop and the Mod+Alt+W alias in a browser", () => {
+	test("Close tab shows the unfiltered Mod+W and the Mod+Alt+W alias in a browser", () => {
 		expect(shown("tab.close")).toEqual({ key: "W", mod: true });
 		expect(shown("tab.close", { browser: true })).toEqual({
 			key: "W",

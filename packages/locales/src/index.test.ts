@@ -36,18 +36,18 @@ describe("validateCatalog", () => {
 
 	test("keeps strings, drops non-strings, keeps unknown keys", () => {
 		const result = validateCatalog({
-			"desktop.menu.edit": "Bearbeiten",
-			"desktop.menu.window": 3,
+			"common.edit": "Bearbeiten",
+			"common.close": 3,
 			"future.key": "Zukunft",
 		});
 		expect(result).toEqual({
 			ok: true,
-			strings: { "desktop.menu.edit": "Bearbeiten", "future.key": "Zukunft" },
+			strings: { "common.edit": "Bearbeiten", "future.key": "Zukunft" },
 		});
 	});
 
 	test("drops a known string whose placeholders differ from English", () => {
-		const result = validateCatalog({ "desktop.menu.quit": "{{app}} beenden" });
+		const result = validateCatalog({ "common.cancel": "{{app}} beenden" });
 		expect(result).toEqual({ ok: true, strings: {} });
 	});
 });
@@ -100,7 +100,7 @@ describe("validateCatalog hardening", () => {
 	test("drops markup that differs from English or carries attributes", () => {
 		const result = validateCatalog({
 			"settings.language.add.steps": 'Get <0 href="https://attacker.example">en.json</0> now',
-			"desktop.menu.edit": "<b>Bearbeiten</b>",
+			"common.edit": "<b>Bearbeiten</b>",
 			"future.key": "<0>ok</0>",
 			"future.plain": "plain",
 		});
@@ -117,7 +117,7 @@ describe("validateCatalog hardening", () => {
 	});
 
 	test("drops i18next nesting so fragments cannot be assembled into markup", () => {
-		const result = validateCatalog({ "desktop.menu.edit": "$t(future.open)", "future.open": "<0" });
+		const result = validateCatalog({ "common.edit": "$t(future.open)", "future.open": "<0" });
 		expect(result.ok && Object.keys(result.strings)).toEqual(["future.open"]);
 	});
 
@@ -140,7 +140,7 @@ describe("validateCatalog hardening", () => {
 	});
 
 	test("drops empty strings so English shows through", () => {
-		expect(validateCatalog({ "desktop.menu.edit": "" })).toEqual({ ok: true, strings: {} });
+		expect(validateCatalog({ "common.edit": "" })).toEqual({ ok: true, strings: {} });
 	});
 
 	test("inherited property names are ordinary unknown keys", () => {
@@ -277,14 +277,14 @@ describe("plural forms", () => {
 		const completed = completePlurals("ru", {
 			"tools.read.firstLines_one": "первая {{count}} строка",
 			"tools.read.firstLines_other": "первые {{count}} строк",
-			"desktop.menu.edit": "Правка",
+			"common.edit": "Правка",
 		});
 		expect(completed).toEqual({
 			"tools.read.firstLines_one": "первая {{count}} строка",
 			"tools.read.firstLines_other": "первые {{count}} строк",
 			"tools.read.firstLines_few": "первые {{count}} строк",
 			"tools.read.firstLines_many": "первые {{count}} строк",
-			"desktop.menu.edit": "Правка",
+			"common.edit": "Правка",
 		});
 	});
 

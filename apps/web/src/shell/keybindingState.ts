@@ -101,11 +101,10 @@ export function useKeybindingLabel(id: string, options: { browser?: boolean } = 
 	return keybindingLabel(useResolvedKeybindings(), id, options);
 }
 
-export function useKeybindingList(desktop: boolean): KeybindingList {
+export function useKeybindingList(): KeybindingList {
 	const keybindings = useResolvedKeybindings();
 	const disabled = useAppStore((state) => state.disabledExtensions);
 	return keybindingList({
-		desktop,
 		keybindings,
 		extensions: webExtensions.map(({ name, shortcuts = [] }) => ({
 			extension: name,

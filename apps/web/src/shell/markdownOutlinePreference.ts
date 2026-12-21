@@ -1,14 +1,10 @@
-import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../clientPreferences";
 import { useAppStore } from "../store";
 import { preferenceStorage, readPreference, writePreference } from "./preferenceStorage";
 
 const VISIBLE_KEY = "markdown-outline-visible";
 const SIDE_KEY = "markdown-outline-side";
 
-export function initMarkdownOutlinePersistence(
-	stablePreferences: StablePreferenceAdapter | null = getStablePreferenceAdapter(),
-): () => void {
-	const storage = preferenceStorage(stablePreferences);
+export function initMarkdownOutlinePersistence(storage = preferenceStorage()): () => void {
 	const store = useAppStore.getState();
 	const visible = readPreference(storage, VISIBLE_KEY);
 	if (visible === "true" || visible === "false")

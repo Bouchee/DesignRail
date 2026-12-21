@@ -1,4 +1,3 @@
-import type { StablePreferenceAdapter } from "../clientPreferences";
 import { STORAGE_PREFIX } from "../constants/branding";
 import { getTransport } from "../transport";
 
@@ -7,13 +6,7 @@ export interface PreferenceStorage {
 	write(key: string, value: string): void;
 }
 
-export function preferenceStorage(stable: StablePreferenceAdapter | null): PreferenceStorage {
-	if (stable) {
-		return {
-			read: (key) => stable.getItem(key),
-			write: (key, value) => stable.setItem(key, value),
-		};
-	}
+export function preferenceStorage(): PreferenceStorage {
 	const httpBase = getTransport().httpBase();
 	return {
 		read: (key) => window.localStorage.getItem(`${STORAGE_PREFIX}${key}:${httpBase}`),

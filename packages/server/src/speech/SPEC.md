@@ -135,7 +135,7 @@ never quarantined. Where MDM or Defender blocks them anyway, the engine reports 
   - Windows has no such watchdog. There each host records its engine's pid in its own file,
     `<dataDir>/speech/engines/<host pid>.pid`, and removes only that file on a normal stop.
   - The next `initSpeech` reaps every record whose host is gone, and leaves a live host's record alone.
-    A desktop app and a CLI sharing the data dir therefore never kill, or forget, each other's engine.
+    Two host processes sharing the data dir therefore never kill, or forget, each other's engine.
     The engine is checked by image name (`nemo-speech.exe`) through `tasklist`.
   - One shared `engine.pid` was rejected: a second host's launch overwrote the first one's record, and
     either host's normal stop deleted it, so a later crash of the first left its engine running for good.

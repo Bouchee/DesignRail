@@ -27,7 +27,7 @@ binding does.
 
 - **Public surface:** `KeybindingId`, `KeyChord`, `KEYBINDINGS`, `FOCUS_GROUP_BINDINGS`, `parseChord`,
   `formatChord`, `chordFromEvent`, `RecordedChord`, `isPlainChord`, `isLockedPrimitive`,
-  `isBrowserReservedChord`, `isDesktopNativeChord`, `keybindingList`, `KeybindingList`,
+  `isBrowserReservedChord`, `keybindingList`, `KeybindingList`,
   `KeybindingEntry`, `ExtensionShortcutSet`, `ChordHolder`, `chordHolders`, `assignChord`,
   `resetChord`, `keyChordLabel`, `keybindingsFile`, `planImport`, `ImportPlan`, `ImportSkipReason`,
   `elementKeyUses`, `LOCAL_SCOPES`, `AppLocalScope`, `isAppLocalScope`, `APP_LOCAL_COMMANDS`,
@@ -36,7 +36,7 @@ binding does.
   `KeybindingConflict`, `ExtensionCommandSet`, `matchKeybinding`, `pressesChord`, `keybindingShortcut`,
   `keybindingShortcuts`, `keybindingKeys`, `keybindingLabel`, `keybindingLabels`, `SHORTCUT_CATALOG`,
   `SHORTCUT_SURFACES`, `SHORTCUT_SURFACE_TITLES`, `ShortcutSurface`, `ShortcutRow`,
-  `ShortcutConflictView`, `shortcutRows`, `shortcutKeyCaps`, `DESKTOP_KEYS`.
+  `ShortcutConflictView`, `shortcutRows`, `shortcutKeyCaps`.
 - **Allowed deps:** `contracts` (the shared chord shape check `isKeybindingChord`, `isModifierKeyCode`,
   `KEYBINDING_MODIFIERS`), `commands` (`CommandShortcut` and `shortcutKeys`), `lib` (`platformFamily`),
   `@thinkrail/ui/keyboard` (the pure chord primitives `chordPressed`, `keyCap`, `codeLabel`,
@@ -66,15 +66,13 @@ binding does.
   `focus.group1…9` `Mod+1…9` (`FOCUS_GROUP_BINDINGS` lists them in group order), `shortcuts.open`
   `Mod+?` (the cheatsheet, [[submodule-web-shell]]), `focus.terminal`
   `` Ctrl+` ``, `view.files` `Mod+Shift+E`, `view.changes` `Mod+Shift+G` ([[submodule-web-shell]],
-  *Global chords*, owns what they do). The digits are `Digit0`…`Digit9`: `Numpad0` never matches `focus.projects`, so `Mod+Numpad0` keeps
-  resetting desktop page zoom while `Mod+0` moves focus. `` Ctrl+` `` is `Backquote` with literal Control
+  *Global chords*, owns what they do). The digits exclude Numpad0. Backquote uses literal Control
   on every platform, like `Ctrl+R` (`` ⌃` `` on a Mac, where `` Cmd+` `` stays the system's window cycling).
 - **A chord matches on physical `KeyboardEvent.code`**, never the layout-dependent `key`; `key` is only
   the label `CommandShortcut` renders. **The one exception is `shortcuts.open`, a `typed` chord**: it
   matches `key === "?"` with Mod, Alt up and Shift ignored. `?` sits on a different physical key per
   layout (US `Shift+/`, Russian `Shift+7`, German `Shift+ß`), and the US `Slash` position would type
-  `,` on a Russian layout — `Ctrl+,`, the desktop's Settings (`shortcutCommands`, matched by character)
-  — and `-` on a German one, the desktop's zoom-out. macOS browsers keep `⌘⇧/` for Help-menu search, so
+  a comma on a Russian layout and a minus on a German one. macOS browsers keep ⌘⇧/ for Help-menu search, so
   there the icon and the palette row open the cheatsheet; the chord is still shown (accepted). Modifiers are exact: `mod` is ⌘ on Apple and Ctrl elsewhere
   (`platformFamily`, the same rule as `hasPlatformModifier`), `ctrl` is literal Control on every platform
   (`Ctrl+R` is ⌃R on a Mac), and a modifier the chord does not name must be up. Tolerating a modifier
@@ -86,16 +84,14 @@ binding does.
   ambiguity (xterm.js limits its AltGraph check to Windows for the same reason).
 - **A chord may name a `platform`** (`apple` / `other`): it matches and is shown only on that family,
   so one binding is `⌃⌘←` on a Mac and `Ctrl+Alt+←` elsewhere. **A `displayOnly` chord is shown but never
-  matched:** `Mod+W` closes a tab on the desktop, but the native menu (macOS) and `shortcutCommands`
-  (Windows/Linux) own it — binding it here too would close twice from the two window listeners, and in
-  a browser the page never receives it.
+  matched:** the browser owns Mod+W for closing the browser tab.
 - **No two default bindings share a chord on any platform**, display-only chords included, so the
   default table resolves with no conflict and table order never decides a default match. A tested
   invariant; a shared chord can only come from an override or an extension and is ranked by the resolver.
 - **The shown chord is the first active chord of the command** (`keybindingShortcut(resolved, id, {
   browser })`), except that `browser: true` skips a browser-reserved one while another remains: browsers
   keep Cmd/Ctrl+N for a new window and Cmd/Ctrl+W for closing the browser tab and never deliver them, so a
-  browser tab advertises `Mod+Alt+N` / `Mod+Alt+W` while the desktop webview advertises `Mod+N` / `Mod+W`.
+  browser tab advertises Mod+Alt+N and Mod+Alt+W.
   `Mod+N` and its alias both match everywhere; `Mod+W` never matches here. The reserved set is one list
   (`isBrowserReservedChord`): `Mod+T`, `Mod+N`, `Mod+W`, `Mod+Q`, `Mod+Tab`, `Mod+Shift+Tab`,
   `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Mod+Shift+T`, `Mod+Shift+N`, `Mod+Shift+W`; the table carries no per-chord flag. An unbound command, or
@@ -105,9 +101,7 @@ binding does.
   `shortcutKeys`'s caps, so chrome that names a chord never spells it by hand.
 - **IME:** the binder ignores app and extension chords during composition or keyCode229.
   The default Ctrl+R still prevents browser reload without dispatching history.
-- **Not bound here:** `shell/shortcutCommands.ts` (close/quit/settings — native-owned and typed-key matched on
-  purpose; `tab.close` only shows its `Mod+W`), the desktop page-zoom chords `Mod+=` / `Mod+-` / `Mod+Numpad0` (the preload binds them,
-  the native shell; the palette's zoom rows only show them), the double-Shift gesture, the shell's Esc
+- **Not bound here:** the double-Shift gesture, the shell’s Esc
   that leaves a text field, then climbs to the main area (`field.leave`, a General row;
   [[submodule-web-shell]]), the locked
   navigation keys elements handle themselves (Monaco, xterm, arrows, Enter, Esc, Tab), and an extension's
@@ -146,22 +140,7 @@ binding does.
   unless `allowPlain` (`plain`), a locked primitive unless `allowLocked` (`locked`, carrying the chord so
   the editor can accept a command's own default), ignores an AltGraph press and the Windows/Super key off Apple (no chord
   names them) and any code outside the grammar, and flags a browser-reserved chord as a warning
-  (`browserReserved: true`), never a rejection — it works in the desktop app.
-- **Desktop-native chords are never recordable** (`isDesktopNativeChord`): the desktop's own close, quit
-  and Settings (`Mod+W`, `Mod+Q`, `Mod+,`, and `Mod+F4` off Apple, mirroring `shell/shortcutCommands.ts`),
-  the macOS menu's hide / hide others / minimize, and page zoom (`Mod+=`, `Mod+Shift+=`, `Mod+-`,
-  `Mod+Numpad+`/`-`/`0`). One override set serves every OS, so a chord native on either family is
-  refused, compared by the physical keys each holds (`Ctrl+KeyW` is Linux's close). `chordFromEvent` stays
-  platform-neutral and does not refuse them; the editor and `planImport` do, and the resolver reserves
-  them (*Resolver*), so a hand-edited config cannot bind one either. Each names the catalog row that shows
-  it (`desktop.quit`, `desktop.zoomIn`, `Mod+W` → `tab.close`). No matchable default is native (tested);
-  `tab.close`'s display-only `Mod+W` is.
-- **The list compares US positions, but `shortcutCommands` matches typed characters** (AZERTY's Ctrl+W
-  is `KeyZ`, Russian Ctrl+, is `Shift+Slash`), so `shell` closes the gap from the event: the editor also
-  refuses a press that matcher owns on the current layout, and the binder yields such a press to it
-  ([[submodule-web-shell]], *Native shortcuts*). Page zoom matches typed characters too, but the preload
-  yields any key the page claimed, so a chord bound over a zoom character takes the press instead of
-  zooming (one owner, like `Mod+0`) and is not refused.
+  (browserReserved: true).
 
 ## Local keys
 
@@ -193,7 +172,7 @@ binding does.
 - **Ranking per effective scope** (own commands plus included ones): override > ThinkRail > extension,
   then own before included, then declaration order. An own command losing in its scope is `lostTo` the
   winner; an included command losing there is listed in `lostIn` (`{ scope, winner }`) and keeps acting
-  in every other element. Desktop-native and dictation reservations take a local chord first, as they
+  in every other element. Dictation reservations take a local chord first, as they
   take a global one. Local chords never conflict with global ones: inside its element the local key wins
   (the binder yields, [[submodule-web-shell]]), so a global default never equals a local default — a
   tested invariant beside "no default conflict in any effective scope".
@@ -210,8 +189,7 @@ binding does.
   handler hands `useLocalKeys`; with no provider those match. Every element key handler matches through
   it — trees, Changes review, transcript, composer, history, tab strips, rails, palette, Find in Files —
   and shows its caps and `aria-keyshortcuts` from the same hook, so a rebind acts and shows at once. The
-  per-feature typed-key constants (`TAB_KEYS` … `HISTORY_KEYS`) were deleted with that migration;
-  `DESKTOP_KEYS` stays (display only).
+  per-feature typed-key constants were deleted with that migration.
 - **Local commands are matched before a handler's primitive navigation; fixed navigation keys match only
   their own modifiers** (plain arrows, Home/End, Enter, Escape, Tab; Shift only where the pattern gives it
   a meaning, such as Shift+Tab or a cursor's Shift-extend). A locked primitive is bindable only with
@@ -244,13 +222,11 @@ binding does.
   it gone writes an explicit unbind. **A disabled extension's commands are listed but neither match nor
   conflict**, its overrides included.
 - **Reserved chords are owned before ranking**: a display-only table chord by its command, and a chord
-  bound outside the table — the desktop-native list above and dictation's fixed `Mod+Shift+Space`
+  bound outside the table — dictation's fixed `Mod+Shift+Space`
   (`speech/hotkey.ts`, a second window listener) — by its catalog row. Any other command's chord there
   never matches and is a conflict with that owner as winner, so the editor and the cheatsheet mark it
-  "taken by …": an override on either OS (the editor's rule), a default on this one. Ranked as an
-  override, `search.open: ["Mod+KeyW"]` took `Mod+W` and fired beside `shortcutCommands`' close. A
-  command's own reserved chord (a hand-written `tab.close: ["Mod+KeyW"]`) is shown and never matched, as
-  its default is. Only the desktop-native ones are refused up front; dictation's records, then shows lost.
+  "taken by …": an override on either OS (the editor's rule), a default on this one. An
+  override on the reserved Mod+W loses to Close tab.
 - **The typed `?` also holds its US position `Mod+Shift+Slash`** wherever conflicts are found (here,
   `chordHolders`, `planImport`), since that press types it: an override on it wins and leaves
   `shortcuts.open` unbound on every layout, marked lost. Matching is unchanged.
@@ -274,19 +250,18 @@ binding does.
   where the element took the letter over. Rows that bundled two directions are split into one row per
   direction. `scope` groups element rows under their caption; every app local command has a titled row
   (tested). A `keys` chord's `key` is the `KeyboardEvent.key` value (`ArrowDown`, `v`, `F2`), rendered
-  as a cap (`↓`, `V`); it may name a `platform` (`apple`, `other` = not Apple, `linux`), and an entry
-  marked `desktop` (native menu, `shortcutCommands`, page zoom) is listed only where the native shortcut
-  bridge exists. The focus-group bindings are one row shown as a range (`⌘1–9`) while all nine are at
+  as a cap. It may name a platform (apple, other, linux).
+  The focus-group bindings are one row shown as a range (⌘1–9) while all nine are at
   their defaults, else as each one's chord.
 - **Surfaces** are a fixed ordered set — general, tabs and groups, panels and tool rails, sidebar trees,
   Changes review, chat input, chat transcript, chat history, search palette, Find in Files, terminal,
-  desktop app — each titled by a locale key; `shortcutRows({ desktop, keybindings })` resolves the catalog
+  each titled by a locale key. shortcutRows({ keybindings }) resolves the catalog
   for one client into rows of caps and a text label (what the filter matches), plus each row's
   `conflicts` (a losing chord and its winner, for the editor's marks; a row with neither chords nor
   conflicts — an unbound command — is left out).
 - **Feature handlers keep their matching** (the table never dispatches feature keys): each element
   handler matches its local keys through `useLocalKeys`, so the listed and the handled key cannot drift;
-  the palette's zoom and Settings shortcuts read `DESKTOP_KEYS`. Locked keys stay literal in their
+  locked keys stay literal in their
   handler and are display entries only (hint mode's in-mode keys, Monaco's own `Shift+Mod+M`, the
   header toolbars' ←/→ and Home/End under Panels, `toolbars.move`).
 - **Review surface keys.** The diff line cursor, the Markdown block cursor, the region frame, the swipe
@@ -305,9 +280,9 @@ binding does.
 
 ## Editor rows and edits
 
-- **`keybindingList({ desktop, keybindings, extensions })`** is the one row list Settings → Keyboard and
+- **`keybindingList({ keybindings, extensions })`** is the one row list Settings → Keyboard and
   the JSON file share, so the file has exactly the editor's rows: the catalog grouped by surface
-  (`desktop` rows only where the native bridge exists), one row per binding of a multi-binding entry
+  with one row per binding of a multi-binding entry
   (the focus groups, titled `bindingTitle` with their `position`), then per web extension in registry order
   its commands and its `shortcuts` (switched-off ones included, `active: false`). A `bindings` or `local`
   row is editable; a `keys` row is `locked` with its display chords. A row has an `id` (unique) and the
@@ -355,8 +330,8 @@ binding does.
   editor sends as one `settings.update`. Per entry, by `command`: a locked row (or any catalog `keys` id)
   is skipped as `locked`; an id the list lacks (an extension not installed), or a repeat, as `unknown`;
   `chords` not a string list, or a chord outside the grammar, as `invalid`; a plain chord on a non-plain
-  global command as `plain`; a locked primitive that is not the command's own default as `primitive`; a
-  desktop-native chord as `desktop`. A direction row imports into its twin; a later row for the same
+  global command as plain, a locked primitive outside the command defaults as primitive.
+  A direction row imports into its twin. A later row for the same
   twin with the same chords counts as unchanged, with others as a repeat. Chords equal to the row's current chords are
   `unchanged`; chords equal to its defaults — this platform's or the entry's own `defaults`, so a file
   from another OS keeps the defaults, and `"Mod+?"` reads as the cheatsheet's default — mean "defaults"

@@ -2,14 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { STORAGE_PREFIX } from "../constants/branding";
 import { useAppStore } from "../store";
 import {
-	CHAT_MESSAGE_ORDER_PREFERENCE_KEY,
 	chatMessageOrderFromStorageEvent,
 	chatMessageOrderStorageKey,
 	DEFAULT_CHAT_MESSAGE_ORDER,
 	initChatPreferencesPersistence,
 	isChatMessageOrder,
 	parseChatMessageOrder,
-	type StablePreferenceAdapter,
 } from "./chatPreferences";
 
 describe("chat message order preference", () => {
@@ -73,19 +71,24 @@ describe("chat message order preference", () => {
 
 	test("one injected preference seam hydrates and persists message order", () => {
 		const writes: Array<[string, string]> = [];
-		const removals: string[] = [];
-		const adapter: StablePreferenceAdapter = {
-			getItem: (key) => (key === CHAT_MESSAGE_ORDER_PREFERENCE_KEY ? "newest-first" : null),
+		const key = chatMessageOrderStorageKey("test");
+		const adapter: Pick<Storage, "getItem" | "setItem"> = {
+			getItem: (name) => (name === key ? "newest-first" : null),
 			setItem: (key, value) => writes.push([key, value]),
-			removeItem: (key) => removals.push(key),
 		};
-		const dispose = initChatPreferencesPersistence(adapter);
+		const dispose = initChatPreferencesPersistence(
+			Object.assign(new EventTarget(), { localStorage: adapter }) as unknown as Window,
+			"test",
+		);
 		try {
 			expect(useAppStore.getState().chatMessageOrder).toBe("newest-first");
 			useAppStore.getState().setChatMessageOrder("oldest-first");
-			expect(removals).toEqual([CHAT_MESSAGE_ORDER_PREFERENCE_KEY]);
+
 			useAppStore.getState().setChatMessageOrder("newest-first");
-			expect(writes).toEqual([[CHAT_MESSAGE_ORDER_PREFERENCE_KEY, "newest-first"]]);
+			expect(writes).toEqual([
+				[key, "oldest-first"],
+				[key, "newest-first"],
+			]);
 		} finally {
 			dispose();
 			useAppStore.getState().setChatMessageOrder(DEFAULT_CHAT_MESSAGE_ORDER);

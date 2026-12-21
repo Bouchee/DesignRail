@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { type ResolvedKeybindings, resolveKeybindings } from "../keybindings";
 import { useAppStore } from "../store";
 import { whenSettled } from "./regions";
-import type { ShortcutPlatform } from "./shortcutCommands";
 import { globalHotkeyCommand, installGlobalHotkeys, routeHotkey } from "./useGlobalHotkeys";
 
 const key = (
@@ -520,12 +519,10 @@ describe("the terminal and find guards name chords, not commands", () => {
 
 describe("routing a press", () => {
 	const at = (
-		desktop: ShortcutPlatform,
 		keybindings: ResolvedKeybindings,
 		place: { inTerminal?: boolean; textEntry?: boolean; localScopes?: readonly string[] } = {},
 	): Parameters<typeof routeHotkey>[2] => ({
 		keybindings,
-		desktop,
 		modalOpen: false,
 		textEntry: false,
 		localScopes: [],
@@ -536,30 +533,26 @@ describe("routing a press", () => {
 	const azertyCtrlW = key("KeyZ", { key: "w" });
 	const russianCtrlComma = key("Slash", { key: ",", shiftKey: true });
 
-	test("a press the desktop's shortcutCommands owns runs no app command, whatever it resolves to", () => {
+	test("physical keys route across layouts", () => {
 		const keybindings = resolveKeybindings({
 			platform: "Linux",
 			overrides: { "view.toggleLeft": ["Mod+KeyZ"], "view.toggleRight": ["Mod+Shift+Slash"] },
 		});
-		for (const desktop of ["linux", "windows"] as const) {
-			expect(routeHotkey(azertyCtrlW, all, at(desktop, keybindings))).toBeNull();
-			expect(routeHotkey(russianCtrlComma, all, at(desktop, keybindings))).toBeNull();
-		}
-		expect(routeHotkey(azertyCtrlW, all, at("browser", keybindings))).toEqual({
+		expect(routeHotkey(azertyCtrlW, all, at(keybindings))).toEqual({
 			kind: "command",
 			id: "view.toggleLeft",
 		});
-		expect(routeHotkey(russianCtrlComma, all, at("browser", keybindings))).toEqual({
+		expect(routeHotkey(russianCtrlComma, all, at(keybindings))).toEqual({
 			kind: "command",
 			id: "view.toggleRight",
 		});
-		expect(routeHotkey(key("KeyZ", { key: "z" }), all, at("linux", keybindings))).toEqual({
+		expect(routeHotkey(key("KeyZ", { key: "z" }), all, at(keybindings))).toEqual({
 			kind: "command",
 			id: "view.toggleLeft",
 		});
 	});
 
-	test("a press the desktop owns runs no extension command or chat history either", () => {
+	test("physical keys route extension commands and chat history across layouts", () => {
 		const keybindings = resolveKeybindings({
 			platform: "Linux",
 			overrides: { "hint-mode.show": ["Mod+KeyZ"], "chat.history": ["Mod+Shift+Slash"] },
@@ -577,14 +570,12 @@ describe("routing a press", () => {
 				},
 			],
 		});
-		expect(routeHotkey(azertyCtrlW, all, at("linux", keybindings))).toBeNull();
-		expect(routeHotkey(russianCtrlComma, all, at("windows", keybindings))).toBeNull();
-		expect(routeHotkey(azertyCtrlW, all, at("browser", keybindings))).toEqual({
+		expect(routeHotkey(azertyCtrlW, all, at(keybindings))).toEqual({
 			kind: "extension",
 			extension: "hint-mode",
 			id: "hint-mode.show",
 		});
-		expect(routeHotkey(russianCtrlComma, all, at("browser", keybindings))).toEqual({
+		expect(routeHotkey(russianCtrlComma, all, at(keybindings))).toEqual({
 			kind: "history",
 		});
 	});
@@ -612,25 +603,17 @@ describe("routing a press", () => {
 			overrides: { "trees.search": ["KeyF"] },
 			extensions: [hint],
 		});
-		expect(
-			routeHotkey(plainF, all, at("browser", searchOnF, { localScopes: ["trees"] })),
-		).toBeNull();
-		expect(
-			routeHotkey(plainF, all, at("browser", searchOnF, { localScopes: ["transcript"] })),
-		).toEqual(HINT);
-		expect(routeHotkey(plainF, all, at("browser", searchOnF))).toEqual(HINT);
+		expect(routeHotkey(plainF, all, at(searchOnF, { localScopes: ["trees"] }))).toBeNull();
+		expect(routeHotkey(plainF, all, at(searchOnF, { localScopes: ["transcript"] }))).toEqual(HINT);
+		expect(routeHotkey(plainF, all, at(searchOnF))).toEqual(HINT);
 		const defaults = resolveKeybindings({ platform: "Linux", extensions: [hint] });
-		expect(routeHotkey(plainF, all, at("browser", defaults, { localScopes: ["trees"] }))).toEqual(
-			HINT,
-		);
+		expect(routeHotkey(plainF, all, at(defaults, { localScopes: ["trees"] }))).toEqual(HINT);
 		const searchOnK = resolveKeybindings({
 			platform: "Linux",
 			overrides: { "trees.search": ["Mod+KeyK"] },
 		});
-		expect(
-			routeHotkey(key("KeyK"), all, at("browser", searchOnK, { localScopes: ["trees"] })),
-		).toBeNull();
-		expect(routeHotkey(key("KeyK"), all, at("browser", searchOnK))).toEqual({
+		expect(routeHotkey(key("KeyK"), all, at(searchOnK, { localScopes: ["trees"] }))).toBeNull();
+		expect(routeHotkey(key("KeyK"), all, at(searchOnK))).toEqual({
 			kind: "command",
 			id: "search.open",
 		});
@@ -645,14 +628,12 @@ describe("routing a press", () => {
 		const shiftModJ = key("KeyJ", { key: "J", shiftKey: true });
 		const cursor = { localScopes: ["review.surface", "review"] };
 		const bottom = { kind: "command", id: "view.toggleBottom" } as const;
-		expect(routeHotkey(modJ, all, at("browser", downOnModJ, cursor))).toBeNull();
-		expect(routeHotkey(shiftModJ, all, at("browser", downOnModJ, cursor))).toBeNull();
-		expect(
-			routeHotkey(shiftModJ, all, at("browser", downOnModJ, { localScopes: ["trees"] })),
-		).toEqual(bottom);
-		expect(routeHotkey(shiftModJ, all, at("browser", downOnModJ))).toEqual(bottom);
+		expect(routeHotkey(modJ, all, at(downOnModJ, cursor))).toBeNull();
+		expect(routeHotkey(shiftModJ, all, at(downOnModJ, cursor))).toBeNull();
+		expect(routeHotkey(shiftModJ, all, at(downOnModJ, { localScopes: ["trees"] }))).toEqual(bottom);
+		expect(routeHotkey(shiftModJ, all, at(downOnModJ))).toEqual(bottom);
 		const defaults = resolveKeybindings({ platform: "Linux" });
-		expect(routeHotkey(shiftModJ, all, at("browser", defaults, cursor))).toEqual(bottom);
+		expect(routeHotkey(shiftModJ, all, at(defaults, cursor))).toEqual(bottom);
 	});
 
 	test("the element's keys are physical: whatever the layout types, the code decides who acts", () => {
@@ -662,21 +643,15 @@ describe("routing a press", () => {
 			extensions: [hint],
 		});
 		const russianS = key("KeyS", { key: "ы", ctrlKey: false });
-		expect(
-			routeHotkey(russianS, all, at("browser", hintOnS, { localScopes: ["trees"] })),
-		).toBeNull();
-		expect(
-			routeHotkey(russianS, all, at("browser", hintOnS, { localScopes: ["transcript"] })),
-		).toEqual(HINT);
+		expect(routeHotkey(russianS, all, at(hintOnS, { localScopes: ["trees"] }))).toBeNull();
+		expect(routeHotkey(russianS, all, at(hintOnS, { localScopes: ["transcript"] }))).toEqual(HINT);
 		const dvorakK = key("KeyV", { key: "k", ctrlKey: false });
 		const hintOnV = resolveKeybindings({
 			platform: "Linux",
 			overrides: { "hint-mode.show": ["KeyV"] },
 			extensions: [hint],
 		});
-		expect(
-			routeHotkey(dvorakK, all, at("browser", hintOnV, { localScopes: ["transcript"] })),
-		).toEqual(HINT);
+		expect(routeHotkey(dvorakK, all, at(hintOnV, { localScopes: ["transcript"] }))).toEqual(HINT);
 	});
 
 	test("a typing local key does not hold its element's text fields; a chord does", () => {
@@ -686,11 +661,9 @@ describe("routing a press", () => {
 			extensions: [hint],
 		});
 		const inField = { localScopes: ["trees"], textEntry: true };
-		expect(
-			routeHotkey(key("KeyF", { ctrlKey: false }), all, at("browser", searchOnF, inField)),
-		).toBeNull();
-		expect(routeHotkey(key("KeyK"), all, at("browser", searchOnF, inField))).toBeNull();
-		expect(routeHotkey(key("Semicolon"), all, at("browser", searchOnF, inField))).toEqual(HINT);
+		expect(routeHotkey(key("KeyF", { ctrlKey: false }), all, at(searchOnF, inField))).toBeNull();
+		expect(routeHotkey(key("KeyK"), all, at(searchOnF, inField))).toBeNull();
+		expect(routeHotkey(key("Semicolon"), all, at(searchOnF, inField))).toEqual(HINT);
 	});
 
 	test("chat history rebound off Ctrl+R opens from a terminal, which keeps Ctrl+R", () => {
@@ -699,21 +672,21 @@ describe("routing a press", () => {
 			overrides: { "chat.history": ["Mod+Alt+KeyY"] },
 		});
 		const ctrlAltY = key("KeyY", { altKey: true });
-		expect(routeHotkey(ctrlAltY, all, at("linux", moved, { inTerminal: true }))).toEqual({
+		expect(routeHotkey(ctrlAltY, all, at(moved, { inTerminal: true }))).toEqual({
 			kind: "history",
 		});
 		const defaults = resolveKeybindings({ platform: "Linux" });
-		expect(routeHotkey(key("KeyR"), all, at("linux", defaults, { inTerminal: true }))).toBeNull();
-		expect(routeHotkey(key("KeyR"), all, at("linux", defaults))).toEqual({ kind: "history" });
+		expect(routeHotkey(key("KeyR"), all, at(defaults, { inTerminal: true }))).toBeNull();
+		expect(routeHotkey(key("KeyR"), all, at(defaults))).toEqual({ kind: "history" });
 	});
 
 	test("chat history rebound off Ctrl+R waits out IME composition; the literal Ctrl+R still wins it", () => {
 		const onF6 = resolveKeybindings({ platform: "Linux", overrides: { "chat.history": ["F6"] } });
 		const f6 = (isComposing: boolean) => key("F6", { key: "F6", ctrlKey: false, isComposing });
-		expect(routeHotkey(f6(true), all, at("browser", onF6))).toBeNull();
-		expect(routeHotkey(f6(false), all, at("browser", onF6))).toEqual({ kind: "history" });
+		expect(routeHotkey(f6(true), all, at(onF6))).toBeNull();
+		expect(routeHotkey(f6(false), all, at(onF6))).toEqual({ kind: "history" });
 		const defaults = resolveKeybindings({ platform: "Linux" });
-		expect(routeHotkey(key("KeyR", { isComposing: true }), all, at("browser", defaults))).toEqual({
+		expect(routeHotkey(key("KeyR", { isComposing: true }), all, at(defaults))).toEqual({
 			kind: "history",
 		});
 	});

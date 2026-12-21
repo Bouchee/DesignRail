@@ -104,7 +104,6 @@ import {
 import { syncLegacySelectionFromAttention, useLegacySelectionAdapter } from "./legacySelection";
 import { renderShortcutsRailButton } from "./ShortcutsDialog";
 import { useTerminalPlacementReconciliation } from "./terminalReconciliation";
-import { hasNativeShortcuts } from "./useAppShortcuts";
 import { useIdleEditorPreload } from "./useIdleEditorPreload";
 import { WorkspaceChatHistory } from "./WorkspaceChatHistory";
 import { registerTabCommands } from "./workbenchCommands";
@@ -416,7 +415,6 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	}, []);
 	const [focusRequest, setFocusRequest] = useState<LayoutTabFocusRequest | null>(null);
 	const keybindings = useResolvedKeybindings();
-	const [nativeShortcuts] = useState(hasNativeShortcuts);
 	const chromeShortcuts = useMemo(() => workbenchChromeShortcuts(keybindings), [keybindings]);
 	const landingChord = keybindingLabel(keybindings, "region.next");
 	const requestRenameChat = useCallback(
@@ -729,7 +727,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 				>
 					<ProjectTree
 						newWorkspaceShortcut={keybindingKeys(keybindings, "workspace.new", {
-							browser: !nativeShortcuts,
+							browser: true,
 						})}
 					/>
 				</QuietScrollArea>
@@ -791,7 +789,6 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 		artifacts.reload,
 		isChat,
 		keybindings,
-		nativeShortcuts,
 		railPlanSessionId,
 		review.failed,
 		specs.failed,

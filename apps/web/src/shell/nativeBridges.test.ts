@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import { hasNativeMessageBridge } from "./nativeBridges";
 
-test("a page inside a native webview with message bridges is recognised on every desktop engine", () => {
-	expect(hasNativeMessageBridge({ __electrobunWebviewId: 1 })).toBe(true);
+test("a page inside a native webview with message bridges is recognised in WebKit and WebView2", () => {
 	expect(hasNativeMessageBridge({ webkit: { messageHandlers: {} } })).toBe(true);
 	expect(hasNativeMessageBridge({ chrome: { webview: { postMessage() {} } } })).toBe(true);
 });

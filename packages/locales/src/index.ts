@@ -16,24 +16,6 @@ export const EN: Catalog = en;
 
 export const SYSTEM_LOCALE = "system";
 
-/** Keys the desktop app renders in its native menu; the web pushes their translations to it. */
-export const DESKTOP_MENU_KEYS = [
-	"desktop.menu.edit",
-	"desktop.menu.settings",
-	"desktop.menu.quit",
-	"desktop.menu.window",
-	"desktop.menu.close",
-] as const satisfies readonly (keyof EnglishCatalog)[];
-
-export const DESKTOP_DIALOG_KEYS = [
-	"desktop.dialog.quit",
-	"desktop.dialog.startFailed",
-	"desktop.dialog.updateRestartFailed",
-	"desktop.dialog.updateRestartFailedTitle",
-	"desktop.splash.finishingUpdate",
-	"desktop.splash.starting",
-] as const satisfies readonly (keyof EnglishCatalog)[];
-
 const TRANSLATIONS: Readonly<Record<string, URL>> = {
 	"zh-CN": new URL("../zh-CN.json", import.meta.url),
 };

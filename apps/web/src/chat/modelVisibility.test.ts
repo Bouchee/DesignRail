@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { StablePreferenceAdapter } from "../clientPreferences";
+
 import { STORAGE_PREFIX } from "../constants/branding";
 import { useAppStore } from "../store";
 import {
 	type BrowserPreferenceTarget,
-	HIDDEN_MODELS_PREFERENCE_KEY,
 	hiddenModelsFromStorageEvent,
 	hiddenModelsStorageKey,
 	initModelVisibilityPersistence,
@@ -16,7 +15,7 @@ const OPUS = { provider: "anthropic", id: "opus" };
 
 function memoryAdapter(initial: Record<string, string> = {}) {
 	const values = new Map(Object.entries(initial));
-	const adapter: StablePreferenceAdapter = {
+	const adapter: Pick<Storage, "getItem" | "setItem" | "removeItem"> = {
 		getItem: (key) => values.get(key) ?? null,
 		setItem: (key, value) => {
 			values.set(key, value);
@@ -28,7 +27,7 @@ function memoryAdapter(initial: Record<string, string> = {}) {
 	return { adapter, values };
 }
 
-const throwing: StablePreferenceAdapter = {
+const throwing: Pick<Storage, "getItem" | "setItem" | "removeItem"> = {
 	getItem: () => {
 		throw new Error("denied");
 	},
@@ -82,28 +81,30 @@ describe("hidden models parsing", () => {
 	});
 });
 
-describe("initModelVisibilityPersistence with the stable adapter", () => {
+describe("initModelVisibilityPersistence with browser storage failures and writes", () => {
 	test("hydrates the store and writes every change back", () => {
 		const { adapter, values } = memoryAdapter({
-			[HIDDEN_MODELS_PREFERENCE_KEY]: JSON.stringify([GPT]),
+			[hiddenModelsStorageKey("http://localhost:31415")]: JSON.stringify([GPT]),
 		});
-		const dispose = initModelVisibilityPersistence(adapter);
+		const dispose = initModelVisibilityPersistence(() => fakeBrowser(adapter as Storage).target);
 		try {
 			expect(useAppStore.getState().hiddenModels).toEqual([GPT]);
 			useAppStore.getState().setModelVisibility(OPUS, false);
-			expect(JSON.parse(values.get(HIDDEN_MODELS_PREFERENCE_KEY) ?? "")).toEqual([GPT, OPUS]);
+			expect(
+				JSON.parse(values.get(hiddenModelsStorageKey("http://localhost:31415")) ?? ""),
+			).toEqual([GPT, OPUS]);
 			useAppStore.getState().setModelVisibility(GPT, true);
 			useAppStore.getState().setModelVisibility(OPUS, true);
-			expect(values.has(HIDDEN_MODELS_PREFERENCE_KEY)).toBe(false);
+			expect(values.has(hiddenModelsStorageKey("http://localhost:31415"))).toBe(false);
 		} finally {
 			dispose();
 		}
 	});
 
 	test("bad stored JSON hydrates as nothing hidden", () => {
-		const { adapter } = memoryAdapter({ [HIDDEN_MODELS_PREFERENCE_KEY]: "[{" });
+		const { adapter } = memoryAdapter({ [hiddenModelsStorageKey("http://localhost:31415")]: "[{" });
 		useAppStore.getState().hydrateHiddenModels([GPT]);
-		const dispose = initModelVisibilityPersistence(adapter);
+		const dispose = initModelVisibilityPersistence(() => fakeBrowser(adapter as Storage).target);
 		try {
 			expect(useAppStore.getState().hiddenModels).toEqual([]);
 		} finally {
@@ -112,7 +113,7 @@ describe("initModelVisibilityPersistence with the stable adapter", () => {
 	});
 
 	test("a throwing adapter never breaks startup or later changes", () => {
-		const dispose = initModelVisibilityPersistence(throwing);
+		const dispose = initModelVisibilityPersistence(() => fakeBrowser(throwing as Storage).target);
 		try {
 			expect(useAppStore.getState().hiddenModels).toEqual([]);
 			expect(() => useAppStore.getState().setModelVisibility(GPT, false)).not.toThrow();
@@ -124,7 +125,7 @@ describe("initModelVisibilityPersistence with the stable adapter", () => {
 
 	test("stops writing after dispose", () => {
 		const { adapter, values } = memoryAdapter();
-		initModelVisibilityPersistence(adapter)();
+		initModelVisibilityPersistence(() => fakeBrowser(adapter as Storage).target)();
 		useAppStore.getState().setModelVisibility(GPT, false);
 		expect(values.size).toBe(0);
 	});
@@ -136,7 +137,7 @@ describe("initModelVisibilityPersistence with browser storage", () => {
 		const storage = adapter as Storage;
 		const browser = fakeBrowser(storage);
 		values.set(browser.target.key, JSON.stringify([OPUS]));
-		const dispose = initModelVisibilityPersistence(null, () => browser.target);
+		const dispose = initModelVisibilityPersistence(() => browser.target);
 		try {
 			expect(useAppStore.getState().hiddenModels).toEqual([OPUS]);
 
@@ -164,7 +165,7 @@ describe("initModelVisibilityPersistence with browser storage", () => {
 	});
 
 	test("unavailable browser storage leaves the preference in memory", () => {
-		const dispose = initModelVisibilityPersistence(null, () => null);
+		const dispose = initModelVisibilityPersistence(() => null);
 		try {
 			useAppStore.getState().setModelVisibility(GPT, false);
 			expect(useAppStore.getState().hiddenModels).toEqual([GPT]);
@@ -176,7 +177,7 @@ describe("initModelVisibilityPersistence with browser storage", () => {
 	test("startup without a window or transport never throws", () => {
 		let dispose = () => {};
 		expect(() => {
-			dispose = initModelVisibilityPersistence(null);
+			dispose = initModelVisibilityPersistence();
 		}).not.toThrow();
 		dispose();
 	});

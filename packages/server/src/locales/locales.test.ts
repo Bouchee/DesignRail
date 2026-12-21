@@ -35,7 +35,7 @@ test("a missing folder reads as no files", () => {
 
 test("valid files report their strings; broken files report a code without blocking others", () => {
 	const dir = tempDir();
-	writeFileSync(join(dir, "de.json"), JSON.stringify({ "desktop.menu.edit": "Bearbeiten" }));
+	writeFileSync(join(dir, "de.json"), JSON.stringify({ "common.edit": "Bearbeiten" }));
 	writeFileSync(join(dir, "fr.json"), "{ not json");
 	writeFileSync(join(dir, "ja.json"), "[]");
 	writeFileSync(join(dir, "my notes.json"), "{}");
@@ -52,7 +52,7 @@ test("valid files report their strings; broken files report a code without block
 		fileName: "de.json",
 		tag: "de",
 		ok: true,
-		strings: { "desktop.menu.edit": "Bearbeiten" },
+		strings: { "common.edit": "Bearbeiten" },
 	});
 	expect(files[1]).toMatchObject({ tag: "fr", ok: false, error: "invalid-json" });
 	expect(files[1]?.ok === false && files[1].detail).toBeTruthy();
@@ -98,16 +98,16 @@ test("prototype-named keys stay data and never break a neighboring file", () => 
 	const dir = tempDir();
 	writeFileSync(
 		join(dir, "de.json"),
-		'{"constructor":"x","__proto__":"y","desktop.menu.edit":"Bearbeiten"}',
+		'{"constructor":"x","__proto__":"y","common.edit":"Bearbeiten"}',
 	);
-	writeFileSync(join(dir, "fr.json"), '{"desktop.menu.edit":"Modifier"}');
+	writeFileSync(join(dir, "fr.json"), '{"common.edit":"Modifier"}');
 	const { files } = readLocalLocales(dir);
 	expect(files.map((file) => [file.fileName, file.ok])).toEqual([
 		["de.json", true],
 		["fr.json", true],
 	]);
 	const de = files[0];
-	expect(de?.ok && de.strings["desktop.menu.edit"]).toBe("Bearbeiten");
+	expect(de?.ok && de.strings["common.edit"]).toBe("Bearbeiten");
 	expect(Reflect.get(JSON.parse(JSON.stringify(de)).strings, "__proto__")).toBe("y");
 });
 
