@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
-import { installDesignMcp } from "../fixtures/designMcp";
+import { assertDesignSkillsReady, installDesignMcp } from "../fixtures/designMcp";
 import { gitText } from "../fixtures/git";
 
 import { E2eWire } from "../fixtures/wire";
@@ -233,8 +233,7 @@ test(
 			proof.session = session;
 			const skillsState = await wire.request("skills.state", { workspaceId: session.workspaceId });
 			proof.skills = skillsState.filter((skill) => SKILLS.includes(skill.name));
-			for (const name of SKILLS)
-				expect(skillsState).toContainEqual(expect.objectContaining({ name, decision: "load" }));
+			assertDesignSkillsReady(skillsState, SKILLS);
 			const prompt = async (
 				target: WorkflowSession,
 				step: string,

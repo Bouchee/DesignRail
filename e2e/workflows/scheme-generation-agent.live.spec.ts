@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { expect, test } from "@playwright/test";
-import { installDesignMcp } from "../fixtures/designMcp";
+import { assertDesignSkillsReady, installDesignMcp } from "../fixtures/designMcp";
 import { gitText } from "../fixtures/git";
 import { E2E_FAKE_BIN_DIR } from "../fixtures/paths";
 import { E2eWire } from "../fixtures/wire";
@@ -347,8 +347,7 @@ test(
 				"scheme-generation-workflow-host",
 				"json-exporter",
 			];
-			for (const name of nativeSkills)
-				expect(skillCatalog).toContainEqual(expect.objectContaining({ name, decision: "load" }));
+			assertDesignSkillsReady(skillCatalog, nativeSkills);
 
 			const prompt = async (
 				step: string,

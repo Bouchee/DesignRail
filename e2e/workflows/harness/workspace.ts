@@ -1,16 +1,16 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gitQuiet } from "../../fixtures/git";
-import { E2E_DATA_DIR } from "../../fixtures/paths";
 
 export type WorkspaceKind = "empty" | "code-only" | "specced";
 export type WorkspaceSeed = WorkspaceKind | ((cwd: string) => void);
 
-let counter = 0;
-
-export function seedWorkspace(seed: WorkspaceSeed): string {
-	const cwd = join(E2E_DATA_DIR, `workflow-ws-${process.pid}-${++counter}`);
-	mkdirSync(cwd, { recursive: true });
+export function seedWorkspace(
+	seed: WorkspaceSeed,
+	root = process.env.THINKRAIL_E2E_WORKSPACES,
+): string {
+	if (!root) throw new Error("Workflow workspace setup is missing");
+	const cwd = mkdtempSync(join(root, "workflow-ws-"));
 	gitQuiet(cwd, "init", "-b", "main");
 	gitQuiet(cwd, "config", "user.email", "workflow-tests@thinkrail.test");
 	gitQuiet(cwd, "config", "user.name", "ThinkRail Workflow Tests");

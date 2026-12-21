@@ -56,6 +56,14 @@ callback or missing tool call still denies. External decisions use the existing 
 `openSeededSession` uses `project.open`'s host-resolved `project.path` as its cwd and compares the default
 workspace against that path. A fixture's temporary-folder spelling can differ through symlinks.
 
+Playwright setup creates a private project root outside the application data directory for each run.
+Workers seed projects under that root. Teardown removes only the root allocated by that run.
+The engineering service rejects projects inside its installation.
+
+Engineering fixtures refuse existing installation targets. Only successfully copied directories enter the cleanup list.
+Before the first prompt, check that each required host is loaded and has no `workflowIssue`.
+A missing service must stop the scenario before any provider request.
+
 ## Validation and errors
 
 Malformed structured replies return the existing rejected/unclear result. Missing stop signals or

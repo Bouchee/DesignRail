@@ -2,9 +2,10 @@ import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { resetApp } from "./fixtures/app";
-import { installDesignMcp } from "./fixtures/designMcp";
-import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { assertDesignSkillsReady, installDesignMcp } from "./fixtures/designMcp";
+import { E2E_DATA_DIR } from "./fixtures/paths";
 import { E2eWire } from "./fixtures/wire";
+import { openSeededSession } from "./workflows/harness";
 
 const skillNames = [
 	"requirements-workflow-host",
@@ -21,25 +22,26 @@ const digest = /^sha256:[a-f0-9]{64}$/;
 
 test("a fresh chat calculates two candidates and commits a user choice through Sandbox", {
 	tag: "@agent",
-}, async () => {
+}, async ({ page }) => {
 	test.setTimeout(600_000);
 	const distribution = process.env.DESIGNRAIL_E2E_DESIGN_AGENT_DIST;
 	if (!distribution)
 		throw new Error(
 			"Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to the installed design-agent MCP distribution.",
 		);
-	await resetApp();
-
 	const installed: string[] = [];
 
 	const wire = await E2eWire.connect();
 	try {
 		installDesignMcp(distribution, skillNames, installed);
-		const project = await wire.request("project.open", { path: E2E_FIXTURE_REPO });
-		await wire.request("project.setTrust", { id: project.id, trusted: true, resources: true });
-		const workspace = await wire.request("workspace.create", { projectId: project.id }, 30_000);
-		const { sessionId } = await wire.request("session.create", { workspaceId: workspace.id });
-		const query = { sessionId, workspaceId: workspace.id };
+		const { workspaceId, sessionId } = await openSeededSession(page, wire, "empty");
+		const skillsState = await wire.request("skills.state", { workspaceId });
+		assertDesignSkillsReady(skillsState, [
+			"requirements-workflow-host",
+			"scheme-generation-workflow-host",
+			"scheme-selection-workflow-host",
+		]);
+		const query = { sessionId, workspaceId };
 		async function send(message: string) {
 			const previous = (await wire.request("session.getMessages", query)).summary.state?.completion
 				?.completionId;

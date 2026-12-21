@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
 	type AskUserQuestionItem,
@@ -11,11 +11,14 @@ import type {
 	AssistantMessage,
 	SessionEvent,
 	SessionInputState,
+	SkillCatalogEntry,
 	ToolResultMessage,
 	TranscriptMessage,
 	WsResult,
 } from "@thinkrail/contracts";
 import { parseFile, serializeFrontmatter } from "@thinkrail/spec-graph/core";
+import { assertDesignSkillsReady, installDesignMcp } from "../fixtures/designMcp";
+import { E2E_DATA_DIR, E2E_WORKFLOW_WORKSPACES_PREFIX } from "../fixtures/paths";
 import type { E2eWire } from "../fixtures/wire";
 import {
 	answerImportQuestions,
@@ -40,6 +43,7 @@ import {
 	runChecks,
 	seedImportWorkspace,
 	seedResumeWorkspace,
+	seedWorkspace,
 	signals,
 	skipAll,
 	unmaskFixtureMarkdown,
@@ -1249,4 +1253,93 @@ test("checks: skill ordering, tool discipline, files, spec frontmatter", () => {
 		{ log, cwd },
 	);
 	expect(failing.every((r) => !r.pass)).toBe(true);
+});
+
+test("designMcp fixture installs into empty targets, refuses existing ones, and isolates cleanup", () => {
+	const root = mkdtempSync(join(tmpdir(), "d11-fixture-"));
+	const bundle = join(root, "bundle");
+	const data = join(root, "data");
+	const sidecar = join(root, "keep.txt");
+	const installed: string[] = [];
+	try {
+		writeFileSync(sidecar, "keep");
+		for (const folder of ["skills/demo", "distribution", "design-mcp"]) {
+			mkdirSync(join(bundle, folder), { recursive: true });
+			writeFileSync(join(bundle, folder, "marker.txt"), folder);
+		}
+		installDesignMcp(bundle, ["demo"], installed, data);
+		expect(installed).toEqual([
+			join(data, "skills", "demo"),
+			join(data, "distribution"),
+			join(data, "design-mcp"),
+		]);
+		expect(readFileSync(join(data, "design-mcp", "marker.txt"), "utf8")).toBe("design-mcp");
+		for (const path of installed) rmSync(path, { recursive: true, force: true });
+		installed.length = 0;
+
+		const existing = join(data, "skills", "demo");
+		mkdirSync(existing, { recursive: true });
+		writeFileSync(join(existing, "marker.txt"), "preexisting");
+		expect(() => installDesignMcp(bundle, ["demo"], installed, data)).toThrow(/EEXIST|exists/i);
+		expect(installed).toEqual([]);
+		expect(readFileSync(join(existing, "marker.txt"), "utf8")).toBe("preexisting");
+		expect(readFileSync(sidecar, "utf8")).toBe("keep");
+		rmSync(existing, { recursive: true, force: true });
+
+		expect(() => installDesignMcp(bundle, ["missing-skill"], installed, data)).toThrow(/ENOENT/i);
+		expect(installed).toEqual([]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("workflow workspaces live outside E2E_DATA_DIR and stay isolated for parallel projects", () => {
+	const root = mkdtempSync(join(tmpdir(), "d11-ws-"));
+	const workspaceRoot = mkdtempSync(join(root, "workspaces-"));
+	const sidecar = join(root, "sidecar.txt");
+	try {
+		writeFileSync(sidecar, "untouched");
+		const defaultRel = relative(E2E_DATA_DIR, E2E_WORKFLOW_WORKSPACES_PREFIX);
+		expect(defaultRel.startsWith("..") || isAbsolute(defaultRel)).toBe(true);
+		const first = seedWorkspace("empty", workspaceRoot);
+		const second = seedWorkspace("empty", workspaceRoot);
+		expect(first).not.toBe(second);
+		for (const cwd of [first, second]) {
+			const rel = relative(E2E_DATA_DIR, cwd);
+			expect(rel.startsWith("..") || isAbsolute(rel)).toBe(true);
+			expect(existsSync(join(cwd, "README.md"))).toBe(true);
+		}
+		rmSync(workspaceRoot, { recursive: true, force: true });
+		expect(existsSync(workspaceRoot)).toBe(false);
+		expect(readFileSync(sidecar, "utf8")).toBe("untouched");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("assertDesignSkillsReady rejects missing, unloaded, errored, or unreviewable skills", () => {
+	const entry = (overrides: Partial<SkillCatalogEntry>): SkillCatalogEntry =>
+		({
+			name: "requirements-workflow-host",
+			description: "test",
+			scope: "application",
+			filePath: "/app/skills/requirements-workflow-host/SKILL.md",
+			decision: "load",
+			...overrides,
+		}) as SkillCatalogEntry;
+	expect(() => assertDesignSkillsReady([entry({})], ["requirements-workflow-host"])).not.toThrow();
+	expect(() => assertDesignSkillsReady([], ["requirements-workflow-host"])).toThrow(/missing/);
+	expect(() =>
+		assertDesignSkillsReady([entry({ decision: "disabled" })], ["requirements-workflow-host"]),
+	).toThrow(/decision=disabled/);
+	expect(() =>
+		assertDesignSkillsReady([entry({ workflowIssue: "service" })], ["requirements-workflow-host"]),
+	).toThrow(/workflowIssue=service/);
+	expect(() =>
+		assertDesignSkillsReady(
+			[entry({ name: "scheme-generation-workflow-host", reviewAvailable: false })],
+			["scheme-generation-workflow-host"],
+			{ requireReview: true },
+		),
+	).toThrow(/missing review capability/);
 });
