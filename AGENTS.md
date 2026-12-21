@@ -1,4 +1,5 @@
 # DesignRail
+- Let the model interpret natural language in context and ask for clarification when needed. Never use regexes, keyword lists or fixed phrases to infer intent or consent. Use regexes only for syntax. Verify permissions, explicit approvals, identifiers, versions and data contracts in code. Do not turn individual model mistakes into new routing rules or mandatory wording.
 
 DesignRail keeps the workbench and isolated Git workspaces from ThinkRail. The host owns application
 state and persistence; the OpenAI Agents SDK owns model calls, the agent loop and tool dispatch.

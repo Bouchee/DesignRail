@@ -867,12 +867,17 @@ async function waitForApproval(
 				}
 			: call.name === "scheme_reject_decision"
 				? { title: "拒绝预览", message: `确认拒绝当前预览？任务版本 ${version}` }
-				: call.name === "requirements_decide"
+				: call.name === "scheme_revise"
 					? {
-							title: "确认需求",
-							message: "确认当前展示的全部待确认普通需求？不采纳候选或授权假设。",
+							title: "转为正式方案",
+							message: `确认按当前已确认的需求将保存的探索方案转为正式草稿？任务版本 ${version}`,
 						}
-					: undefined;
+					: call.name === "requirements_decide"
+						? {
+								title: "确认需求",
+								message: "确认当前展示的全部待确认普通需求？不采纳候选或授权假设。",
+							}
+						: undefined;
 	const request: ApprovalRequest =
 		saved?.runId === run.id && saved.toolCallId === call.callId
 			? saved

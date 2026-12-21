@@ -72,6 +72,36 @@ const operations = {
 };
 type Operation = keyof typeof operations | SelectionOperation;
 const safeError = z.object({ code: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/) });
+const draftHints = {
+	enum: "使用 draft_fields 中该字段的允许值",
+	required: "按 draft_fields 补齐同类条目的必填字段。仅允许为空的字段可显式填 null",
+	minItems: "按 draft_fields 填写至少一条有效来源，不得编造",
+};
+const sourcePath = z
+	.string()
+	.regex(/^\/draft\/(?:unresolved_items|operations)\/(?:0|[1-9]\d{0,6})\/sources$/);
+const draftIssue = z.discriminatedUnion("rule", [
+	z.object({
+		rule: z.literal("required"),
+		path: z.union([
+			sourcePath,
+			z
+				.string()
+				.regex(
+					/^\/draft\/operations\/(?:0|[1-9]\d{0,6})\/(?:op|target_requirement_id|question_id|definition)$/,
+				),
+		]),
+	}),
+	z.object({
+		rule: z.literal("enum"),
+		path: z
+			.string()
+			.regex(
+				/^\/draft\/operations\/(?:0|[1-9]\d{0,6})\/definition\/(?:content_role|category|requirement_kind|modality|priority|origin)$/,
+			),
+	}),
+	z.object({ rule: z.literal("minItems"), path: sourcePath }),
+]);
 const repairParameter = z.object({
 	code: z.enum(["fact_value_mismatch", "fact_semantic_mismatch"]),
 	message: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/),
@@ -135,6 +165,16 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 		return { raw, data };
 	} else if (data.outcome_kind === "failed" && data.ok === false) {
 		const code = safeError.safeParse(data.error);
+		if (name === "requirements_apply" && code.success && code.data.code === "invalid_arguments") {
+			const issue = draftIssue.safeParse(data.error);
+			if (issue.success) {
+				const { path, rule } = issue.data;
+				const hint = path.endsWith("/sources") ? draftHints.minItems : draftHints[rule];
+				throw new Error(
+					`invalid_arguments: ${path} (${rule})。${hint}。修正同一份草稿后重新提交 requirements_apply，无需重新 prepare。`,
+				);
+			}
+		}
 		throw new Error(
 			code.success
 				? `Engineering MCP request failed: ${code.data.code}`

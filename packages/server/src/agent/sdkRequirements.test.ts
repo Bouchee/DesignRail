@@ -96,6 +96,8 @@ def run(command,args):
     elif command == "apply":
         assert "exporter_root" not in args
         draft = args["draft"]
+        if draft.get("invalid_sources"):
+            return dict(ok=False,error=dict(code="invalid_arguments",path="/draft/unresolved_items/5/sources",rule="minItems",message="/private/secret"))
         if draft.get("invalid_target"):
             return dict(ok=False, reason="blocked", error="question_target_invalid")
         presentation = draft["test_presentation"]
@@ -148,7 +150,7 @@ for line in stdin:
         name=params["name"]
         data=dict(catalog_version="2.2.0",available=names,missing=[]) if name=="design_capabilities" else run(name.removeprefix("requirements_"),params["arguments"])
         data.setdefault("ok",True)
-        data["outcome_kind"]="failed" if not data["ok"] and name.startswith("scheme_") else "blocked" if not data["ok"] else "needs_user" if data.get("reason")=="required_user" else "ok"
+        data["outcome_kind"]="failed" if not data["ok"] and (name.startswith("scheme_") or isinstance(data.get("error"),dict)) else "blocked" if not data["ok"] else "needs_user" if data.get("reason")=="required_user" else "ok"
         reply=dict(content=[dict(type="text",text=dumps(data))],structuredContent=data,isError=not data["ok"])
     print(dumps(dict(jsonrpc="2.0",id=msg["id"],result=reply)),flush=True)
 `;
@@ -306,7 +308,9 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 				call("prepare", prepare),
 				call("apply", { draft_json: '{"invalid_target":true}' }),
 				modelResponder(({ request }) => {
-					expect(JSON.stringify(request.input)).toContain("question_target_invalid");
+					const feedback = JSON.stringify(request.input.at(-1));
+					expect(feedback).toContain("question_target_invalid");
+					expect(feedback).toContain("operation:0");
 					return apply(p1).response;
 				}),
 				done("请核对。"),
@@ -593,7 +597,6 @@ test("brief retains prior prepare context and lets the SDK choose tools", async 
 			expect(history).toContain("semantic_draft");
 			expect(history).toContain("qualitative");
 			expect(history).toContain("preserved");
-			expect(history).toContain("normalized 必须填写非空原文短语");
 			expect(history).toContain("sourceClaims");
 			expect(history).toContain("quote?");
 			expect(history).toContain("value_fields");
@@ -774,10 +777,10 @@ test("denied direction approval never submits a save", async () => {
 });
 
 for (const text of [
-	"请梳理设计需求，30 m³ 渣浆搅拌罐，需要离底悬浮与整罐循环。",
-	"梳理设计需求，并比较两个可选方向。",
+	"梳理搅拌设备的设计需求，并比较可选方向。",
+	"Compare design options for the mixer and summarize its requirements.",
 ]) {
-	test(`native preview after frozen requirements: ${text}`, async () => {
+	test(`explicit comparison binds the preview and requirements to one message: ${text}`, async () => {
 		const skills = join(root, "data", "skills");
 		install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
 		install(skills, "json-exporter", "json_exporter.py", "");
@@ -787,19 +790,10 @@ for (const text of [
 			sessionId,
 			text,
 			call("prepare", prepare),
-			call("apply", {
-				draft_json: JSON.stringify({ test_presentation: p1 }),
-			}),
+			apply(p1),
 			modelResponder(({ request }) => {
 				expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
-				const receipt = JSON.stringify(request.input.at(-1));
-				expect(receipt).toContain("不要重复列出需求和缺口");
-				expect(receipt).toContain("开放设计");
-				expect(receipt).toContain("至少两个有依据的方向");
-				expect(receipt).toContain("本轮已预览则不重复调用");
-				expect(receipt).toContain("等待用户确认");
-				expect(receipt).toContain("本轮结束时");
-				expect(receipt).toContain("无需等待需求确认");
+				expect(JSON.stringify(request.input.at(-1))).toContain("required_user");
 				return modelResponse([
 					functionCall("scheme_preview", JSON.stringify({ preview: {} }), {
 						callId: "bad-preview",
@@ -824,6 +818,7 @@ for (const text of [
 		expect(JSON.stringify(record?.messages).match(/Frozen fixture requirement\./g)).toHaveLength(1);
 		expect(record?.messages.at(-1)).toMatchObject({ workflowReview: true });
 		expect(body.match(/只读预览/g)).toHaveLength(1);
+		for (const direction of preview.directions) expect(body).toContain(direction.title);
 		expect(body).not.toContain("dt-0123456789abcdef");
 		expect(record?.exploration?.messageId).toBe(record?.requirements?.displayed?.messageId);
 
@@ -879,7 +874,7 @@ for (const text of [
 			}),
 			modelResponder(({ request }) => {
 				expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
-				expect(JSON.stringify(request.input.at(-1))).toContain("scheme_impact");
+				expect(request.tools.some((t) => t.name === "scheme_impact")).toBe(true);
 				return modelResponse([
 					functionCall("scheme_impact", JSON.stringify({ changes: null }), {
 						callId: "call-impact",
@@ -901,34 +896,40 @@ for (const text of [
 	});
 }
 
-test("extraction alone ends without a preview even with generation installed", async () => {
-	const skills = join(root, "data", "skills");
-	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
-	install(skills, "json-exporter", "json_exporter.py", "");
-	install(skills, "scheme-generation-workflow-host", "scheme_runner.py", runner);
-	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
-	await turn(
-		sessionId,
-		"请只提取设计需求。设备不得采用皮带传动。本轮不讨论方案。",
-		call("prepare", prepare),
-		modelResponder(({ request }) => {
-			const receipt = JSON.stringify(request.input.at(-1));
-			expect(receipt).toContain("本轮回复指令不写入需求");
-			expect(receipt).toContain("保留产品和交付物的约束及禁令");
-			return apply(p1).response;
-		}),
-		modelResponder(({ request }) => {
-			const receipt = JSON.stringify(request.input.at(-1));
-			expect(receipt).toContain("明确限定仅提取或禁止讨论方案时不预览");
-			expect(receipt).toContain("请核对下方清单");
-			expect(receipt).toContain("只回复一句");
-			return done("仅提取需求。").response;
-		}),
-	);
-
-	expect(readSessionRecord(sessionId)?.exploration).toBeUndefined();
-	expect(readSessionRecord(sessionId)?.requirements?.displayed?.presentationId).toBe(p1);
-});
+for (const brief of [
+	"梳理升降平台的设计需求，额定载荷为 2 t。",
+	"请只提取输送机的设计需求。不得采用皮带传动。本轮不讨论方案。",
+]) {
+	test(`requirements can finish without preview when generation is available: ${brief}`, async () => {
+		const skills = join(root, "data", "skills");
+		install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+		install(skills, "json-exporter", "json_exporter.py", "");
+		install(skills, "scheme-generation-workflow-host", "scheme_runner.py", runner);
+		const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+		const tools = await turn(
+			sessionId,
+			brief,
+			call("prepare", prepare),
+			apply(p1),
+			modelResponder(({ request }) => {
+				expect(request.modelSettings.toolChoice ?? "auto").toBe("auto");
+				const receipt = JSON.stringify(request.input.at(-1));
+				expect(receipt).toContain("required_user");
+				expect(receipt).not.toContain("scheme_preview");
+				return done("请核对。").response;
+			}),
+		);
+		expect(tools).toContain("scheme_preview");
+		expect(executionLog().map(([name]) => name)).toEqual(["prepare", "apply"]);
+		expect(executionLog()[0]?.[1].message_text).toBe(brief);
+		const record = readSessionRecord(sessionId);
+		expect(record?.exploration).toBeUndefined();
+		expect(record?.requirements?.displayed?.presentationId).toBe(p1);
+		expect(record?.messages.filter((m) => m.role === "assistant" && m.workflowReview)).toHaveLength(
+			1,
+		);
+	});
+}
 
 test("failed preview preserves frozen requirements and grants no display consent", async () => {
 	const skills = join(root, "data", "skills");
@@ -961,6 +962,30 @@ test("failed preview preserves frozen requirements and grants no display consent
 	expect(JSON.stringify(record?.messages)).not.toContain("fixture-secret");
 	expect(executionLog().at(-1)?.[0]).toBe("scheme_preview");
 	expect(existsSync(join(cwd, "unexpected-cli"))).toBe(false);
+});
+
+test("draft correction keeps the same context and omits private MCP diagnostics", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(
+		sessionId,
+		"梳理需求",
+		call("prepare", prepare),
+		call("apply", { draft_json: '{"invalid_sources":true}' }),
+		modelResponder(({ request }) => {
+			const feedback = JSON.stringify(request.input.at(-1));
+			expect(feedback).toContain("/draft/unresolved_items/5/sources");
+			expect(feedback).toContain("minItems");
+			expect(feedback).toContain("draft_fields");
+			expect(feedback).not.toContain("secret");
+			return apply(p1).response;
+		}),
+		done("请核对。"),
+	);
+	expect(executionLog().map(([name]) => name)).toEqual(["prepare", "apply", "apply"]);
+	expect(readSessionRecord(sessionId)?.requirements?.displayed?.presentationId).toBe(p1);
 });
 
 test("omitted parameters use message text while invalid arguments never reach the runner", async () => {
@@ -1183,8 +1208,19 @@ test("profile input and draft precision checks run before any MCP mutation", asy
 	await turn(
 		sessionId,
 		"记录变化",
-		call("apply", { draft_json: '{"power":0.1234567890123456789}' }),
-		done("请检查数值"),
+		call("apply", {
+			draft_json: '{"operations":[{"definition":{"private-note":true},{"op":"add"}]}',
+		}),
+		modelResponder(({ request }) => {
+			const feedback = JSON.stringify(request.input.at(-1));
+			expect(feedback).toContain("Invalid JSON syntax");
+			expect(feedback).not.toMatch(/private-note|losslessly/);
+			return call("apply", { draft_json: '{"power":0.1234567890123456789}' }).response;
+		}),
+		modelResponder(({ request }) => {
+			expect(JSON.stringify(request.input.at(-1))).toContain("losslessly transferable numbers");
+			return done("请检查数值").response;
+		}),
 	);
 	expect(executionLog()).toHaveLength(1);
 	await turn(

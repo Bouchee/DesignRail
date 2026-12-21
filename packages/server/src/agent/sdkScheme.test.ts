@@ -2378,6 +2378,22 @@ test.skipIf(!mcpDist)(
 		);
 		expect(previewed.exploration?.messageId).toBe(previewed.messages.at(-1)?.id);
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
+		const inspection = await turn(
+			owner,
+			"请列出方案采用的假设",
+			call("scheme_task_resume", {}),
+			reply("已核对假设。"),
+		);
+		expect(output(inspection.history, "scheme_task_resume").design_task_id).toBe(
+			previewed.exploration?.designTaskId,
+		);
+		expect(inspection.exploration?.messageId).toBe(previewed.exploration?.messageId);
+		await turn(
+			owner,
+			"重新展示当前预览",
+			call("scheme_task_resume", { redisplay: true }),
+			reply("请核对。"),
+		);
 		const approvals: string[] = [];
 		let allow = false;
 		setExtUiPublisher((request) => {
@@ -2669,12 +2685,21 @@ test.skipIf(!mcpDist)(
 			reply("需求已确认。"),
 		);
 		expect(confirmed.scheme).toBeUndefined();
-		const formal = await turn(
+		const conversion = "将当前探索方案转为正式方案并复核，生成2个概念方案";
+		allow = false;
+		const beforeConversion = calls().length;
+		const declinedConversion = await turn(
 			owner,
-			"将当前探索方案转为正式方案并复核",
+			conversion,
 			call("scheme_revise"),
-			reply("已打开正式草稿。"),
+			reply("未转换。"),
 		);
+		expect(declinedConversion.scheme).toBeUndefined();
+		expect(calls().slice(beforeConversion)).not.toContain("scheme_task_bind");
+		expect(calls().slice(beforeConversion)).not.toContain("scheme_revise");
+		expect(approvals.at(-1)).toBe("转为正式方案");
+		allow = true;
+		const formal = await turn(owner, conversion, call("scheme_revise"), reply("已打开正式草稿。"));
 		const producer = saved.exploration?.generationSessionId;
 		if (!producer) throw new Error("Missing saved generation session");
 		expect(formal.scheme?.sessionId).toBe(producer);

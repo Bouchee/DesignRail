@@ -106,6 +106,47 @@ test.skipIf(!data)(
 	},
 );
 
+test("safe draft diagnostics expose only known paths and rules for requirements_apply", () => {
+	const packet = (path: string, rule: string) => {
+		const data = {
+			ok: false,
+			outcome_kind: "failed",
+			error: { code: "invalid_arguments", path, rule, message: "/private/secret", value: "secret" },
+		};
+		return {
+			isError: true,
+			structuredContent: data,
+			content: [{ type: "text", text: JSON.stringify(data) }],
+		};
+	};
+	const path = "/draft/operations/0/definition/content_role";
+	const generic = /^Engineering MCP request failed: invalid_arguments$/;
+	for (const [field, rule] of [
+		[path, "enum"],
+		["/draft/operations/0/question_id", "required"],
+		["/draft/unresolved_items/5/sources", "minItems"],
+		["/draft/unresolved_items/0/sources", "required"],
+	] as const) {
+		const result = packet(field, rule);
+		expect(() => decodeDesignResult("requirements_apply", result)).toThrow(field);
+		expect(() => decodeDesignResult("requirements_prepare", result)).toThrow(generic);
+		expect(decodeDesignResult("scheme_apply", result).data.error).toEqual({
+			code: "invalid_arguments",
+		});
+	}
+	for (const bad of [
+		packet("/private/secret", "enum"),
+		packet(`${path}\n`, "enum"),
+		packet(path.replace("content_role", "secret"), "enum"),
+		packet(path.replace("0", "1".repeat(500)), "enum"),
+		packet(path, "secret"),
+		packet(path, "minItems"),
+		packet("/draft/unresolved_items/0/question_id", "required"),
+		packet("/draft/operations/0/private", "required"),
+	])
+		expect(() => decodeDesignResult("requirements_apply", bad)).toThrow(generic);
+});
+
 test("requirements responses distinguish pending approval, committed failures and broken envelopes", () => {
 	const packet = (data: Record<string, unknown>, isError = false) => ({
 		isError,

@@ -348,12 +348,6 @@ function requestsUpdatedBaseline(text: string) {
 }
 
 export function schemeUserIntent(text: string) {
-	if (
-		/^(?:请)?(?:按(?:已确认的?|当前)?需求基线)?(?:把|将)?(?:当前|已保存的?)?(?:探索)?方案转(?:为)?正式(?:方案)?(?:并复核)?[。！]?$/u.test(
-			text.trim(),
-		)
-	)
-		return "revise";
 	const value = normalize(text);
 	if (chineseStart.test(value) || englishStart.test(value)) return "start";
 	if (
@@ -480,7 +474,7 @@ export const schemeInstructions =
 	" " +
 	"For a separate explicit request to generate a formal concept scheme from confirmed requirements in this chat, start with scheme_start. " +
 	"Leave requirements drafts unchanged during explicit scheme requests. Do not call requirements_prepare or requirements_apply as part of formal scheme generation. " +
-	"Only formal generation requires a separate explicit request after requirements confirmation. For an open design brief preview directions in the same turn, even when requirements are pending. Immediately after scheme_start opens a first draft, stage only functions. For an explicit continuation, follow the last stage receipt or use scheme_status for the current binding. Apply the final staged digest. Follow the revision template for an existing scheme. " +
+	"Only formal generation requires a separate explicit request after requirements confirmation. Immediately after scheme_start opens a first draft, stage only functions. For an explicit continuation, follow the last stage receipt or use scheme_status for the current binding. Apply the final staged digest. Follow the revision template for an existing scheme. " +
 	"A successful apply displays the actual frozen scheme automatically. Use scheme_status for status or an explicit redisplay request. Use scheme_revise for an explicit revision. " +
 	"For quantitative constraints call scheme_calculate using actual published or staged candidate values. Bind result_ref to that candidate’s analysis before apply. Use the updated draft_binding and staged digest from each calculation. Only a new explicit message permits scheme_review or scheme_authorize_selection. For selection after review, first redisplay via scheme_status on the user’s request. Use the literal presentation digest and explicit candidate IDs. " +
 	"After authorization, enable Sandbox in this same chat to begin scheme selection. A separate explicit user export request permits scheme_export. Treat the returned unknowns as unresolved and the review as having no downstream selection authority.";
@@ -1480,16 +1474,21 @@ export function createSchemeWorkflow(options: Options) {
 			description:
 				"Open a fresh source-bound draft after an explicit user request to revise the current concept scheme. A changed requirements baseline requires the user to explicitly ask to revise against the updated baseline.",
 			parameters: z.object({}),
+			needsApproval: async () =>
+				!options.binding() && Boolean(options.exploration()?.generationSessionId),
 			errorFunction: null,
-			execute: (_input, _context, details) =>
+			execute: (_input, context, details) =>
 				perform(details?.signal, async () => {
-					const message = userText("revise");
 					const exploration = options.exploration();
-					if (
-						!options.binding() &&
-						exploration?.generationSessionId &&
-						/转为?正式/u.test(message)
-					) {
+					if (!options.binding() && exploration?.generationSessionId) {
+						const callId = details?.toolCall?.callId;
+						const message = options.userText();
+						if (
+							!message?.trim() ||
+							!callId ||
+							context?.isToolApproved({ toolName: "scheme_revise", callId }) !== true
+						)
+							throw new Error("请在审批卡片确认转为正式方案。");
 						const current = await baseline(details?.signal);
 						const sid = exploration.generationSessionId;
 						const taskId = await bindTask(
@@ -1505,6 +1504,7 @@ export function createSchemeWorkflow(options: Options) {
 						);
 						return openDraft(result.value, current.binding, taskId, details?.signal);
 					}
+					const message = userText("revise");
 					const binding = bound();
 
 					const current = await baseline(details?.signal);

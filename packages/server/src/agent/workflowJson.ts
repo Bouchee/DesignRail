@@ -33,7 +33,11 @@ export function inlineObject(raw: string) {
 			if (!Number.isFinite(number) || digits(String(number)) !== digits(source)) throw new Error();
 		});
 		return z.looseObject({}).parse(value);
-	} catch {
+	} catch (error) {
+		if (error instanceof SyntaxError)
+			throw new Error(
+				"Invalid JSON syntax. Check braces, brackets, quotes and commas before resubmitting.",
+			);
 		throw new Error("Use a JSON object with losslessly transferable numbers");
 	}
 }

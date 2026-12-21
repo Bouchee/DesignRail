@@ -346,8 +346,11 @@ export function requirementsDecision(
 	return undefined;
 }
 
+const targetHint =
+	"For target_requirement_ids, reference a draft operation that produces a requirement by its zero-based index (operation:0, not 0 or 1 for the first operation). Use context.target_ids for existing requirements. Use [] for a general question.";
+
 export const requirementsInstructions =
-	"Use requirements_prepare for new or revised briefs, then requirements_apply with the source-bound draft. For progress inspect with requirements_resume({}). Request redisplay only when the user wants to see the review again. Never expose internal IDs or draft JSON. The host appends pending reviews when the turn finishes. For extraction only, stop at requirements. For an open design brief with distinct feasible directions, call scheme_preview even without an explicit comparison. For changed conditions and a question about existing designs, record the update before scheme_impact. Use only available tools. Only a verified delivery.path is a delivered file.";
+	"Use requirements_prepare for new or revised briefs, then requirements_apply with the source-bound draft. For progress inspect with requirements_resume({}). Request redisplay only when the user wants to see the review again. Never expose internal IDs or draft JSON. The host appends pending reviews when the turn finishes. Use only available tools. Only a verified delivery.path is a delivered file.";
 
 // Keep field names and allowed values from the installed contract without repeating JSON Schema metadata.
 function draftFields(value: unknown): unknown {
@@ -622,7 +625,7 @@ export function createRequirementsTools(options: RequirementsOptions) {
 							draft_fields: draftFields(draft_contract),
 							value_fields: draftFields(value_contract),
 							tool_instruction:
-								"按 draft_template 和 operation_example 提交本轮有来源的增量。本轮回复指令不写入需求（如“本轮不讨论方案”）。保留产品和交付物的约束及禁令（如“设备不得采用皮带传动”）。字段后缀 ? 表示可省略。sources 使用 segment_id 和原文 quote。原值保留单位，直接数值用 exact。type 为 qualitative 且 normalization_status 为 preserved 时，normalized 必须填写非空原文短语，不能为 null。非派生值不填 transformation_basis。未定设计变量不算用户缺项。除非用户要求建议，否则 candidates 留空。若返回 view，先用 requirements_read_view 读取。",
+								"按 draft_template 和 operation_example 提交本轮有来源的增量。保留产品和交付物约束，排除仅限本轮的回复指令。字段后缀 ? 表示可省略。sources 使用 segment_id 和原文 quote。原值保留单位，直接数值用 exact。原文未说明的限定条件只列为待澄清项，不要补入需求陈述或参数名。type 为 qualitative 且 normalization_status 为 preserved 时，normalized 必须填写非空原文短语，不能为 null。非派生值不填 transformation_basis。未定设计变量不算用户缺项。除非用户要求建议，否则 candidates 留空。若返回 view，先用 requirements_read_view 读取。",
 						};
 					}
 					return publish(result);
@@ -630,8 +633,7 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		}),
 		tool({
 			name: "requirements_apply",
-			description:
-				"Apply the completed JSON draft from requirements_prepare, using exact template IDs and source quotes. For unresolved_items target_requirement_ids, use operation:N for a zero-based draft operation that produces a requirement, an existing ID from context.target_ids, or [] for a general question. Never invent IDs or use requirement names. The review is pending until the turn finishes. Continue with applicable design tools before the final reply.",
+			description: `Apply the completed JSON draft from requirements_prepare, using exact template IDs and source quotes. ${targetHint} Never invent IDs or use requirement names.`,
 			strict: false,
 			parameters: optionalParameters(applyInput),
 			errorFunction: null,
@@ -652,13 +654,18 @@ export function createRequirementsTools(options: RequirementsOptions) {
 					);
 					if (result.reason !== "blocked") options.saveBinding({ sessionId: binding.sessionId });
 					const output = publish(result, details?.toolCall?.callId);
+					if (
+						result.reason === "blocked" &&
+						(result.error === "operation_target_invalid" ||
+							result.error === "question_target_invalid")
+					)
+						return { ...output, tool_instruction: targetHint };
 					if (result.reason === "required_user" && result.presentation)
 						return {
 							reason: result.reason,
 							presentation_id: result.presentation.presentation_id,
 							baseline_version: result.presentation.baseline_version,
-							tool_instruction:
-								"需求已记录，等待用户确认。用户明确限定仅提取或禁止讨论方案时不预览。追问已有方案受何影响时用 scheme_impact。对于开放设计（包括未限定只提取的需求梳理），若有至少两个有依据的方向且 scheme_preview 可用，本轮调用一次，无需等待需求确认。本轮已预览则不重复调用。工作台将在本轮结束时直接附上完整清单和待补充信息。不要重复列出需求和缺口，也不要概述清单。若无其他问题要回答，只回复一句：“请核对下方清单，确认或提出修改。”",
+							tool_instruction: "工作台将展示待确认需求和待补充信息，正文无需重复。",
 						};
 					return output;
 				}),

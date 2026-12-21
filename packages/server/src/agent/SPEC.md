@@ -455,10 +455,12 @@ The SDK continues after workflow tools. Preserve the frozen review independently
 The host renders the frozen requirements once and binds versioned short labels to internal targets.
 The prepare receipt distinguishes instructions for this reply from constraints on the product or deliverable.
 Keep explicit engineering prohibitions in the draft. A request to omit discussion from this reply does not constrain the product.
+Keep unspecified qualifiers out of requirement statements and parameter labels. Ask for clarification instead.
 The apply receipt tells the model to leave the full checklist and missing inputs to the frozen review.
-If no other question needs an answer, invite the user to check the list in one sentence.
-For an open brief with distinct feasible directions, suggest one preview before settlement if none was shown.
-Respect explicit extraction-only requests. These instructions do not trigger a tool call or change approval rules.
+Let the model interpret scope in context. Organizing requirements may end with the frozen review.
+Keep comparisons within the requested scope and distinguish supported facts from assumptions.
+Do not prescribe reply wording, a direction count or a tool sequence based on example conversations.
+Converting a saved exploration into a formal draft requires approval for that tool call.
 Do not expose workflow IDs, character offsets or repeated additions in the review.
 Preserve meaningful source locators. A plain confirmation covers only pending ordinary requirements.
 Require explicit adoption for candidates and separate authorization for assumptions.
@@ -474,7 +476,11 @@ A progress query through requirements_resume or scheme_task_resume must not reis
 or renew consent. Explicit redisplay uses redisplay=true. Keep impact findings separate from the
 preview in a combined turn. Only the preview binds a direction decision. A pending requirements
 review allows read-only exploration. Formal generation still requires confirmed requirements.
-Report schema errors using field paths and expected types only. Do not return input values,
+Report schema errors using validated field paths, failure rules and expected types only.
+For a failed requirements_apply, report invalid_arguments with an approved path and rule pair.
+Accept required errors for known operation fields and missing source arrays, enum errors for definition fields and minItems errors for source arrays.
+Keep other service diagnostics at code level. Distinguish malformed JSON from numeric precision errors locally. Correct the same draft without restarting preparation.
+Do not return input values,
 unknown property names or validator messages. Provide the draft contract's cross-field invariants.
 
 Use the same admitted tools and instructions on every ordinary turn. Never classify a user message
@@ -533,6 +539,7 @@ Require generation Host 3.5.0 or later in the admitted application package.
 Use the private MCP connection for exploration and for the task binding before formal revision.
 Verify the bound requirements and generation sessions before starting the formal handoff.
 Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only among exploration operations.
+Only rendered_summary appears in the frozen preview. Summarize the directions and tradeoffs in displayed order.
 A preview records the ordered display. Task recovery can reconcile a pending write.
 Never replay an uncertain write or use task recovery for a hypothetical change.
 Preserve numerical literals in drafts, revisions and recalculation inputs.

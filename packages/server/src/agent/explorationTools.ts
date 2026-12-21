@@ -145,7 +145,7 @@ function draftIssues(missing: unknown) {
 }
 
 export const explorationInstructions =
-	"For an open design request, even without an explicit comparison, call scheme_preview if two or more directions are justified. Never preview on extraction-only requests. Do not invent missing quantities. " +
+	"Use scheme_preview when comparing directions serves the user’s request. Respect requests limited to requirements. Do not invent missing quantities. " +
 	"Before an explicit save read scheme_draft_contract for the semantic draft fields. Use scheme_save_direction on the displayed direction with a single complete candidate. On invalid_draft fix only the draft and retry for the same selection. On stale_preview ask the user to review the current preview. Never call scheme_start to save previews. For rejection use scheme_reject_decision. " +
 	"Use scheme_impact for hypothetical changes or after recording real requirements updates. Only explicit edits call scheme_revise_direction. Inspect via scheme_task_resume with {}. Set redisplay=true only for an explicit redisplay request. Do not present internal keys, IDs or digests. To convert a saved exploration use scheme_revise against this chat's confirmed baseline.";
 
@@ -361,7 +361,7 @@ export function createExplorationTools(o: ExplorationOptions) {
 		tool({
 			name: "scheme_preview",
 			description:
-				"Display an ordered preview recorded in the current project. Use unique IDs within each group and consecutive order starting at 1. Pass the preview object directly. Include a title for the entire preview as well as a title for each direction.",
+				"Display an ordered preview recorded in the current project. Use unique IDs within each group and consecutive order starting at 1. Pass the preview object directly. Only rendered_summary is shown to the user. Summarize the directions and their tradeoffs in displayed order.",
 			parameters: z.strictObject({ preview: previewInput }),
 			errorFunction: null,
 			execute: ({ preview }, _, d) =>
@@ -414,7 +414,6 @@ export function createExplorationTools(o: ExplorationOptions) {
 						throw new Error("查询任务请传 {}。明确要求重新展示时传 redisplay=true。");
 					const { design_task_id, redisplay } = parsed.data;
 					const message = o.userText()?.trim() ?? "";
-					if (hypothetical.test(message)) throw new Error("假设问题请直接调用 scheme_impact。");
 					let request = message;
 					const prior = o.exploration();
 					const id = prior?.designTaskId ?? design_task_id;
