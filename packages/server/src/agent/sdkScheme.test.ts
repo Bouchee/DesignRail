@@ -27,12 +27,7 @@ import { z } from "zod";
 import { saveProjects, saveWorkspaces } from "../persistence";
 import { formatDesignReviewReport } from "./designReviewInput";
 import { configureAgentModelFactory } from "./modelConfiguration";
-import {
-	parseWithExactNumbers,
-	requestedCandidateCount,
-	schemeReview,
-	schemeUserIntent,
-} from "./schemeTools";
+import { requestedCandidateCount, schemeReview, schemeUserIntent } from "./schemeTools";
 import {
 	abortSession,
 	createSession,
@@ -49,6 +44,7 @@ import {
 } from "./sdkSessionManager";
 import { readSessionRecord, writeSessionRecord } from "./sessionStore";
 import { workflowPython } from "./workflowHost";
+import { parseWithExactNumbers } from "./workflowJson";
 
 const environment = {
 	THINKRAIL_DATA_DIR: "",
@@ -57,6 +53,7 @@ const environment = {
 	OPENAI_API_KEY: "fixture",
 };
 const dist = process.env.DESIGNRAIL_SCHEME_TEST_DIST;
+const mcpDist = process.env.DESIGN_MCP_TEST_DATA;
 const goal = "设计一个静载导向机构";
 const limit = "导向端位移不大于 2 mm";
 const accept = "我确认当前展示的方案用于审阅。";
@@ -249,19 +246,39 @@ function proposeRequirements(
 	);
 }
 
+function installEngineeringSkills(...extra: string[]) {
+	if (!mcpDist)
+		throw new Error("Set DESIGN_MCP_TEST_DATA to an installed design MCP distribution.");
+	const skills = join(root, "data", "skills");
+	for (const name of [
+		"requirements-workflow-host",
+		"scheme-generation-workflow-host",
+		"fbs-transformer",
+		"scheme-constraint-checker",
+		"json-exporter",
+		...extra,
+	])
+		cpSync(join(mcpDist, "skills", name), join(skills, name), { recursive: true });
+	for (const folder of ["design-mcp", "distribution"])
+		cpSync(join(mcpDist, folder), join(root, "data", folder), { recursive: true });
+	return skills;
+}
+
+function projectSnapshot() {
+	return readdirSync(cwd, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isFile())
+		.map((entry) => {
+			const path = join(entry.parentPath, entry.name);
+			return [path, createHash("sha256").update(readFileSync(path)).digest("hex")];
+		})
+		.sort();
+}
+
 function checkInstalledScheme(independent: false | "pass" | "revise") {
 	return async () => {
 		if (!dist)
 			throw new Error("Set DESIGNRAIL_SCHEME_TEST_DIST to a staged design-agent distribution.");
-		const skills = join(root, "data", "skills");
-		for (const name of [
-			"requirements-workflow-host",
-			"scheme-generation-workflow-host",
-			"fbs-transformer",
-			"scheme-constraint-checker",
-			"json-exporter",
-		])
-			cpSync(join(dist, "skills", name), join(skills, name), { recursive: true });
+		const skills = installEngineeringSkills();
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
 		await turn(owner, start, call("scheme_start"), reply("Needs confirmation"));
@@ -271,6 +288,21 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		expect(requirementsDisplay).toBeTruthy();
 		await turn(owner, start, call("scheme_start"), reply("Still pending"));
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
+		const priorRequirements = projectSnapshot();
+		const requirementProgress = await turn(
+			owner,
+			"查看需求进度",
+			call("requirements_resume"),
+			reply("等待核对。"),
+		);
+		expect(output(requirementProgress.history, "requirements_resume")).toMatchObject({
+			reason: "required_user",
+			presentation_id: requirementsDisplay,
+		});
+		expect(requirementProgress.requirements?.displayed?.messageId).not.toBe(
+			requirementProgress.messages.at(-1)?.id,
+		);
+		expect(projectSnapshot()).toEqual(priorRequirements);
 		const redisplayed = await turn(
 			owner,
 			"请再展示需求",
@@ -278,6 +310,8 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			reply("已处理本轮请求。"),
 		);
 		expect(redisplayed.requirements?.displayed?.presentationId).toBe(requirementsDisplay);
+		expect(redisplayed.requirements?.displayed?.messageId).toBe(redisplayed.messages.at(-1)?.id);
+		expect(projectSnapshot()).toEqual(priorRequirements);
 		const confirmed = await turn(
 			owner,
 			"我确认当前展示的需求。",
@@ -293,6 +327,10 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			"current.json",
 		);
 		const confirmedRequirementsBytes = readFileSync(requirementsPointer);
+		const snapshot = JSON.parse(
+			readFileSync(join(cwd, JSON.parse(confirmedRequirementsBytes.toString()).path), "utf8"),
+		);
+		expect(readFileSync(join(cwd, snapshot.pair_ref.path), "utf8")).toContain('"normalized":2.0');
 		expect(baseline.receipt.committed).toBe(true);
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
 		const idOf = (role: string) =>
@@ -907,19 +945,12 @@ test.skipIf(!dist || process.platform === "win32")(
 	"fresh chat calculates, authorizes, recovers and selects through the real SDK session",
 	async () => {
 		if (!dist) throw new Error("Missing staged design-agent distribution");
-		const skills = join(root, "data", "skills");
-		for (const name of [
-			"requirements-workflow-host",
-			"scheme-generation-workflow-host",
-			"fbs-transformer",
-			"scheme-constraint-checker",
-			"json-exporter",
+		const skills = installEngineeringSkills(
 			"scheme-selection-workflow-host",
 			"freeze-evaluation-policy",
 			"evaluate-design-alternatives",
 			"decompose-solution-structure",
-		])
-			cpSync(join(dist, "skills", name), join(skills, name), { recursive: true });
+		);
 
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
@@ -949,7 +980,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			"-B",
 			"-c",
 			"import json,sys; sys.path.insert(0,sys.argv[1]); from test_handoff import _design; print(json.dumps(_design(json.loads(sys.argv[2]))))",
-			join(dist, "skills", "scheme-selection-workflow-host/scripts"),
+			join(skills, "scheme-selection-workflow-host/scripts"),
 			JSON.stringify(ids),
 		]);
 		if (fixture.exitCode !== 0) throw new Error(fixture.stderr.toString());
@@ -1748,16 +1779,7 @@ test.skipIf(!dist || process.platform === "win32")(
 	"ineligible over-limit candidate renders ineligible reasons and is rejected by scheme_authorize_selection",
 	async () => {
 		if (!dist) throw new Error("Missing staged design-agent distribution");
-		const skills = join(root, "data", "skills");
-		for (const name of [
-			"requirements-workflow-host",
-			"scheme-generation-workflow-host",
-			"fbs-transformer",
-			"scheme-constraint-checker",
-			"json-exporter",
-			"scheme-selection-workflow-host",
-		])
-			cpSync(join(dist, "skills", name), join(skills, name), { recursive: true });
+		const skills = installEngineeringSkills("scheme-selection-workflow-host");
 
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const power = "稳态输出机械功率不超过 15 W";
@@ -1785,7 +1807,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			"-B",
 			"-c",
 			"import json,sys; sys.path.insert(0,sys.argv[1]); from test_handoff import _design; print(json.dumps(_design(json.loads(sys.argv[2]))))",
-			join(dist, "skills", "scheme-selection-workflow-host/scripts"),
+			join(skills, "scheme-selection-workflow-host/scripts"),
 			JSON.stringify(ids),
 		]);
 		if (fixture.exitCode !== 0) throw new Error(fixture.stderr.toString());
@@ -1938,22 +1960,11 @@ test.skipIf(!dist || process.platform === "win32")(
 	45_000,
 );
 
-const mcpDist = process.env.DESIGN_MCP_TEST_DATA;
 test.skipIf(!mcpDist)(
 	"real exploration binds the settled preview, saves only the selected direction and restores it",
 	async () => {
 		if (!mcpDist) throw new Error("Missing distribution");
-		const skills = join(root, "data", "skills");
-		for (const name of [
-			"scheme-generation-workflow-host",
-			"scheme-constraint-checker",
-			"fbs-transformer",
-			"requirements-workflow-host",
-			"json-exporter",
-		])
-			cpSync(join(mcpDist, "skills", name), join(skills, name), { recursive: true });
-		for (const folder of ["design-mcp", "distribution"])
-			cpSync(join(mcpDist, folder), join(root, "data", folder), { recursive: true });
+		const skills = installEngineeringSkills();
 		const examples = join(mcpDist, "design-mcp/examples");
 		const preview = JSON.parse(readFileSync(join(examples, "preview.json"), "utf8"));
 		delete preview.prompt;
@@ -2297,6 +2308,48 @@ test.skipIf(!mcpDist)(
 		if (!producer) throw new Error("Missing saved generation session");
 		expect(formal.scheme?.sessionId).toBe(producer);
 		expect(formal.scheme?.state.kind).toBe("draft");
+	},
+	30000,
+);
+
+test.skipIf(!mcpDist)(
+	"real delivery retry uses the committed requirements without reconfirming",
+	async () => {
+		const skills = installEngineeringSkills();
+		const owner = (await createSession({ cwd, workspaceId: "worktree" })).sessionId;
+		const shown = await proposeRequirements(owner, goal, limit, 2, "mm", "位移不大于 2 mm");
+		const exporter = join(skills, "json-exporter/scripts/json_exporter.py");
+		const original = readFileSync(exporter);
+		writeFileSync(exporter, "raise SystemExit(1)");
+		const failed = await turn(
+			owner,
+			"我确认当前展示的需求。",
+			call("requirements_decide", {
+				presentation_id: shown.requirements?.displayed?.presentationId,
+				decision: "confirm",
+			}),
+			reply("仅交付失败"),
+		);
+		const result = output(failed.history, "requirements_decide");
+		expect(result).toMatchObject({
+			reason: "blocked",
+			confirmation: "committed",
+			delivery: { status: "failed" },
+		});
+		expect(result.retry_command).toBeUndefined();
+		expect(failed.requirements?.displayed).toBeUndefined();
+		writeFileSync(exporter, original);
+		const retry = await turn(
+			owner,
+			"请再给我刚才确认的基线 JSON。",
+			call("requirements_export", { path: null }),
+			reply("交付完成"),
+		);
+		const delivered = output(retry.history, "requirements_export");
+		const bytes = readFileSync(join(cwd, delivered.delivery.path));
+		expect(createHash("sha256").update(bytes).digest("hex")).toBe(delivered.delivery.sha256);
+		expect(JSON.parse(bytes.toString()).provenance.confirmation_receipt_ids).toHaveLength(1);
+		expect(delivered.delivery.content_digest).toBe(result.pair.content_digest);
 	},
 	30000,
 );

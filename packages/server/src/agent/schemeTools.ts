@@ -16,6 +16,7 @@ import {
 } from "./explorationTools";
 import { requirementsSkill } from "./requirementsTools";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { exactJson, parseWithExactNumbers } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
 export const schemeSkill = "scheme-generation-workflow-host";
@@ -280,21 +281,6 @@ type ReviewViewKind =
 	| z.infer<typeof reviewToolKind>;
 const viewLimit = 4 * 1024 * 1024;
 const object = z.looseObject({});
-const exactJson = JSON as typeof JSON & {
-	parse(
-		source: string,
-		revive: (key: string, value: unknown, context?: { source: string }) => unknown,
-	): unknown;
-	rawJSON(source: string): unknown;
-	isRawJSON(value: unknown): boolean;
-};
-
-export function parseWithExactNumbers(raw: string) {
-	return exactJson.parse(raw, (_key: string, value: unknown, context?: { source: string }) =>
-		typeof value === "number" && context ? exactJson.rawJSON(context.source) : value,
-	);
-}
-
 function sha(value: string | Uint8Array) {
 	return createHash("sha256").update(value).digest("hex");
 }

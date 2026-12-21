@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { dataDir } from "../persistence";
 import { runBounded } from "../subprocess";
-import { designService } from "./designMcp";
+import { designService, type RequirementsOperation } from "./designMcp";
 import { modelKeyEnvironmentNames } from "./modelConfiguration";
 import { type ToolGrant, toolEnvironment } from "./sdkTools";
 import { readAdmittedSkill, type SkillToolOptions } from "./skillTools";
@@ -125,7 +125,16 @@ export function createWorkflowHost(
 			return service.read(name, signal);
 		});
 	}
+	function requirements(
+		name: RequirementsOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
+		if (!service || !busy) throw new Error("Requirements must run inside an authorized workflow");
+		return service.requirements(name, args, signal);
+	}
 	return {
+		requirements,
 		grant,
 		assertActive,
 		perform,

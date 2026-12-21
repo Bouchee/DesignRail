@@ -1,13 +1,16 @@
-import { realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
-import { resolveWorktreeFile } from "../fs";
+import { readRegularFileBytes, resolveWorktreeFile } from "../fs";
+import type { RequirementsOperation } from "./designMcp";
 import { checkDesignPath } from "./designProtection";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { parseWithExactNumbers } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
 export const requirementsSkill = "requirements-workflow-host";
-const exporterSkill = "json-exporter";
+
 const sessionId = z.string().regex(/^session-[a-f0-9]{16}$/);
 const presentationId = z.string().regex(/^presentation-[a-f0-9]{32}$/);
 const targetId = z.string().regex(/^[a-z]+-[a-f0-9]{32}$/);
@@ -119,8 +122,38 @@ const presentation = z.looseObject({
 		issues: z.array(z.looseObject({ message: z.string() })),
 	}),
 });
+const deliveryProof = z.object({
+	status: z.enum(["created", "reused"]),
+	path: filePath,
+	bytes: z.number().int().positive(),
+	sha256: z.string().regex(/^[a-f0-9]{64}$/),
+	content_digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+});
+const blockedResult = z.object({
+	reason: z.literal("blocked"),
+	error: z.string().regex(/^[a-z0-9_]+$/iu),
+	session_id: sessionId.optional(),
+	confirmation: z.literal("committed").optional(),
+	delivery: z.object({ status: z.literal("failed"), path: filePath }).optional(),
+	pair: z
+		.object({ artifact_id: z.string(), revision: z.number().int(), content_digest: z.string() })
+		.optional(),
+	issues: z
+		.array(
+			z.object({
+				code: z.string().regex(/^[a-z0-9_]+$/iu),
+				path: z
+					.string()
+					.regex(/^[a-z0-9_./-]*$/iu)
+					.catch(""),
+			}),
+		)
+		.optional(),
+});
 const toolResult = z.looseObject({
-	reason: z.string().optional(),
+	reason: z
+		.enum(["required_user", "semantic_draft", "complete", "input_required", "blocked"])
+		.optional(),
 	session_id: sessionId.optional(),
 	presentation: presentation.optional(),
 });
@@ -346,24 +379,110 @@ export function createRequirementsTools(options: RequirementsOptions) {
 	const { host } = options;
 	const { grant, perform, installed } = host;
 
-	async function run(args: string[], signal?: AbortSignal): Promise<RunnerResult> {
+	async function run(
+		name: RequirementsOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	): Promise<RunnerResult> {
 		installed(requirementsSkill, [3, 0, 5]);
-		const output = await host.run(requirementsSkill, "requirements_runner.py", args, signal);
-		const result = (
-			args[0] === "read-view" && output.ok
-				? toolResult.extend({
-						text: z.string(),
-						next_offset: z.number().int().nonnegative(),
-						eof: z.boolean(),
-					})
-				: toolResult.extend({ reason: z.string() })
-		).safeParse(output.data);
-		if (!result.success || (!output.ok && result.data.reason !== "blocked"))
-			throw new Error("Requirements runner returned an invalid result");
-		const existing = options.binding();
-		if (result.data.session_id && existing && result.data.session_id !== existing.sessionId)
-			throw new Error("Requirements runner returned another session");
-		return result.data;
+		const { data } = await host.requirements(name, args, signal);
+		const parsed = toolResult.safeParse(data);
+		if (!parsed.success || (!parsed.data.reason && name !== "requirements_read_view"))
+			throw new Error("Invalid requirements result");
+		const result = parsed.data;
+		if (
+			result.session_id !== undefined &&
+			args.session_id !== undefined &&
+			result.session_id !== args.session_id
+		)
+			throw new Error("Requirements result belongs to another session");
+		if (result.reason === "blocked") {
+			const safe = blockedResult.safeParse(result);
+			if (!safe.success) throw new Error("Invalid requirements failure");
+			return safe.data;
+		}
+		if (!result.session_id) throw new Error("Missing requirements session");
+		if (result.reason === "required_user" && name !== "requirements_status" && !result.presentation)
+			throw new Error("Invalid requirements presentation");
+		if (
+			name === "requirements_export" ||
+			(name === "requirements_decide" && result.reason === "complete")
+		) {
+			const proof = deliveryProof.safeParse(result.delivery);
+			if (
+				result.reason !== "complete" ||
+				!proof.success ||
+				(args.export_path !== undefined && args.export_path !== proof.data.path)
+			)
+				throw new Error("Invalid requirements delivery");
+		}
+		delete result.read_command;
+		return result;
+	}
+
+	async function page(
+		sid: string,
+		path: string,
+		sha256: string,
+		offset: number,
+		signal?: AbortSignal,
+	) {
+		const result = await run(
+			"requirements_read_view",
+			{ session_id: sid, path, sha256, offset },
+			signal,
+		);
+		if (result.reason === "blocked") throw new Error("Requirements view unavailable");
+		const chunk = z
+			.looseObject({
+				text: z.string(),
+				offset: z.literal(offset),
+				sha256: z.literal(sha256),
+				bytes: z.number().int().nonnegative(),
+				next_offset: z.number().int().nonnegative(),
+				eof: z.boolean(),
+			})
+			.parse(result);
+		if (
+			chunk.next_offset !== offset + Buffer.byteLength(chunk.text) ||
+			chunk.next_offset > chunk.bytes ||
+			chunk.eof !== (chunk.next_offset === chunk.bytes) ||
+			(!chunk.eof && offset === chunk.next_offset)
+		)
+			throw new Error("Invalid requirements page");
+		return chunk;
+	}
+
+	async function redisplay(status: RunnerResult, sid: string, signal?: AbortSignal) {
+		const ref = z
+			.object({ path: filePath, sha256: z.string().regex(/^[a-f0-9]{64}$/) })
+			.parse(status.presentation_ref);
+		if (ref.path !== `.requirements/${sid}/presentations/${ref.sha256.slice(0, 32)}.json`)
+			throw new Error("Invalid requirements display reference");
+		const parts: string[] = [];
+		let offset = 0;
+		for (;;) {
+			const chunk = await page(sid, ref.path, ref.sha256, offset, signal);
+			if (chunk.bytes > 16 * 1024 * 1024) throw new Error("Requirements display too large");
+			parts.push(chunk.text);
+			if (chunk.eof) break;
+			offset = chunk.next_offset;
+		}
+		const text = parts.join("");
+		if (createHash("sha256").update(text).digest("hex") !== ref.sha256)
+			throw new Error("Invalid requirements display digest");
+		const shown = presentation.parse(JSON.parse(text));
+		const latest = await run("requirements_status", { session_id: sid }, signal);
+		if (
+			shown.presentation_id !== status.presentation_id ||
+			latest.presentation_id !== shown.presentation_id ||
+			latest.reason !== status.reason ||
+			!z
+				.object({ path: z.literal(ref.path), sha256: z.literal(ref.sha256) })
+				.safeParse(latest.presentation_ref).success
+		)
+			throw new Error("Requirements display changed");
+		return shown;
 	}
 
 	function bound() {
@@ -404,31 +523,41 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		const absolute = resolveWorktreeFile(grant.workspaceId, path);
 		const actual = realpathSync(absolute);
 		if (!statSync(actual).isFile()) throw new Error("The requirements source must be a file");
-		const first = relative(realpathSync(grant.cwd), actual).split(sep)[0]?.toLowerCase();
+		const root = realpathSync(grant.cwd);
+		const rel = relative(grant.cwd, absolute);
 		checkDesignPath(absolute);
-		if (first === "requirements-work")
+		if (
+			join(root, rel) !== actual ||
+			statSync(actual).nlink !== 1 ||
+			rel.split(sep)[0]?.toLowerCase() === "requirements-work"
+		)
 			throw new Error("Use the original source file, outside the requirements working records");
-		return absolute;
+		return rel.split(sep).join("/");
 	}
 
-	async function withInputFile(text: string, action: (path: string) => Promise<RunnerResult>) {
-		return host.withScratch(async (directory) => {
-			const input = `${directory}/input.json`;
-			writeFileSync(join(grant.cwd, input), text, { flag: "wx", mode: 0o600 });
-			return action(input);
-		});
+	function inlineObject(raw: string) {
+		try {
+			const value = parseWithExactNumbers(raw, (number, source) => {
+				// The MCP service reads decimal and exponent literals as binary64, but preserves integers.
+				if (!/[.eE]/u.test(source)) return;
+				const digits = (literal: string) =>
+					literal
+						.split(/[eE]/u, 1)[0]
+						?.replace(/[-.]/gu, "")
+						.replace(/^0+|0+$/gu, "");
+				if (!Number.isFinite(number) || digits(String(number)) !== digits(source))
+					throw new Error();
+			});
+			return z.looseObject({}).parse(value);
+		} catch {
+			throw new Error("Use a JSON object with losslessly transferable numbers");
+		}
 	}
 
 	function userText() {
 		const text = options.userText();
 		if (!text?.trim()) throw new Error("This operation needs the current user's own message");
 		return text;
-	}
-
-	function exporterRoot() {
-		host.script(exporterSkill, "json_exporter.py");
-		const { root } = installed(exporterSkill, [1, 1, 0]);
-		return root;
 	}
 
 	return [
@@ -459,37 +588,42 @@ export function createRequirementsTools(options: RequirementsOptions) {
 					)
 						throw new Error("Use requirements_decide for a requirements decision");
 					const binding = options.binding();
-					const args = binding
-						? ["prepare", "--session-id", binding.sessionId]
-						: ["prepare", "--new-session", "--exporter-root", exporterRoot()];
-					if (input.profile)
-						args.push(
-							"--profile",
-							relative(grant.cwd, inputPath(input.profile)).split(sep).join("/"),
-						);
-					if (input.segment_start !== undefined)
-						args.push("--segment-start", String(input.segment_start));
-					for (const id of input.requirement_ids ?? []) args.push("--requirement-id", id);
 					const sources = input.sources ?? [];
 					if (!sources.length && input.include_message === false)
 						throw new Error("Provide a source or include the current message");
-					const result = sources.length
-						? await withInputFile(
-								JSON.stringify([
-									...(input.include_message !== false ? [{ message }] : []),
-									...sources.map(({ path, extracted, revision }) => ({
-										source: inputPath(path),
-										...(extracted
-											? {
-													extracted: relative(grant.cwd, inputPath(extracted)).split(sep).join("/"),
-												}
-											: {}),
-										...(revision ? { revision: true } : {}),
-									})),
-								]),
-								(path) => run([...args, "--inputs", path], details?.signal),
-							)
-						: await run([...args, `--message-text=${message}`], details?.signal);
+					const args: Record<string, unknown> = binding
+						? { session_id: binding.sessionId }
+						: { new_session: true };
+					if (input.profile) {
+						const file = join(realpathSync(grant.cwd), inputPath(input.profile));
+						const profile = z
+							.strictObject({
+								field_catalog: z.array(z.unknown()),
+								assessment_profile: z.looseObject({}).nullable(),
+							})
+							.safeParse(
+								inlineObject(
+									new TextDecoder("utf-8", { fatal: true }).decode(
+										readRegularFileBytes(file, 1024 * 1024),
+									),
+								),
+							);
+						if (!profile.success) throw new Error("Invalid requirements profile");
+						args.profile = profile.data;
+					}
+					if (input.segment_start !== undefined) args.segment_start = input.segment_start;
+					if (input.requirement_ids?.length) args.requirement_id = input.requirement_ids;
+					if (sources.length)
+						args.inputs = [
+							...(input.include_message !== false ? [{ message }] : []),
+							...sources.map(({ path, extracted, revision }) => ({
+								source: inputPath(path),
+								...(extracted ? { extracted: inputPath(extracted) } : {}),
+								...(revision ? { revision: true } : {}),
+							})),
+						];
+					else args.message_text = message;
+					const result = await run("requirements_prepare", args, details?.signal);
 					if (result.reason === "semantic_draft" && result.session_id) {
 						options.saveBinding({ sessionId: result.session_id });
 						publish(result);
@@ -522,19 +656,10 @@ export function createRequirementsTools(options: RequirementsOptions) {
 						};
 					const { draft_json } = parsed.data;
 					const binding = bound();
-					const result = await withInputFile(draft_json, (path) =>
-						run(
-							[
-								"apply",
-								"--session-id",
-								binding.sessionId,
-								"--draft",
-								path,
-								"--exporter-root",
-								exporterRoot(),
-							],
-							details?.signal,
-						),
+					const result = await run(
+						"requirements_apply",
+						{ session_id: binding.sessionId, draft: inlineObject(draft_json) },
+						details?.signal,
 					);
 					if (result.reason !== "blocked") options.saveBinding({ sessionId: binding.sessionId });
 					const output = publish(result, details?.toolCall?.callId);
@@ -552,7 +677,7 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		tool({
 			name: "requirements_resume",
 			description:
-				"Inspect current requirements, pending review or delivery status with {}. Set redisplay=true only to append the current review again at the end of this turn.",
+				"Inspect requirements status with {}. Only an explicit request to resume the requirements draft can restore draft content. Set redisplay=true only to append the current review again at the end of this turn.",
 			strict: false,
 			parameters: optionalParameters(resumeInput),
 			errorFunction: null,
@@ -564,9 +689,24 @@ export function createRequirementsTools(options: RequirementsOptions) {
 							isError: true,
 							error: "查询进度请传 {}。重新展示需求核对时传布尔值 redisplay=true。",
 						};
-					const result = await run(["resume", "--session-id", bound().sessionId], details?.signal);
-					if (parsed.data.redisplay && result.presentation)
+					const sid = bound().sessionId;
+					const result = await run("requirements_status", { session_id: sid }, details?.signal);
+					if (
+						result.reason === "semantic_draft" &&
+						/^(?:请)?(?:恢复|继续)(?:当前)?需求草稿[。！!]?$/u.test(userText().trim())
+					) {
+						return publish(await run("requirements_resume", { session_id: sid }, details?.signal));
+					}
+					if (parsed.data.redisplay && result.reason === "required_user") {
+						if (
+							!/^(?:请)?(?:(?:重新|再)?(?:展示|显示|查看|看一下)(?:当前)?(?:待确认的)?(?:整版)?(?:需求)?(?:核对|清单|和来源)?|(?:please )?(?:show|redisplay) (?:the )?(?:current )?requirements)[。.!！]?$/iu.test(
+								userText().trim(),
+							)
+						)
+							throw new Error("Explicitly request a requirements redisplay");
+						result.presentation = await redisplay(result, sid, details?.signal);
 						return publish(result, details?.toolCall?.callId);
+					}
 					return result.reason === "blocked" ? { ...result, isError: true } : result;
 				}),
 		}),
@@ -582,20 +722,7 @@ export function createRequirementsTools(options: RequirementsOptions) {
 			errorFunction: null,
 			execute: ({ path, sha256, offset }, _context, details) =>
 				perform(details?.signal, async () => {
-					const result = await run(
-						[
-							"read-view",
-							"--session-id",
-							bound().sessionId,
-							`--path=${path}`,
-							"--sha256",
-							sha256,
-							"--offset",
-							String(offset),
-						],
-						details?.signal,
-					);
-					return result.reason === "blocked" ? { ...result, isError: true } : result;
+					return page(bound().sessionId, path, sha256, offset, details?.signal);
 				}),
 		}),
 		tool({
@@ -629,22 +756,16 @@ export function createRequirementsTools(options: RequirementsOptions) {
 							"This version was not the requirements presentation shown for this reply. Redisplay the current presentation before asking for a decision.",
 						);
 					const result = await run(
-						[
-							"decide",
-							"--session-id",
-							binding.sessionId,
-							"--presentation-id",
-							input.presentation_id,
-							"--decision",
-							decision.kind,
-							`--message-text=${message}`,
-							"--exporter-root",
-							exporterRoot(),
-							...decision.targets.flatMap((id) => [
-								decision.include ? "--include-target" : "--target-id",
-								id,
-							]),
-						],
+						"requirements_decide",
+						{
+							session_id: binding.sessionId,
+							presentation_id: input.presentation_id,
+							decision: decision.kind,
+							message_text: message,
+							...(decision.targets.length
+								? { [decision.include ? "include_target" : "target_id"]: decision.targets }
+								: {}),
+						},
 						details?.signal,
 					);
 					if (result.reason !== "blocked" || result.confirmation === "committed")
@@ -661,21 +782,37 @@ export function createRequirementsTools(options: RequirementsOptions) {
 			execute: ({ path }, _context, details) =>
 				perform(details?.signal, async () => {
 					const message = userText();
+					const request = message
+						.trim()
+						.replace(/[。.!！]$/u, "")
+						.trim();
+					if (path !== null && (!path.endsWith(".json") || !request.endsWith(path)))
+						throw new Error("Use the requested JSON destination");
+					const action = path
+						? request
+								.slice(0, -path.length)
+								.trim()
+								.replace(/(?:到|至|为| to| as)$/iu, "")
+								.trim()
+						: request;
+					if (
+						!/^(?:请)?(?:重新|再次|重试|再)?(?:导出|交付|验证交付|给我)(?:刚才确认的|当前|已确认的)?(?:需求基线|基线|需求)?(?:\s*JSON)?$|^(?:please )?(?:retry |re-?verify )?(?:export|delivery)(?: (?:the )?(?:requirements )?baseline)?(?: json)?$/iu.test(
+							action,
+						)
+					)
+						throw new Error("Request requirements export and its destination explicitly");
 					if (path) {
 						if (isAbsolute(path)) throw new Error("Use a path relative to the assigned worktree");
-						resolveWorktreeFile(grant.workspaceId, path);
+						checkDesignPath(resolveWorktreeFile(grant.workspaceId, path));
 					}
 					return publish(
 						await run(
-							[
-								"export",
-								"--session-id",
-								bound().sessionId,
-								`--message-text=${message}`,
-								"--exporter-root",
-								exporterRoot(),
-								...(path ? [`--export-path=${path}`] : []),
-							],
+							"requirements_export",
+							{
+								session_id: bound().sessionId,
+								message_text: message,
+								...(path ? { export_path: path } : {}),
+							},
 							details?.signal,
 						),
 					);

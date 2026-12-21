@@ -79,16 +79,16 @@ exercise a model, advanced tool registration or session recovery. It also checks
 forbid/stop precedence, denial/abort, question anchors, final snapshot and missing-stop failure.
 
 `requirements-agent.live.spec.ts` opens two product chats in the same disposable workspace.
-It installs the staged `requirements-workflow-host` and `json-exporter` in the isolated application's
-skills directory, then follows actual tool results and workspace bytes through a sourced display,
+It installs the MCP service, distribution manifest and required Skills in the isolated application, then follows actual tool results and workspace bytes through a sourced display,
 read-only progress, revision, stale and cross-chat confirmation, reattachment, baseline confirmation
 and export reuse. The brief and revision are fixed test inputs. The proof retains the visible
 transcript, artifact and receipt, source locators/hashes, and request accounting.
 
 Run with the existing protected `DESIGNRAIL_E2E_CONFIG`, an absolute
-`DESIGNRAIL_E2E_DESIGN_AGENT_DIST` created by design-agent's `distribution/stage.py`, and a new
+`DESIGNRAIL_E2E_DESIGN_AGENT_DIST` pointing to an installed design-agent MCP bundle with a working launcher, and a new
 disposable `DESIGNRAIL_REQUIREMENTS_LEDGER` path. Set `DESIGNRAIL_E2E_REQUIREMENTS_PYTHON`
-to an absolute Python 3.11+ executable when the hermetic test PATH does not already supply one.
+for the remaining scheme CLI checks only. Requirements use the installed service launcher.
+The Sandbox integration fixture receives its installed bundle through DESIGNRAIL_E2E_DESIGN_AGENT_DIST.
 
 ```sh
 bun run e2e:agent e2e/workflows/requirements-agent.live.spec.ts --retries=0

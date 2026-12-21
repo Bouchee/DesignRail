@@ -431,12 +431,16 @@ Its retained tests validate those rules; the current verified text-only model do
 
 An ordinary chat in a resource-trusted worktree can call the requirements tools when
 `requirements-workflow-host` (3.0.5 or later) is admitted from the user's DesignRail application Skill directory.
-The tool launches the installed Python workflow and uses the admitted companion `json-exporter`.
+Use the private engineering MCP connection for all six requirements tools. Check the
+installed capability list and each operation's readOnlyHint. Keep the write allowlist
+limited to prepare, apply, decide, export and explicit draft recovery. The service binds
+the exporter. Do not run the requirements CLI on service failure or replay an uncertain write.
+An interrupted new session without an ID cannot be attached by guessing.
 Project instructions and manual Skill aliases do not authorize execution of Python code.
 Sandbox, specialist and child agents do not receive the requirements host tools.
 
-The chat's atomic session record binds the Python session to its existing workspace ID and cwd. The
-tools pass caller-local paths and no model-supplied session IDs to the workflow. Python owns drafts,
+The chat's atomic session record binds the requirements session to its existing workspace ID and cwd. The
+tools pass caller-local paths and no model-supplied session IDs to the workflow. The service owns drafts,
 source records, the current presentation, and the final document/receipt and delivery. The host
 owns the source of current user text. A decision applies to the last assistant message with visible
 text in the immediately preceding turn. Trailing thinking or tool rows do not supersede a display.
@@ -445,7 +449,13 @@ The host renders the frozen requirements once and binds versioned short labels t
 Do not expose workflow IDs, character offsets or repeated additions in the review.
 Preserve meaningful source locators. A plain confirmation covers only pending ordinary requirements.
 Require explicit adoption for candidates and separate authorization for assumptions.
-Validate the preceding display and the runner's snapshot before recording any decision.
+A decision requires the preceding display and the current user message.
+Check the service session before accepting a result. Preserve exact JSON number literals.
+Use requirements_status for progress. Redisplay requires a verified presentation reference,
+UTF-8 byte pagination, a content digest check and a second status check.
+Only an explicit draft recovery may invoke requirements_resume. A committed baseline with
+failed delivery needs export only. Suppress private diagnostics and CLI retry commands.
+Generation and Sandbox selection still use their shared baseline reader pending their own migration.
 
 A progress query through requirements_resume or scheme_task_resume must not reissue a display
 or renew consent. Explicit redisplay uses redisplay=true. Keep impact findings separate from the
@@ -612,8 +622,8 @@ The workbench does not install or manage an engineering service interpreter.
 
 For installed integration tests, set DESIGN_MCP_TEST_DATA to an isolated MCP release root
 with a working launcher, distribution manifest and skills. Run designMcp.test.ts and the
-real exploration case in sdkScheme.test.ts. Set DESIGNRAIL_SCHEME_TEST_DIST separately
-to the standard release for the existing direct workflows, independent review and selection.
+installed cases in sdkScheme.test.ts. Set DESIGNRAIL_SCHEME_TEST_DIST separately
+to the standard release for independent review resources.
 Neither package alone covers both paths.
 
 ## Preserved MCP management

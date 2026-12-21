@@ -20,14 +20,25 @@ const schemas = {
 	}),
 };
 type ReadName = keyof typeof schemas;
+const requirementOperations = {
+	requirements_prepare: false,
+	requirements_apply: false,
+	requirements_status: true,
+	requirements_resume: false,
+	requirements_read_view: true,
+	requirements_decide: false,
+	requirements_export: false,
+};
+export type RequirementsOperation = keyof typeof requirementOperations;
+type Operation = ReadName | RequirementsOperation;
 const envelope = z.object({
 	content: z.tuple([z.object({ type: z.literal("text"), text: z.string() })]),
-	structuredContent: z.looseObject({ ok: z.boolean(), outcome_kind: z.string() }),
+	structuredContent: z.looseObject({ ok: z.boolean().optional(), outcome_kind: z.string() }),
 	isError: z.boolean().optional(),
 	structuredContentTruncated: z.literal(false).optional(),
 });
 
-export function decodeDesignResult(name: ReadName, result: unknown) {
+export function decodeDesignResult(name: Operation, result: unknown) {
 	const parsed = envelope.safeParse(result);
 	if (!parsed.success) throw new Error("Incomplete engineering MCP result");
 	const { content, structuredContent: data, isError } = parsed.data;
@@ -40,12 +51,30 @@ export function decodeDesignResult(name: ReadName, result: unknown) {
 		throw new Error("Invalid engineering MCP text");
 	}
 	if (!isDeepStrictEqual(decoded, data)) throw new Error("Inconsistent engineering MCP result");
-	if (isError || !data.ok || data.outcome_kind !== "ok") {
-		if (data.outcome_kind === "needs_resource")
-			throw new Error("Missing engineering MCP dependency");
-		throw new Error("Engineering MCP request failed");
+	if (Boolean(isError) !== (data.ok === false))
+		throw new Error("Inconsistent engineering MCP status");
+	if (data.outcome_kind === "needs_resource") throw new Error("Missing engineering MCP dependency");
+	if (name === "design_capabilities" || name === "scheme_draft_contract") {
+		if (!data.ok || data.outcome_kind !== "ok" || !schemas[name].safeParse(data).success)
+			throw new Error("Invalid engineering MCP contract");
+	} else if (data.outcome_kind === "blocked" && data.reason === "blocked" && data.ok === false) {
+		return { raw, data };
+	} else if (data.outcome_kind === "failed" && data.ok === false) {
+		const code = z
+			.object({ code: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/) })
+			.safeParse(data.error);
+		throw new Error(
+			code.success
+				? `Engineering MCP request failed: ${code.data.code}`
+				: "Engineering MCP request failed",
+		);
+	} else if (
+		isError ||
+		data.reason === "blocked" ||
+		data.outcome_kind !== (data.reason === "required_user" ? "needs_user" : "ok")
+	) {
+		throw new Error("Invalid requirements MCP outcome");
 	}
-	if (!schemas[name].safeParse(data).success) throw new Error("Invalid engineering MCP contract");
 	return { raw, data };
 }
 
@@ -72,7 +101,8 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 		closed = true;
 		await connection?.close();
 	}
-	async function read(name: ReadName, signal?: AbortSignal) {
+	let available: Set<string> | undefined;
+	async function call(name: Operation, args: Record<string, unknown>, signal?: AbortSignal) {
 		function check() {
 			assertActive(signal);
 			grant.signal.throwIfAborted();
@@ -108,14 +138,23 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 			check();
 			const tools = await current.connect();
 			check();
+			const readOnly =
+				name === "design_capabilities" ||
+				name === "scheme_draft_contract" ||
+				requirementOperations[name];
 			if (
-				!tools.some((t) => t.name === name && t.annotations?.readOnlyHint === true) ||
+				!tools.some((t) => t.name === name && t.annotations?.readOnlyHint === readOnly) ||
 				!current.server.callToolResult
 			)
-				throw new Error("Missing read-only engineering MCP tool");
-			const result = await current.server.callToolResult(name, {}, null, signal ? { signal } : {});
+				throw new Error("Missing or incompatible engineering MCP tool");
+			const result = await current.server.callToolResult(
+				name,
+				args,
+				null,
+				signal ? { signal } : {},
+			);
 			check();
-			return decodeDesignResult(name, result);
+			return result;
 		} catch (error) {
 			await close();
 			throw error;
@@ -123,5 +162,24 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 			signal?.removeEventListener("abort", abort);
 		}
 	}
-	return { read, close };
+	async function read(name: ReadName, signal?: AbortSignal) {
+		const value = decodeDesignResult(name, await call(name, {}, signal));
+		if (name === "design_capabilities")
+			available = new Set(schemas.design_capabilities.parse(value.data).available);
+		return value;
+	}
+	async function requirements(
+		name: RequirementsOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
+		if (!Object.hasOwn(requirementOperations, name))
+			throw new Error("Unknown requirements operation");
+		if (Buffer.byteLength(JSON.stringify(args)) > 1024 * 1024)
+			throw new Error("Engineering MCP request exceeds 1 MiB");
+		if (!available) await read("design_capabilities", signal);
+		if (!available?.has(name)) throw new Error("Missing engineering MCP dependency");
+		return decodeDesignResult(name, await call(name, args, signal));
+	}
+	return { read, requirements, close };
 }

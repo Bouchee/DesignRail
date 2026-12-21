@@ -8,12 +8,12 @@ import {
 	candidateRef,
 	type createSchemeWorkflow,
 	documentFingerprint,
-	parseWithExactNumbers,
 	receipt,
 	storedReference,
 } from "./schemeTools";
 import type { SelectionExecution } from "./selectionExecution";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { parseWithExactNumbers } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
 export const selectionSkill = "scheme-selection-workflow-host";

@@ -1,9 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-	cpSync,
 	existsSync,
-	mkdirSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
@@ -13,8 +11,9 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { expect, test } from "@playwright/test";
+import { installDesignMcp } from "../fixtures/designMcp";
 import { gitText } from "../fixtures/git";
-import { E2E_DATA_DIR, E2E_FAKE_BIN_DIR } from "../fixtures/paths";
+import { E2E_FAKE_BIN_DIR } from "../fixtures/paths";
 import { E2eWire } from "../fixtures/wire";
 import { driveTurn, openSeededSession, type WorkflowSession } from "./harness";
 
@@ -65,7 +64,7 @@ interface RequirementsDocument {
 		definition: { value: { normalized: unknown; unit: string | null } };
 		source_refs: { quote: string; locator: string }[];
 	}[];
-	document_manifests: { filename: string; content_sha256: string }[];
+	document_manifests: { filename: string; segments: { text: string }[] }[];
 	provenance: { export_request: { quote: string } };
 }
 
@@ -300,7 +299,10 @@ test(
 	{ tag: "@agent" },
 	async ({ page }, testInfo) => {
 		const dist = process.env.DESIGNRAIL_E2E_DESIGN_AGENT_DIST;
-		test.skip(!dist, "Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to a staged design-agent distribution");
+		test.skip(
+			!dist,
+			"Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to an installed design-agent MCP distribution",
+		);
 		const ledger = process.env.DESIGNRAIL_REQUIREMENTS_LEDGER;
 		if (!dist || !ledger)
 			throw new Error("The staged distribution and an isolated request ledger are required");
@@ -333,18 +335,7 @@ test(
 				symlinkSync(python, pythonLink, "file");
 				ownsPython = true;
 			}
-			const skills = join(E2E_DATA_DIR, "skills");
-			mkdirSync(skills, { recursive: true });
-			for (const name of SKILLS) {
-				const path = join(skills, name);
-				expect(existsSync(path)).toBe(false);
-				installed.push(path);
-				cpSync(join(dist, "skills", name), path, {
-					recursive: true,
-					force: false,
-					errorOnExist: true,
-				});
-			}
+			installDesignMcp(dist, SKILLS, installed);
 			const session = await openSeededSession(page, wire, (cwd) => {
 				writeFileSync(join(cwd, "design-brief.md"), BRIEF);
 			});
@@ -428,14 +419,13 @@ test(
 				"请用需求理解工作流梳理 design-brief.md 的概念设计需求。从任务书提取设计目标，并分别列出手推车的 80 kg 额定载荷和 600 mm 整车宽度上限。纸箱外形、质量、装卸方式及路线是已知使用条件，纸箱的长×宽×高要按原文完整保留为一项使用条件。简明列出各项在任务书中的来源，并等待我确认。验证计划留到后续。",
 			);
 			const reqApply = result<{
-				presentation: { presentation_id: string; baseline_version: number };
+				presentation_id: string;
+				baseline_version: number;
 			}>(extraction, "requirements_apply", "required_user").value;
 			expect(extraction.log.assistantTexts().at(-1)).toContain(
-				`### Requirements review · v${reqApply.presentation.baseline_version}`,
+				`### 需求核对（第 ${reqApply.baseline_version} 版）`,
 			);
-			expect(extraction.log.assistantTexts().at(-1)).toContain(
-				reqApply.presentation.presentation_id,
-			);
+			expect(extraction.log.assistantTexts().at(-1)).not.toContain(reqApply.presentation_id);
 			expect(extraction.log.assistantTexts().at(-1)).toContain("80 kg");
 			expect(extraction.log.assistantTexts().at(-1)).toContain("600 mm");
 			proof.requirementsSettlement = terminalApply(extraction, "requirements_apply");
@@ -474,8 +464,12 @@ test(
 					),
 				).toBe(true);
 			}
-			expect(baseline.document.document_manifests).toContainEqual(
-				expect.objectContaining({ filename: "design-brief.md", content_sha256: sha256(BRIEF) }),
+			const briefManifest = baseline.document.document_manifests.find(
+				(item) => item.filename === "design-brief.md",
+			);
+			if (!briefManifest) throw new Error("Missing brief manifest");
+			expect(sha256(briefManifest.segments.map((segment) => segment.text).join(""))).toBe(
+				sha256(BRIEF),
 			);
 			const baselineEvidence = testInfo.outputPath("confirmed-requirement-baseline.json");
 			const receiptEvidence = testInfo.outputPath("confirmed-requirement-receipt.json");

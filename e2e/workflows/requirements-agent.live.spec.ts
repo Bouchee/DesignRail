@@ -1,19 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-	cpSync,
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { installDesignMcp } from "../fixtures/designMcp";
 import { gitText } from "../fixtures/git";
-import { E2E_DATA_DIR, E2E_FAKE_BIN_DIR } from "../fixtures/paths";
+
 import { E2eWire } from "../fixtures/wire";
 import { driveTurn, type EventLog, openSeededSession, type WorkflowSession } from "./harness";
 
@@ -61,7 +52,7 @@ interface RunnerResult {
 			export_id: string;
 			baseline: { version: number };
 			requirements: Requirement[];
-			document_manifests: { filename: string; content_sha256: string }[];
+			document_manifests: { filename: string; segments: { text: string }[] }[];
 			provenance: { export_request: { quote: string }; confirmation_receipt_ids: string[] };
 		};
 		receipt: Record<string, unknown>;
@@ -180,17 +171,8 @@ function applyReceipt(log: EventLog) {
 	return { presentation_id: result.presentation_id, baseline_version: result.baseline_version };
 }
 
-function resumedReview(
-	log: EventLog,
-	receipt: ReturnType<typeof applyReceipt>,
-	redisplay: boolean,
-) {
-	const calls = log.toolCalls("requirements_resume");
-	if (redisplay) expect(calls.at(-1)?.args.redisplay).toBe(true);
-	else {
-		expect(calls.every((call) => call.args.redisplay !== true)).toBe(true);
-		expect(log.assistantTexts().join("\n")).not.toContain("### 需求核对");
-	}
+function resumedReview(log: EventLog, receipt: ReturnType<typeof applyReceipt>) {
+	expect(log.toolCalls("requirements_resume").at(-1)?.args.redisplay).toBe(true);
 	const { presentation } = resultOf(log, "requirements_resume", "required_user");
 	if (!presentation) throw new Error("Missing current requirements review");
 	expect(presentation).toMatchObject(receipt);
@@ -227,7 +209,7 @@ test(
 		const distribution = process.env.DESIGNRAIL_E2E_DESIGN_AGENT_DIST;
 		test.skip(
 			!distribution,
-			"Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to a staged design-agent distribution",
+			"Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to an installed design-agent MCP distribution",
 		);
 		if (!distribution) return;
 		test.setTimeout(660_000);
@@ -242,38 +224,9 @@ test(
 			revision: REVISION,
 		};
 		const installed: string[] = [];
-		const pythonName = process.platform === "win32" ? "python.exe" : "python3";
-		const pythonLink = join(E2E_FAKE_BIN_DIR, pythonName);
-		let installedPython = false;
 		let wire = await E2eWire.connect();
 		try {
-			const pythonExecutable = process.env.DESIGNRAIL_E2E_REQUIREMENTS_PYTHON;
-			if (pythonExecutable && !isAbsolute(pythonExecutable))
-				throw new Error("DESIGNRAIL_E2E_REQUIREMENTS_PYTHON must name an absolute executable");
-			const python = execFileSync(
-				pythonExecutable ?? pythonName,
-				[
-					"-c",
-					"import sys; assert sys.version_info >= (3, 11), 'Python 3.11+ required'; print(sys.executable)",
-				],
-				{ encoding: "utf8" },
-			).trim();
-			if (!existsSync(pythonLink)) {
-				symlinkSync(python, pythonLink, "file");
-				installedPython = true;
-			}
-			const skills = join(E2E_DATA_DIR, "skills");
-			mkdirSync(skills, { recursive: true });
-			for (const name of SKILLS) {
-				const path = join(skills, name);
-				expect(existsSync(path)).toBe(false);
-				installed.push(path);
-				cpSync(join(distribution, "skills", name), path, {
-					recursive: true,
-					force: false,
-					errorOnExist: true,
-				});
-			}
+			installDesignMcp(distribution, SKILLS, installed);
 			const session = await openSeededSession(page, wire, (cwd) => {
 				writeFileSync(join(cwd, "design-brief.md"), BRIEF);
 			});
@@ -349,7 +302,22 @@ test(
 			expect(baselineFiles()).toEqual([]);
 
 			const progress = await prompt(session, "progress", "当前需求处理到哪一步了？只说明进度。");
-			const initial = resumedReview(progress.log, first, false);
+			expect(
+				progress.log.toolCalls("requirements_resume").every((call) => call.args.redisplay !== true),
+			).toBe(true);
+			expect(progress.log.assistantTexts().join("\n")).not.toContain("### 需求核对");
+			const status = resultOf(progress.log, "requirements_resume", "required_user");
+			expect(status).toMatchObject(first);
+			expect(status.presentation).toBeUndefined();
+			const snapshot = JSON.parse(
+				readFileSync(join(session.cwd, JSON.parse(initialPointer).path), "utf8"),
+			);
+			const ref = snapshot.presentation_ref;
+			expect(status).toMatchObject({ presentation_ref: ref });
+			const bytes = readFileSync(join(session.cwd, ref.path));
+			expect(SHA256(bytes)).toBe(ref.sha256);
+			const initial: Presentation = JSON.parse(bytes.toString("utf8"));
+			expect(initial).toMatchObject(first);
 			expectFrozenDisplay(before.log, initial, 80, BRIEF);
 			expect(pointer()).toBe(initialPointer);
 
@@ -392,7 +360,7 @@ test(
 			proof.negativeEffects = { pointerHash: SHA256(pointer()), deliveryFiles: baselineFiles() };
 
 			const shownAgain = await prompt(session, "redisplay", "请再展示当前待确认的整版需求和来源。");
-			const revised = resumedReview(shownAgain.log, second, true);
+			const revised = resumedReview(shownAgain.log, second);
 			expectFrozenDisplay(revision.log, revised, 90, REVISION);
 			expectFrozenDisplay(shownAgain.log, revised, 90, REVISION);
 			expect(pointer()).toBe(revisedPointer);
@@ -426,8 +394,12 @@ test(
 				document_schema_version: "2.0",
 				provenance: { export_request: { quote: CONFIRM } },
 			});
-			expect(pair.document.document_manifests).toContainEqual(
-				expect.objectContaining({ filename: "design-brief.md", content_sha256: SHA256(BRIEF) }),
+			const briefManifest = pair.document.document_manifests.find(
+				(item) => item.filename === "design-brief.md",
+			);
+			if (!briefManifest) throw new Error("Missing brief manifest");
+			expect(SHA256(briefManifest.segments.map((segment) => segment.text).join(""))).toBe(
+				SHA256(BRIEF),
 			);
 			expect(pair.document.provenance.confirmation_receipt_ids).toHaveLength(1);
 			expect(pair.receipt).toMatchObject({
@@ -457,7 +429,7 @@ test(
 			wire.close();
 			proof.requestLedger = readFileSync(ledger, "utf8");
 			for (const path of installed) rmSync(path, { recursive: true, force: true });
-			if (installedPython) rmSync(pythonLink);
+
 			await testInfo.attach("requirements-agent-proof", {
 				contentType: "application/json",
 				body: Buffer.from(JSON.stringify(proof, null, 2)),

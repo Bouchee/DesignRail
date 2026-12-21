@@ -38,17 +38,12 @@ const p1 = `presentation-${"1".repeat(32)}`;
 const p2 = `presentation-${"2".repeat(32)}`;
 const prepare = {};
 
-const runner = `
+const service = `#!/usr/bin/env python3
+from hashlib import sha256
 from json import dumps, loads
 from pathlib import Path
-from sys import argv, exit
-command, *args = argv[1:]
-def option(key):
-    return args[args.index(key) + 1]
-with Path("runner-calls.jsonl").open("a", encoding="utf-8") as log:
-    log.write(dumps(argv[1:], ensure_ascii=False) + "\\n")
-state = Path("runner-fixture-presentation")
-presentation = state.read_text() if state.exists() else None
+from sys import stdin
+state = Path("fixture-presentation")
 def frozen():
     req = {"requirement_id": "requirement-" + "a" * 32, "status": "provisional",
            "definition": {"statement": "Frozen fixture requirement.", "conditions": ["With a fixed load"],
@@ -61,42 +56,80 @@ def frozen():
             "requirements": [req], "confirmable_ids": [req["requirement_id"]],
             "changes": [], "questions": [question], "candidates": [], "analysis_records": [],
             "assessment": {"findings": [], "issues": []}}
-result = {"session_id": "${sid}"}
-if command == "prepare":
-    result.update(reason="semantic_draft", draft_contract={
-        "properties":{"sources":{"$ref":"#/$defs/sourceClaims"},"value":{"$ref":"baseline.schema.json#/$defs/value"}},
-        "$defs":{"sourceClaims":{"type":"array","items":{"type":"object","properties":{"quote":{"type":"string"}}}}}},
-        value_contract={"type":"object","properties":{"unit":{"type":"string"}}})
-elif command == "apply":
-    assert option("--exporter-root").endswith("json-exporter")
-    draft = loads(Path(option("--draft")).read_text())
-    if draft.get("invalid_target"):
-        print(dumps({"reason":"blocked", "error":"question_target_invalid"}))
-        exit(3)
-    presentation = draft["test_presentation"]
-    state.write_text(presentation)
-    shown = frozen()
-    if draft.get("optional"):
-        cid="candidate-"+"b"*32
-        aid="analysis-"+"c"*32
-        shown.update(optional_decision_ids=[cid,aid],candidates=[dict(candidate_id=cid,status="provisional",statement="椭圆封头",decision_needed="请指定")],analysis_records=[dict(analysis_id=aid,review_status="pending",conclusion="待复核")])
-        shown["changes"]=[dict(action="add",requirement_id=req["requirement_id"],before=None,after=req) for req in shown["requirements"]]
-        shown["requirements"][0]["source_refs"].append(dict(locator="chars-0-91",quote="正文"))
-    if "assessment" in draft:
-        shown["assessment"] = draft["assessment"]
-    result.update(reason="required_user", presentation=shown)
-elif command == "resume":
-    result.update(reason="required_user", presentation=frozen())
-elif command == "decide":
-    assert option("--session-id") == "${sid}" and option("--presentation-id") == presentation
-    result.update(reason="complete")
-elif command == "read-view":
-    result.update(text="fixture page", next_offset=12, eof=True)
-else:
-    raise AssertionError(command)
-print(dumps(result))
-`;
+def run(command,args):
+    global presentation
+    with Path("mcp-calls.jsonl").open("a", encoding="utf-8") as log:
+        print(dumps([command,args], ensure_ascii=False),file=log)
+    raw = state.read_bytes() if state.exists() else b""
+    presentation = loads(raw)["presentation_id"] if raw else None
+    digest = sha256(raw).hexdigest()
+    ref = dict(path=f".requirements/${sid}/presentations/{digest[:32]}.json",sha256=digest)
+    result = {"session_id": "${sid}"}
+    if command == "prepare":
+        if Path("lost-start").exists(): raise SystemExit(0)
+        result.update(reason="semantic_draft", draft_contract={
+            "properties":{"sources":{"$ref":"#/$defs/sourceClaims"},"value":{"$ref":"baseline.schema.json#/$defs/value"}},
+            "$defs":{"sourceClaims":{"type":"array","items":{"type":"object","properties":{"quote":{"type":"string"}}}}}},
+            value_contract={"type":"object","properties":{"unit":{"type":"string"}}})
+    elif command == "apply":
+        assert "exporter_root" not in args
+        draft = args["draft"]
+        if draft.get("invalid_target"):
+            return dict(ok=False, reason="blocked", error="question_target_invalid")
+        presentation = draft["test_presentation"]
+        shown = frozen()
+        if draft.get("optional"):
+            cid="candidate-"+"b"*32
+            aid="analysis-"+"c"*32
+            shown.update(optional_decision_ids=[cid,aid],candidates=[dict(candidate_id=cid,status="provisional",statement="椭圆封头",decision_needed="请指定")],analysis_records=[dict(analysis_id=aid,review_status="pending",conclusion="待复核")])
+            shown["changes"]=[dict(action="add",requirement_id=req["requirement_id"],before=None,after=req) for req in shown["requirements"]]
+            shown["requirements"][0]["source_refs"].append(dict(locator="chars-0-91",quote="正文"))
+        if "assessment" in draft:
+            shown["assessment"] = draft["assessment"]
+        state.write_text(dumps(shown,ensure_ascii=False))
+        result.update(reason="required_user", presentation=shown)
+    elif command == "status":
+        if Path("committed").exists(): return dict(result,reason="complete",has_pair=True)
+        result.update(reason="required_user",presentation_id=presentation,has_presentation=True,presentation_ref=ref)
+    elif command == "read_view":
+        assert args["path"]==ref["path"] and args["sha256"]==digest
+        offset=args["offset"]
+        if Path("corrupt-page").exists(): raw=raw.replace(b"Frozen",b"Broken")
+        end=offset+len(raw[offset:].decode()[:350].encode())
+        result.update(text=raw[offset:end].decode(),offset=offset,next_offset=end,eof=end==len(raw),bytes=len(raw),sha256=digest)
+    elif command == "decide":
+        assert args["session_id"] == "${sid}" and args["presentation_id"] == presentation
+        if Path("lost-decision").exists():
+            Path("committed").touch()
+            raise SystemExit(0)
+        if Path("bad-complete").exists(): return dict(result,reason="complete")
+        result.update(reason="complete",confirmation="committed",delivery=dict(status="created",path="baseline.json",bytes=2,sha256="c"*64,content_digest="sha256:"+"a"*64))
+        if Path("delivery-fails").exists():
+            result.update(ok=False,reason="blocked",error="delivery_failed",delivery=dict(status="failed",path="baseline.json"),message="private-value",retry_command="/secret/runner.py")
+    elif command == "export":
+        result.update(reason="complete",delivery=dict(status="created",path=args["export_path"],bytes=2,sha256="c"*64,content_digest="sha256:"+"a"*64))
+    else:
+        raise AssertionError(command)
+    return result
 
+names=["design_capabilities"]+["requirements_"+n for n in ("prepare","apply","resume","read_view","status","decide","export")]
+for line in stdin:
+    msg=loads(line)
+    if "id" not in msg: continue
+    params=msg.get("params",{})
+    if msg["method"]=="initialize":
+        reply=dict(protocolVersion=params["protocolVersion"],capabilities=dict(tools={}),serverInfo=dict(name="test",version="1"))
+    elif msg["method"]=="tools/list":
+        reply=dict(tools=[dict(name=n,inputSchema=dict(type="object"),annotations=dict(readOnlyHint=n in ["design_capabilities","requirements_status","requirements_read_view"])) for n in names])
+    else:
+        name=params["name"]
+        data=dict(catalog_version="2.2.0",available=names,missing=[]) if name=="design_capabilities" else run(name.removeprefix("requirements_"),params["arguments"])
+        data.setdefault("ok",True)
+        data["outcome_kind"]="blocked" if not data["ok"] else "needs_user" if data.get("reason")=="required_user" else "ok"
+        reply=dict(content=[dict(type="text",text=dumps(data))],structuredContent=data,isError=not data["ok"])
+    print(dumps(dict(jsonrpc="2.0",id=msg["id"],result=reply)),flush=True)
+`;
+const runner = 'from pathlib import Path\nPath("unexpected-cli").touch()';
 let root: string, cwd: string;
 const settings = {
 	THINKRAIL_DATA_DIR: "",
@@ -155,6 +188,11 @@ function install(base: string, skill: string, script: string, content: string) {
 		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "3.5.0"}"\n---\nTest fixture\n`,
 	);
 	writeFileSync(join(dir, "scripts", script), content);
+	if (content === runner && base === join(root, "data", "skills")) {
+		const mcp = join(root, "data", "design-mcp");
+		mkdirSync(mcp, { recursive: true });
+		writeFileSync(join(mcp, "design-mcp"), service, { mode: 0o700 });
+	}
 }
 
 const done = (text: string) => modelResponse([assistantMessage(text)]);
@@ -168,8 +206,8 @@ function call(name: string, args: unknown) {
 const apply = (id: string) =>
 	call("apply", { draft_json: JSON.stringify({ test_presentation: id }) });
 const decide = (id: string) => call("decide", { presentation_id: id, decision: "confirm" });
-function executionLog(): string[][] {
-	const path = join(cwd, "runner-calls.jsonl");
+function executionLog(): [string, Record<string, unknown>][] {
+	const path = join(cwd, "mcp-calls.jsonl");
 	return existsSync(path)
 		? readFileSync(path, "utf8")
 				.trim()
@@ -327,7 +365,7 @@ test.skipIf(!Bun.which(process.platform === "win32" ? "python" : "python3"))(
 		disposeAllSessions();
 		expect(await ensureSessionAttached(owner, "worktree", cwd)).toBe(true);
 		await turn(owner, "我确认当前展示的需求。", decide(p2), done("Delivered"));
-		expect(executionLog().at(-1)).toContain("--message-text=我确认当前展示的需求。");
+		expect(executionLog().at(-1)?.[1].message_text).toBe("我确认当前展示的需求。");
 		expect(executionLog().filter(([name]) => name === "decide")).toHaveLength(1);
 
 		saveProjects([{ ...trustedProject(), resourceTrust: "untrusted" }]);
@@ -437,8 +475,8 @@ for (const stage of ["toolOutput", "finalOutput"]) {
 }
 
 for (const [reply, option] of [
-	["采纳候选2.1", "--target-id"],
-	["确认需求并采纳候选2.1", "--include-target"],
+	["采纳候选2.1", "target_id"],
+	["确认需求并采纳候选2.1", "include_target"],
 ] as const) {
 	test(`candidate selection ${reply}`, async () => {
 		const skills = join(root, "data", "skills");
@@ -460,9 +498,7 @@ for (const [reply, option] of [
 		expect(body).not.toMatch(/candidate-|analysis-|chars-0-91/);
 		expect(body.match(/Frozen fixture requirement/g)).toHaveLength(1);
 		await turn(sessionId, reply, decide(p1), done("已记录"));
-		const args = executionLog().at(-1) ?? [];
-		expect(args).toContain(option);
-		expect(args[args.indexOf(option) + 1]).toBe(`candidate-${"b".repeat(32)}`);
+		expect(executionLog().at(-1)?.[1][option]).toEqual([`candidate-${"b".repeat(32)}`]);
 	});
 }
 for (const reason of [
@@ -580,7 +616,9 @@ test("requirements reject task records and linked private attachments before sta
 		}),
 		done("已读取"),
 	);
-	expect(executionLog().map(([name]) => name)).toEqual(["prepare"]);
+	expect(executionLog()).toEqual([
+		["prepare", { new_session: true, inputs: [{ source: "brief.md" }] }],
+	]);
 });
 
 const preview = {
@@ -711,7 +749,7 @@ for (const text of [
 		expect(JSON.stringify(updated?.messages.at(-1))).toContain("启动转矩");
 		expect(updated?.requirements?.displayed?.presentationId).toBe(p2);
 		await turn(sessionId, "确认需求2.1", decide(p2), done("已记录"));
-		expect(executionLog().at(-1)).toContain(`requirement-${"a".repeat(32)}`);
+		expect(executionLog().at(-1)?.[1].target_id).toContain(`requirement-${"a".repeat(32)}`);
 	});
 }
 
@@ -777,8 +815,8 @@ test("omitted parameters use message text while invalid arguments never reach th
 		expect(executionLog()).toEqual([]);
 	}
 	await turn(sessionId, "设计搅拌罐", call("prepare", {}), done("已读取"));
-	expect(executionLog()[0]).toContain("--message-text=设计搅拌罐");
-	expect(executionLog()[0]).not.toContain("--segment-start");
+	expect(executionLog()[0]?.[1].message_text).toBe("设计搅拌罐");
+	expect(executionLog()[0]?.[1]).not.toHaveProperty("segment_start");
 	for (const next_action of ["null", "none", "scheme_save_direction", false]) {
 		await turn(
 			sessionId,
@@ -833,9 +871,9 @@ for (const approved of [false, true])
 		const decisions = executionLog().filter(([name]) => name === "decide");
 		expect(decisions).toHaveLength(approved ? 1 : 0);
 		if (approved) {
-			expect(decisions[0]).toContain("--message-text=行");
-			expect(decisions[0]).toContain(`requirement-${"a".repeat(32)}`);
-			expect(decisions[0]?.join(" ")).not.toContain("candidate-");
+			expect(decisions[0]?.[1].message_text).toBe("行");
+			expect(decisions[0]?.[1].target_id).toContain(`requirement-${"a".repeat(32)}`);
+			expect(JSON.stringify(decisions[0])).not.toContain("candidate-");
 		}
 	});
 
@@ -879,9 +917,11 @@ test("inspection never republishes or replaces a review, explicit redisplay bind
 	expect(JSON.stringify(inspected?.messages.at(-1))).not.toContain("### 需求核对");
 	await turn(sessionId, "再看一下", call("resume", { redisplay: "true" }), done("参数需修正。"));
 	expect(readSessionRecord(sessionId)?.requirements?.displayed).toEqual(initial);
-	expect(executionLog().filter(([cmd]) => cmd === "resume")).toHaveLength(2);
+	expect(executionLog().filter(([cmd]) => cmd === "status")).toHaveLength(2);
+	expect(executionLog().some(([cmd]) => cmd === "resume")).toBe(false);
 	await turn(sessionId, "重新展示", call("resume", { redisplay: true }), done("请再次核对。"));
 	const shown = readSessionRecord(sessionId);
+	expect(executionLog().filter(([cmd]) => cmd === "read_view").length).toBeGreaterThan(1);
 	expect(shown?.requirements?.displayed?.presentationId).toBe(p1);
 	expect(shown?.requirements?.displayed?.messageId).not.toBe(initial?.messageId);
 	expect(JSON.stringify(shown?.messages.at(-1))).toContain("### 需求核对");
@@ -904,4 +944,151 @@ test("read-view validation identifies fields without reflecting sensitive input"
 		}),
 	);
 	expect(executionLog()).toEqual([]);
+});
+
+test("delivery failure clears the approval and retries only the requested export", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(sessionId, "需求分析", call("prepare", {}), apply(p1), done("请确认。"));
+	writeFileSync(join(cwd, "delivery-fails"), "");
+	await turn(
+		sessionId,
+		"我确认当前展示的需求。",
+		decide(p1),
+		modelResponder(({ request }) => {
+			const feedback = JSON.stringify(request.input.at(-1));
+			expect(feedback).toContain("committed");
+			expect(feedback).toContain("delivery_failed");
+			expect(feedback).not.toMatch(/private-value|secret|retry_command/);
+			return done("交付未完成").response;
+		}),
+	);
+	expect(readSessionRecord(sessionId)?.requirements?.displayed).toBeUndefined();
+	await turn(sessionId, "进展如何？", call("export", { path: "other.json" }), done("尚未交付"));
+	await turn(
+		sessionId,
+		"请重新导出 baseline.json",
+		call("export", { path: "baseline.json" }),
+		done("完成"),
+	);
+	expect(executionLog().map(([name]) => name)).toEqual(["prepare", "apply", "decide", "export"]);
+	expect(executionLog().at(-1)?.[1]).toEqual({
+		message_text: "请重新导出 baseline.json",
+		session_id: sid,
+		export_path: "baseline.json",
+	});
+	expect(existsSync(join(cwd, "unexpected-cli"))).toBe(false);
+});
+
+test("missing MCP entry does not execute a local requirements runner", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	rmSync(join(root, "data", "design-mcp", "design-mcp"));
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(sessionId, "梳理需求", call("prepare", {}), done("请检查安装"));
+	expect(executionLog()).toEqual([]);
+	expect(readSessionRecord(sessionId)?.requirements).toBeUndefined();
+	expect(existsSync(join(cwd, "unexpected-cli"))).toBe(false);
+});
+
+test("profile input and draft precision checks run before any MCP mutation", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	const profile = "profile.json";
+	writeFileSync(join(cwd, profile), '{"secret":0.1234567890123456789}');
+	await turn(sessionId, "提取任务书", call("prepare", { profile }), done("请检查文件"));
+	expect(executionLog()).toEqual([]);
+	writeFileSync(join(cwd, profile), '{"field_catalog":[],"assessment_profile":null}');
+	await turn(sessionId, "提取任务书", call("prepare", { profile }), done("已读取"));
+	expect(executionLog()).toEqual([
+		[
+			"prepare",
+			{
+				profile: { field_catalog: [], assessment_profile: null },
+				new_session: true,
+				message_text: "提取任务书",
+			},
+		],
+	]);
+
+	await turn(
+		sessionId,
+		"记录变化",
+		call("apply", { draft_json: '{"power":0.1234567890123456789}' }),
+		done("请检查数值"),
+	);
+	expect(executionLog()).toHaveLength(1);
+	await turn(
+		sessionId,
+		"记录变化",
+		call("apply", { draft_json: `{"test_presentation":"${p1}","power":15.0}` }),
+		done("请核对。"),
+	);
+	expect(readFileSync(join(cwd, "mcp-calls.jsonl"), "utf8")).toContain('"power": 15.0');
+});
+
+test("corrupt frozen view cannot renew approval", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(sessionId, "提取需求", call("prepare", {}), apply(p1), done("请核对。"));
+	const prior = readSessionRecord(sessionId)?.requirements?.displayed;
+	expect(prior?.presentationId).toBe(p1);
+	writeFileSync(join(cwd, "corrupt-page"), "");
+	await turn(sessionId, "重新展示", call("resume", { redisplay: true }), done("无法显示。"));
+	expect(executionLog().some(([name]) => name === "read_view")).toBe(true);
+	expect(readSessionRecord(sessionId)?.requirements?.displayed).toEqual(prior);
+	await turn(sessionId, "我确认当前展示的需求。", decide(p1), done("需要重新展示。"));
+	expect(executionLog().some(([name]) => name === "decide")).toBe(false);
+});
+
+test("requirements disconnect never repeats a write or guesses a session", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	const flag = join(cwd, "lost-start");
+	writeFileSync(flag, "");
+	await turn(sessionId, "需求分析", call("prepare", {}), done("未收到结果"));
+	expect(readSessionRecord(sessionId)?.requirements).toBeUndefined();
+	expect(executionLog().map(([op]) => op)).toEqual(["prepare"]);
+	rmSync(flag);
+	await turn(sessionId, "新建需求", call("prepare", {}), apply(p1), done("请确认。"));
+	writeFileSync(join(cwd, "lost-decision"), "");
+	await turn(sessionId, "我确认当前展示的需求。", decide(p1), done("核实状态"));
+	await turn(sessionId, "查看进度", call("resume", {}), done("完成"));
+	expect(executionLog().map(([op]) => op)).toEqual([
+		"prepare",
+		"prepare",
+		"apply",
+		"decide",
+		"status",
+	]);
+	expect(existsSync(join(cwd, "committed"))).toBe(true);
+});
+
+test("incomplete results never replace the previous requirements binding", async () => {
+	const skills = join(root, "data", "skills");
+	install(skills, "requirements-workflow-host", "requirements_runner.py", runner);
+	install(skills, "json-exporter", "json_exporter.py", "");
+	const { sessionId } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(sessionId, "需求分析", call("prepare", {}), apply(p1), done("请确认。"));
+	const prior = readSessionRecord(sessionId)?.requirements;
+	writeFileSync(join(cwd, "bad-complete"), "");
+	await turn(
+		sessionId,
+		"我确认当前展示的需求。",
+		decide(p1),
+		modelResponder(({ request }) => {
+			expect(JSON.stringify(request.input.at(-1))).toContain("Invalid requirements");
+			return done("核对状态").response;
+		}),
+	);
+	expect(readSessionRecord(sessionId)?.requirements).toEqual(prior);
 });

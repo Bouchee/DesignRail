@@ -3,9 +3,9 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeDesignResult } from "./designMcp";
-import { parseWithExactNumbers } from "./schemeTools";
 import { admissionContextFor } from "./skillAdmission";
 import { createWorkflowHost } from "./workflowHost";
+import { parseWithExactNumbers } from "./workflowJson";
 
 test("engineering results require complete and consistent text and structured data", () => {
 	const text =
@@ -61,6 +61,14 @@ test.skipIf(!data)(
 			expect(caps.data.available).toContain("scheme_draft_contract");
 			const draft = await host.readDesign("scheme_draft_contract");
 			expect(draft.data.rules).toHaveLength(3);
+			await expect(
+				host.perform(undefined, () =>
+					host.requirements("requirements_prepare", {
+						new_session: true,
+						message_text: "测".repeat(350000),
+					}),
+				),
+			).rejects.toThrow("1 MiB");
 			expect(readdirSync(cwd)).toEqual([]);
 			const disabled = createWorkflowHost(grant, skills);
 			await expect(disabled.readDesign("design_capabilities")).rejects.toThrow("unavailable");
@@ -80,3 +88,42 @@ test.skipIf(!data)(
 		}
 	},
 );
+
+test("requirements responses distinguish pending approval, committed failures and broken envelopes", () => {
+	const packet = (data: Record<string, unknown>, isError = false) => ({
+		isError,
+		content: [{ type: "text", text: JSON.stringify(data) }],
+		structuredContent: data,
+	});
+	const pending = {
+		reason: "required_user",
+		outcome_kind: "needs_user",
+		session_id: "session-1234567890abcdef",
+	};
+	expect(decodeDesignResult("requirements_apply", packet(pending)).data).toEqual(pending);
+	const failure = {
+		ok: false,
+		reason: "blocked",
+		outcome_kind: "blocked",
+		confirmation: "committed",
+		delivery: { status: "failed" },
+		error: "io_error",
+	};
+	expect(decodeDesignResult("requirements_decide", packet(failure, true)).data).toEqual(failure);
+	for (const value of [
+		packet(pending, true),
+		packet({ ...pending, outcome_kind: "ok" }),
+		packet(failure),
+		packet({ ...failure, outcome_kind: "ok" }, true),
+		packet(
+			{
+				ok: false,
+				outcome_kind: "failed",
+				error: { code: "invalid_arguments", message: "private" },
+			},
+			true,
+		),
+	]) {
+		expect(() => decodeDesignResult("requirements_apply", value)).toThrow();
+	}
+});

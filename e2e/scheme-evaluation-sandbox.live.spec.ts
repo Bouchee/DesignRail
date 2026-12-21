@@ -1,7 +1,8 @@
-import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { resetApp } from "./fixtures/app";
+import { installDesignMcp } from "./fixtures/designMcp";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { E2eWire } from "./fixtures/wire";
 
@@ -22,21 +23,18 @@ test("a fresh chat calculates two candidates and commits a user choice through S
 	tag: "@agent",
 }, async () => {
 	test.setTimeout(600_000);
-	const distribution = process.env.DESIGNRAIL_SCHEME_TEST_DIST;
+	const distribution = process.env.DESIGNRAIL_E2E_DESIGN_AGENT_DIST;
 	if (!distribution)
-		throw new Error("Set DESIGNRAIL_SCHEME_TEST_DIST to the staged design-agent distribution.");
+		throw new Error(
+			"Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to the installed design-agent MCP distribution.",
+		);
 	await resetApp();
-	const skills = join(E2E_DATA_DIR, "skills");
+
 	const installed: string[] = [];
-	mkdirSync(skills, { recursive: true });
+
 	const wire = await E2eWire.connect();
 	try {
-		for (const name of skillNames) {
-			const path = join(skills, name);
-			mkdirSync(path);
-			installed.push(path);
-			cpSync(join(distribution, "skills", name), path, { recursive: true });
-		}
+		installDesignMcp(distribution, skillNames, installed);
 		const project = await wire.request("project.open", { path: E2E_FIXTURE_REPO });
 		await wire.request("project.setTrust", { id: project.id, trusted: true, resources: true });
 		const workspace = await wire.request("workspace.create", { projectId: project.id }, 30_000);
