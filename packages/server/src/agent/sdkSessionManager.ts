@@ -3406,7 +3406,9 @@ async function buildSessionAgent(
 					selectionInputs: schemeWorkflow.selectionInputs,
 				})
 			: [];
+	const specialistTools = host.specialistTools((skill) => admitted(false, skill, false));
 	const applicationTools = [
+		...specialistTools,
 		...requirementsTools,
 		...(nativeScheme && schemeWorkflow ? schemeWorkflow.tools : []),
 		...selectionTools,
@@ -3470,7 +3472,9 @@ async function buildSessionAgent(
 			...workspaceTools(
 				{
 					...toolGrant,
-					protectDesignState: Boolean(nativeRequirements || nativeScheme || nativeSelection),
+					protectDesignState: Boolean(
+						nativeRequirements || nativeScheme || nativeSelection || specialistTools.length,
+					),
 				},
 				sandboxSession,
 			),

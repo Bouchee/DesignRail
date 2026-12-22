@@ -68,7 +68,15 @@ const selectionOperations = {
 	selection_decide: false,
 };
 export type SelectionOperation = keyof typeof selectionOperations;
+const specialistOperations = {
+	agitator_calculate: true,
+	pressure_vessel_design: true,
+	catalog_query: true,
+	handbook_query: true,
+};
+export type SpecialistOperation = keyof typeof specialistOperations;
 const operations = {
+	...specialistOperations,
 	...schemeOperations,
 	design_capabilities: true,
 	scheme_draft_contract: true,
@@ -145,6 +153,40 @@ const envelope = z.object({
 	structuredContentTruncated: z.literal(false).optional(),
 });
 
+const specialistIssue = safeError.extend({
+	target_refs: z
+		.array(z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/))
+		.max(32)
+		.optional()
+		.catch(undefined),
+});
+const specialistFailure = z.object({
+	status: z.string().regex(/^[a-z_]{1,64}$/),
+	issue: specialistIssue.nullish(),
+	issues: z.array(specialistIssue).optional(),
+});
+function specialistResult(name: Operation, data: Record<string, unknown>) {
+	if (data.ok === false || data.outcome_kind !== "ok") {
+		const code = safeError.safeParse(data.error).data?.code;
+		throw new Error(
+			code ? `Engineering MCP request failed: ${code}` : "Engineering MCP request failed",
+		);
+	}
+	if (name === "catalog_query" || name === "handbook_query") {
+		if (data.status !== "ok" && data.status !== "not_found" && data.status !== "needs_input")
+			throw new Error("Invalid engineering query status");
+		return data;
+	}
+	const report = z.looseObject({ status: z.string() }).safeParse(data.report).data;
+	if (!data.ok || !report) throw new Error("Invalid engineering calculation report");
+	if (report.status === "complete" || report.status === "rework_required") {
+		return { report };
+	}
+	const failure = specialistFailure.safeParse(report).data;
+	if (!failure) throw new Error("Invalid engineering calculation status");
+	return { report: failure };
+}
+
 export function decodeDesignResult(name: Operation, result: unknown) {
 	const parsed = envelope.safeParse(result);
 	if (!parsed.success) throw new Error("Incomplete engineering MCP result");
@@ -161,6 +203,10 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 	if (Boolean(isError) !== (data.ok === false))
 		throw new Error("Inconsistent engineering MCP status");
 	if (data.outcome_kind === "needs_resource") throw new Error("Missing engineering MCP dependency");
+	if (Object.hasOwn(specialistOperations, name)) {
+		const safe = specialistResult(name, data);
+		return { raw: JSON.stringify(safe), data: safe };
+	}
 	if (name === "design_capabilities" || name === "scheme_draft_contract") {
 		if (!data.ok || data.outcome_kind !== "ok" || !schemas[name].safeParse(data).success)
 			throw new Error("Invalid engineering MCP contract");
@@ -399,7 +445,7 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 		return value;
 	}
 	async function invoke(
-		name: RequirementsOperation | ExplorationOperation | SchemeOperation,
+		name: RequirementsOperation | ExplorationOperation | SchemeOperation | SpecialistOperation,
 		args: Record<string, unknown>,
 		signal?: AbortSignal,
 	) {
@@ -438,7 +484,21 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 		if (!Object.hasOwn(schemeOperations, name)) throw new Error("Unknown formal scheme operation");
 		return invoke(name, args, signal);
 	}
-	return { read, requirements, exploration, scheme, close };
+	function specialist(
+		name: SpecialistOperation,
+		input: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
+		if (!Object.hasOwn(specialistOperations, name)) throw new Error("Unknown specialist operation");
+		if (
+			name === "catalog_query" &&
+			input.decision_responses !== undefined &&
+			(!Array.isArray(input.decision_responses) || input.decision_responses.length)
+		)
+			throw new Error("Catalog decisions require explicit user authorization");
+		return invoke(name, { input }, signal);
+	}
+	return { read, requirements, exploration, scheme, specialist, close };
 }
 
 export type SelectionCall = (

@@ -23,6 +23,13 @@ Test discovery with skills.test.ts and the displayed states with SkillsDialog.te
 Persist the project task binding independently of formal scheme and selection receipts.
 A preview does not grant permission to save, revise, confirm or export.
 
+In a trusted root project outside Sandbox, expose the admitted application skills through
+agitator_calculate, pressure_vessel_design, catalog_query and handbook_query. These read-only
+calls use the private design connection and require neither a baseline nor an FBS candidate.
+Check the operation declaration and capability on use. Preserve domain status and units.
+Reject model-supplied catalog decisions. A returned report never changes workflow state, grants approval or verifies a formal constraint.
+Keep batch writes and generic design MCP registration outside this surface.
+
 ## Responsibility
 
 Own DesignRail sessions, application transcript projection and one active OpenAI Agents SDK Runner per session. The SDK owns the model loop and tool dispatch. The host owns identity, workspace grants, durable records, interaction ownership and completion. There is one execution path for every launcher.

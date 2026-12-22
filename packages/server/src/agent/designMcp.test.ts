@@ -200,12 +200,35 @@ test("requirements responses distinguish pending approval, committed failures an
 	}
 });
 
-test("exploration distinguishes staged saves and bounds repair diagnostics", () => {
-	const packet = (data: Record<string, unknown>) => ({
-		structuredContent: data,
-		content: [{ type: "text", text: JSON.stringify(data) }],
-		isError: data.ok === false,
+const packet = (data: Record<string, unknown>) => ({
+	structuredContent: data,
+	content: [{ type: "text", text: JSON.stringify(data) }],
+	isError: data.ok === false,
+});
+
+test("specialist errors report domain status without private diagnostics", () => {
+	const issue = { code: "quantity_out_of_range", message: "/private/data/secret" };
+	const invalid = decodeDesignResult(
+		"pressure_vessel_design",
+		packet({ ok: true, outcome_kind: "ok", report: { status: "invalid_input", issue } }),
+	);
+	expect(invalid.data).toEqual({
+		report: { status: "invalid_input", issue: { code: issue.code } },
 	});
+	expect(invalid.raw).not.toContain(issue.message);
+	expect(() =>
+		decodeDesignResult(
+			"catalog_query",
+			packet({
+				ok: false,
+				outcome_kind: "failed",
+				error: { code: "catalog_unavailable", message: issue.message },
+			}),
+		),
+	).toThrow(/^Engineering MCP request failed: catalog_unavailable$/);
+});
+
+test("exploration distinguishes staged saves and bounds repair diagnostics", () => {
 	const partial = { ok: true, outcome_kind: "ok", saved: false, missing: ["draft"] };
 	expect(() => decodeDesignResult("scheme_save_direction", packet(partial))).toThrow();
 	const staged = { ...partial, saved: true, staged: true };
@@ -346,11 +369,6 @@ test("formal scheme results keep precise values and expose only verified repair 
 });
 
 test("selection admits frozen decisions and redacts failures from the private sandbox", () => {
-	const packet = (data: Record<string, unknown>) => ({
-		structuredContent: data,
-		content: [{ type: "text", text: JSON.stringify(data) }],
-		isError: data.ok === false,
-	});
 	const shown = { ok: true, reason: "required_user", outcome_kind: "needs_user" };
 	expect(decodeDesignResult("selection_status", packet(shown)).data).toEqual(shown);
 	expect(() =>

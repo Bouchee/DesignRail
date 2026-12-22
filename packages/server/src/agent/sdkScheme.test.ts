@@ -3119,3 +3119,171 @@ test.skipIf(!mcpDist)(
 	},
 	30000,
 );
+
+const specialists = [
+	"agitator_calculate",
+	"pressure_vessel_design",
+	"catalog_query",
+	"handbook_query",
+];
+
+test.skipIf(!mcpDist || !existsSync(join(mcpDist, "skills/calculate-agitator-design")))(
+	"trusted chats can recalculate and query independent specialists without starting a design workflow",
+	async () => {
+		const skills = installEngineeringSkills(
+			"calculate-agitator-design",
+			"pressure-vessel-design",
+			"design-knowledge-retriever",
+		);
+		const { sessionId: id } = await createSession({ cwd, workspaceId: "worktree" });
+		const vessel = JSON.parse(
+			readFileSync(
+				join(
+					skills,
+					"pressure-vessel-design/references/examples/ellipsoidal_head_pressure_capacity.json",
+				),
+				"utf8",
+			),
+		);
+		async function run(name: string, input: object) {
+			let value: unknown;
+			await turn(
+				id,
+				"独立试算或查询",
+				call(name, { input_json: JSON.stringify(input) }),
+				modelResponder(({ request }) => {
+					value = output(request.input, name);
+					return reply("已取得返回。");
+				}),
+			);
+			return value;
+		}
+		const torque = (speed_rpm?: number) => ({
+			schema_version: "1.0.0",
+			request_id: "d8-torque",
+			calculation: "connection_check",
+			inputs: {
+				connection_type: "split_sleeve_bolted",
+				layer_design_power_kw: 21,
+				speed_rpm,
+				impeller_diameter_mm: 1360,
+				through_bolt_present: false,
+				clamp_bolt_pair_count: 2,
+			},
+			policy: { precision: 6 },
+		});
+		for (const speed of [60, 90]) {
+			expect(await run("agitator_calculate", torque(speed))).toMatchObject({
+				report: {
+					status: "complete",
+					result_kind: "numerical_replay",
+					result: { torque: { unit: "N*m", value: expect.closeTo((9553 * 21) / speed, 5) } },
+				},
+			});
+		}
+		expect(await run("agitator_calculate", torque())).toMatchObject({
+			report: {
+				status: "needs_input",
+				issues: [{ code: "missing_input", target_refs: ["speed_rpm"] }],
+			},
+		});
+		expect(await run("pressure_vessel_design", vessel)).toMatchObject({
+			report: {
+				status: "complete",
+				results: { calculated_thickness_mm: expect.closeTo(4.753013, 5) },
+			},
+		});
+		vessel.parameters.calculation_pressure_mpa = 1.2;
+		expect(await run("pressure_vessel_design", vessel)).toMatchObject({
+			report: {
+				status: "complete",
+				results: { calculated_thickness_mm: expect.closeTo(4.072629, 5) },
+			},
+		});
+		vessel.parameters.calculation_pressure_mpa = -1;
+		expect(await run("pressure_vessel_design", vessel)).toMatchObject({
+			report: { status: "invalid_input" },
+		});
+		const query = { schema_version: "1.0", query_id: "D8", action: "discover", limit: 1 };
+		expect(
+			await run("catalog_query", {
+				...query,
+				query_text: "GB/T 150.2",
+				catalog_id: "engineering-catalog",
+				catalog_revision: "11",
+			}),
+		).toMatchObject({ status: "ok", tables: [{ table_id: "gb-t-150-2-2024.table-2" }] });
+		expect(await run("handbook_query", { ...query, query_text: "轴承" })).toMatchObject({
+			status: "ok",
+			tables: [{ caption_no: "表 7.3-6" }],
+		});
+		expect(
+			await run("handbook_query", { ...query, query_text: "D8-no-such-table-529834" }),
+		).toMatchObject({ status: "not_found" });
+		const unauthorized = await turn(
+			id,
+			"读取目录",
+			call("catalog_query", { input_json: JSON.stringify({ ...query, decision_responses: [{}] }) }),
+			reply("未授权。"),
+		);
+		expect(toolError(unauthorized, "catalog_query")).toContain(
+			"Catalog decisions require explicit user authorization",
+		);
+		const rejected = await turn(
+			id,
+			"读表",
+			call("handbook_query", {
+				input_json: JSON.stringify({ ...query, query_text: "轴承", path: "../unauthorized" }),
+			}),
+			reply("已拒绝。"),
+		);
+		const error = toolError(rejected, "handbook_query");
+		expect(error).toContain("invalid_request");
+		expect(error).not.toContain("../unauthorized");
+		expect(error).not.toContain(root);
+		expect(readdirSync(cwd)).toEqual([]);
+		expect(approvals).toEqual([]);
+		const preview = JSON.parse(
+			readFileSync(join(root, "data/design-mcp/examples/preview.json"), "utf8"),
+		);
+		delete preview.prompt;
+		await turn(id, "比较方向", call("scheme_preview", { preview }), reply("请核对。"));
+		await turn(
+			id,
+			"保存第二个方向",
+			call("scheme_save_direction", { select_index: 2 }),
+			reply("暂存"),
+		);
+		expect(existsSync(join(cwd, ".generation"))).toBe(true);
+		const before = projectSnapshot();
+		expect(await run("agitator_calculate", torque(90))).toMatchObject({
+			report: { status: "complete" },
+		});
+		expect(projectSnapshot()).toEqual(before);
+		saveProjects(
+			loadProjects().map((project) => ({ ...project, resourceTrust: "untrusted" as const })),
+		);
+		await turn(
+			id,
+			"检查未信任工作树",
+			modelResponder(({ request }) => {
+				expect(request.tools.filter((t) => specialists.includes(t.name))).toEqual([]);
+				return reply("未授权。");
+			}),
+		);
+	},
+	60000,
+);
+
+test.skipIf(!mcpDist)("uninstalled independent specialists are not advertised", async () => {
+	installEngineeringSkills();
+	const { sessionId: id } = await createSession({ cwd, workspaceId: "worktree" });
+	await turn(
+		id,
+		"检查当前工具",
+		modelResponder(({ request }) => {
+			expect(request.tools.filter((t) => specialists.includes(t.name))).toEqual([]);
+			return reply("已检查。");
+		}),
+	);
+});
