@@ -1210,9 +1210,9 @@ test.skipIf(!dist)(
 	30_000,
 );
 
-test.skipIf(!dist || process.platform === "win32")(
-	"fresh chat calculates, authorizes, recovers and selects through the real SDK session",
-	async () => {
+test.skipIf(!dist || process.platform === "win32").each(["real checker", "downstream fixture"])(
+	"fresh chat calculates through the SDK with %s",
+	async (source) => {
 		if (!dist) throw new Error("Missing staged design-agent distribution");
 		const skills = installEngineeringSkills(
 			"scheme-selection-workflow-host",
@@ -1221,6 +1221,21 @@ test.skipIf(!dist || process.platform === "win32")(
 			"decompose-solution-structure",
 		);
 
+		// Model an externally admitted pair only in this downstream recovery test's disposable copy.
+		if (source === "downstream fixture") {
+			writeFileSync(
+				join(skills, "scheme-constraint-checker/scripts/check_constraints.py"),
+				`import json,sys
+draft=json.load(open(sys.argv[2]))["design"]
+def row(c):
+    return dict(local_key=c["local_key"],eligibility="eligible",reasons=[],evidence_scope=[],
+        requirement_results=[dict(requirement_ref=r["requirement_ref"],target_ref=r["target_ref"],
+            status="satisfied",numeric_status="satisfied",evidence_status="verified",
+            conclusions=[],rationale="Synthetic downstream fixture") for r in c["requirement_checks"]])
+print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],candidate_checks=[row(c) for c in draft["candidates"]])))
+`,
+			);
+		}
 		const calls = traceEngineeringCalls("selection_start");
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
@@ -1511,13 +1526,32 @@ test.skipIf(!dist || process.platform === "win32")(
 			reply("已处理本轮请求。"),
 		);
 		const shown = output(record.history, "scheme_apply").presentation;
-		expect(
-			shown.design.candidate_eligibility.map((row: { eligible: boolean }) => row.eligible),
-		).toEqual([true, true]);
 		const chosenIds: string[] = shown.candidate_refs.map(
 			(row: { concept_scheme_id: string }) => row.concept_scheme_id,
 		);
-		expect(JSON.stringify(record.messages.at(-1))).toContain("优选资格：合格");
+		if (source === "real checker") {
+			expect(
+				shown.design.candidate_eligibility.map((row: { eligible: boolean }) => row.eligible),
+			).toEqual([false, false]);
+			const displayed = JSON.stringify(record.messages.at(-1));
+			expect(displayed).toContain("10 W · 数值满足限值 · 估算，未工程校核");
+			expect(displayed).toContain("条件未完备，暂不可授权");
+			const refused = await turn(
+				owner,
+				"授权两个候选进入优选",
+				call("scheme_authorize_selection", {
+					presentation_digest: shown.presentation_digest,
+					candidate_ids: chosenIds,
+				}),
+				reply("Blocked."),
+			);
+			expect(toolError(refused, "scheme_authorize_selection")).toContain(
+				"Only eligible candidates",
+			);
+			expect(calls()).not.toContain("scheme_decide");
+			return;
+		}
+		expect(JSON.stringify(record.messages.at(-1))).toContain("优选资格：可授权");
 		const reviewRoot = join(root, "data", "design-review-distribution");
 		for (const file of [
 			"design-review/agents-sdk.mjs",
@@ -1666,10 +1700,10 @@ test.skipIf(!dist || process.platform === "win32")(
 		const generatorMetadata = readFileSync(generatorSkill, "utf8");
 		writeFileSync(
 			generatorSkill,
-			generatorMetadata.replace('version: "5.0.0"', 'version: "3.2.0"'),
+			generatorMetadata.replace('version: "6.0.0"', 'version: "3.2.0"'),
 		);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Upgrade required."));
-		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 5.0.0");
+		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 6.0.0");
 		expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
 		writeFileSync(generatorSkill, generatorMetadata);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Exported review."));
@@ -2199,7 +2233,7 @@ test.skipIf(!dist || process.platform === "win32")(
 		if (fixture.exitCode !== 0) throw new Error(fixture.stderr.toString());
 		const { candidates, ...shared } = JSON.parse(fixture.stdout.toString());
 		shared.exit_reason = "completed";
-		shared.exit_detail = "候选一合规，候选二功率超限";
+		shared.exit_detail = "比较两项功率估算";
 		const [first, second] = candidates;
 		// Raise candidate 2 torque to 5 N·m (5 * 12 = 60 W > 15 W limit).
 		second.key_parameters[0].value = 5;
@@ -2213,7 +2247,7 @@ test.skipIf(!dist || process.platform === "win32")(
 				judgment: "better",
 				candidate_analysis_refs: ["A-power"],
 				reference_analysis_refs: ["A-power"],
-				rationale: "同工况下直接驱动的计算功率合规而减速驱动超限",
+				rationale: "同工况下直接驱动的估算功率更低",
 				actions: [
 					{
 						action: "retain",
@@ -2322,11 +2356,11 @@ test.skipIf(!dist || process.platform === "win32")(
 		const shown = output(record.history, "scheme_apply").presentation;
 		expect(
 			shown.design.candidate_eligibility.map((row: { eligible: boolean }) => row.eligible),
-		).toEqual([true, false]);
+		).toEqual([false, false]);
 		expect(shown.design.candidate_eligibility[1].reasons.length).toBeGreaterThan(0);
 		const displayed = JSON.stringify(record.messages.at(-1));
-		expect(displayed).toContain("优选资格：合格");
-		expect(displayed).toContain("优选资格：不合格");
+		expect(displayed).toContain("10 W · 数值满足限值 · 估算，未工程校核");
+		expect(displayed).toContain("60 W · 数值未满足限值 · 估算，未工程校核");
 		const candidateIds: string[] = shown.candidate_refs.map(
 			(row: { concept_scheme_id: string }) => row.concept_scheme_id,
 		);

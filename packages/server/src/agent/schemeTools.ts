@@ -153,6 +153,7 @@ const page = z.looseObject({
 });
 const unknown = z.looseObject({ unknown_id: id, statement: z.string(), next_action: z.string() });
 const candidate = z.looseObject({
+	local_key: id,
 	concept_scheme_id: id,
 	revision,
 	name: z.string(),
@@ -193,16 +194,56 @@ const design = z.looseObject({
 	exit_reason: z.string().nullable(),
 	exit_detail: z.string(),
 });
+const evidenceLabels = {
+	verified: "已核验",
+	estimate: "估算，未工程校核",
+	qualitative: "定性判断，未工程校核",
+	insufficient: "证据不足",
+	failed: "专项校核失败",
+	conflict: "证据冲突",
+} as const;
+const qualificationLabels = {
+	eligible: "可授权",
+	conditional: "条件未完备，暂不可授权",
+	blocked: "已阻断",
+} as const;
+const verdict = z.enum(["satisfied", "not_satisfied", "unknown"]);
+const checkSummary = z.looseObject({
+	status: z.enum(["reviewable", "incomplete"]),
+	completion_blockers: z.array(z.string()),
+	candidate_checks: z.array(
+		z.looseObject({
+			local_key: id,
+			eligibility: z.enum(["eligible", "conditional", "blocked"]),
+			requirement_results: z.array(
+				z.looseObject({
+					requirement_ref: id,
+					target_ref: id,
+					status: verdict,
+					numeric_status: verdict,
+					evidence_status: z.enum([
+						"verified",
+						"estimate",
+						"qualitative",
+						"insufficient",
+						"failed",
+						"conflict",
+					]),
+					conclusions: z.array(
+						z.looseObject({ value: z.number().nullable(), unit: z.string().nullable() }),
+					),
+				}),
+			),
+		}),
+	),
+});
 const presentation = z.looseObject({
+	check_report: checkSummary,
 	presentation_digest: digest,
 	purposes: z.array(z.enum(["review", "selection", "analysis"])),
 	revision,
 	candidate_refs: z.array(candidateRef).min(1),
 	design,
-});
-const checkSummary = z.looseObject({
-	status: z.enum(["reviewable", "incomplete"]),
-	completion_blockers: z.array(z.string()),
 });
 const reviewPair = z.looseObject({
 	document: design.extend({
@@ -233,7 +274,7 @@ const decisionContext = z.looseObject({
 	purposes: z.array(z.string()),
 });
 const snapshotSchema = z.looseObject({
-	format: z.literal(4),
+	format: z.literal(5),
 	session_id: sessionId,
 	run_id: id,
 	revision,
@@ -269,7 +310,7 @@ const calculation = z.union([
 	calculationBody.extend({ candidate_id: id, candidate_revision: revision }),
 ]);
 const reviewSnapshot = z.looseObject({
-	format: z.literal(4),
+	format: z.literal(5),
 	session_id: sessionId,
 	run_id: id,
 	revision,
@@ -320,17 +361,45 @@ function renderScheme(show: z.infer<typeof presentation>, base: z.infer<typeof u
 		const eligibility = show.design.candidate_eligibility.find(
 			(row) => row.concept_scheme_id === item.concept_scheme_id && row.revision === item.revision,
 		);
-		if (!eligibility) throw new Error("Missing frozen candidate eligibility");
+		const assessment = show.check_report.candidate_checks.find(
+			(row) => row.local_key === item.local_key,
+		);
+		if (
+			!eligibility ||
+			!assessment ||
+			eligibility.eligible !== (assessment.eligibility === "eligible")
+		)
+			throw new Error("Inconsistent frozen candidate eligibility");
 		rows.push(
 			"",
 			`**候选 ${index + 1} · ${inline(item.name)}**`,
 			inline(item.operating_principle),
-			eligibility.eligible ? "优选资格：合格" : "优选资格：不合格",
+			`优选资格：${qualificationLabels[assessment.eligibility]}`,
 		);
-		for (const check of item.requirement_checks)
-			rows.push(
-				`- ${check.status === "satisfied" ? "满足" : check.status === "not_satisfied" ? "未满足" : "待核实"}：${inline(check.rationale)}`,
+		for (const check of assessment.requirement_results) {
+			const values = check.conclusions.flatMap(({ value, unit }) =>
+				value === null
+					? []
+					: [
+							`${Number.isInteger(value) && !Number.isSafeInteger(value) ? "详见原始数值" : value} ${inline(unit ?? "")}`.trim(),
+						],
 			);
+			const comparison =
+				check.numeric_status === "unknown"
+					? ""
+					: check.numeric_status === "satisfied"
+						? "数值满足限值"
+						: "数值未满足限值";
+			const judgment =
+				check.status === "satisfied"
+					? "满足"
+					: check.status === "not_satisfied"
+						? "未满足"
+						: "待核实";
+			rows.push(
+				`- ${[inline(check.target_ref), ...new Set(values), comparison, evidenceLabels[check.evidence_status], `要求核对：${judgment}`].filter(Boolean).join(" · ")}`,
+			);
+		}
 		for (const unknown of item.unknowns)
 			rows.push(`- 待核实：${inline(unknown.statement)}。下一步：${inline(unknown.next_action)}`);
 	}
@@ -361,7 +430,7 @@ const fieldAdvice: Record<string, string> = {
 	analyses:
 		"Use [] if no analysis has been performed. Analysis inputs refer to parameter:<id>, assumption:<id>, or a real source locator.",
 	requirement_checks:
-		"Reference a target and its source requirement ID. Copy its conditions exactly. If unverified, use unknown with analysis_refs: [] and record a candidate-scoped unknown.",
+		"Reference a target and its source requirement ID. Copy its conditions exactly. Retain applicable analysis references for estimates. If no analysis matches, use unknown with analysis_refs: [] and record the gap.",
 	unknowns:
 		"Keep candidate-local unknowns with their candidate and give each a next verification action. Shared unknowns apply across the design; use [] when there are none.",
 };
@@ -736,7 +805,7 @@ export function createSchemeWorkflow(options: Options) {
 			throw new Error("The stored requirements are not the submitted scheme's requirements.");
 		const baselineFingerprint = documentFingerprint(parseWithExactNumbers(base.raw));
 		const published = await frozen("presentations", snapshot.presentation_ref);
-		const shown = presentation.extend({ check_report: checkSummary }).parse(published.value);
+		const shown = presentation.parse(published.value);
 		if (
 			shown.presentation_digest !== state.presentationDigest ||
 			!isDeepStrictEqual(shown.candidate_refs, pair.document.confirmation.candidate_refs)

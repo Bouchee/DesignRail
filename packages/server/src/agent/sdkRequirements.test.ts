@@ -213,7 +213,7 @@ function install(base: string, skill: string, script: string, content: string) {
 	mkdirSync(join(dir, "scripts"), { recursive: true });
 	writeFileSync(
 		join(dir, "SKILL.md"),
-		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "5.0.0"}"\n---\nTest fixture\n`,
+		`---\nname: ${skill}\ndescription: Test skill\nmetadata:\n  version: "${skill === "requirements-workflow-host" ? "3.0.5" : skill === "json-exporter" ? "1.1.0" : "6.0.0"}"\n---\nTest fixture\n`,
 	);
 	writeFileSync(join(dir, "scripts", script), content);
 	if (content === runner && base === join(root, "data", "skills")) {

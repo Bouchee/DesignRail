@@ -13,7 +13,7 @@ const hosts = new Map<string, { minimum: Minimum; dependencies: string[] }>([
 	[
 		"scheme-generation-workflow-host",
 		{
-			minimum: [5, 0, 0],
+			minimum: [6, 0, 0],
 			dependencies: ["fbs-transformer", "scheme-constraint-checker"],
 		},
 	],
@@ -33,7 +33,7 @@ const hosts = new Map<string, { minimum: Minimum; dependencies: string[] }>([
 const dependencies = new Map<string, { version: Minimum; scripts: string[] }>([
 	["json-exporter", { version: [1, 1, 0], scripts: ["json_exporter.py"] }],
 	["fbs-transformer", { version: [2, 2, 0], scripts: ["design_semantics.py"] }],
-	["scheme-constraint-checker", { version: [2, 2, 0], scripts: ["check_constraints.py"] }],
+	["scheme-constraint-checker", { version: [3, 0, 0], scripts: ["check_constraints.py"] }],
 	["freeze-evaluation-policy", { version: [1, 0, 0], scripts: ["freeze_evaluation_policy.py"] }],
 	[
 		"evaluate-design-alternatives",

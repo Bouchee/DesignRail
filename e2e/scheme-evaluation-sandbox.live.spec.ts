@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { resetApp } from "./fixtures/app";
@@ -20,7 +20,7 @@ const skillNames = [
 ];
 const digest = /^sha256:[a-f0-9]{64}$/;
 
-test("a fresh chat calculates two candidates and commits a user choice through Sandbox", {
+test("a fresh chat keeps estimates out of selection and admits only qualified choices through Sandbox", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(600_000);
@@ -34,7 +34,7 @@ test("a fresh chat calculates two candidates and commits a user choice through S
 	const wire = await E2eWire.connect();
 	try {
 		installDesignMcp(distribution, skillNames, installed);
-		const { workspaceId, sessionId } = await openSeededSession(page, wire, seedDesignProject);
+		const { workspaceId, sessionId, cwd } = await openSeededSession(page, wire, seedDesignProject);
 		const skillsState = await wire.request("skills.state", { workspaceId });
 		assertDesignSkillsReady(skillsState, [
 			"requirements-workflow-host",
@@ -95,14 +95,45 @@ test("a fresh chat calculates two candidates and commits a user choice through S
 				presentation_digest: string;
 				candidate_refs: { concept_scheme_id: string }[];
 				design: { candidate_eligibility: { eligible: boolean }[] };
+				check_report: {
+					candidate_checks: {
+						eligibility: string;
+						requirement_results: {
+							evidence_status: string;
+							numeric_status: string;
+							status: string;
+						}[];
+					}[];
+				};
 			};
 		};
 		expect(frozen.presentation_digest).toMatch(digest);
 		expect(frozen.candidate_refs).toHaveLength(2);
-		expect(frozen.design.candidate_eligibility.map(({ eligible }) => eligible)).toEqual([
-			true,
-			true,
-		]);
+		const conditional = frozen.check_report.candidate_checks.every(
+			(row) => row.eligibility === "conditional",
+		);
+		expect(frozen.check_report.candidate_checks).toHaveLength(2);
+		expect(frozen.design.candidate_eligibility.map(({ eligible }) => eligible)).toEqual(
+			conditional ? [false, false] : [true, true],
+		);
+		if (conditional) {
+			for (const row of frozen.check_report.candidate_checks) {
+				expect(row.requirement_results.length).toBeGreaterThan(0);
+				for (const check of row.requirement_results)
+					expect(check).toMatchObject({
+						status: "unknown",
+						numeric_status: "satisfied",
+						evidence_status: "estimate",
+					});
+			}
+			expect(review(designed)).toContain("估算，未工程校核");
+		} else {
+			for (const row of frozen.check_report.candidate_checks) {
+				expect(row.eligibility).toBe("eligible");
+				expect(row.requirement_results.length).toBeGreaterThan(0);
+				for (const check of row.requirement_results) expect(check.evidence_status).toBe("verified");
+			}
+		}
 		expect(
 			designed.filter(
 				(item) =>
@@ -124,16 +155,31 @@ test("a fresh chat calculates two candidates and commits a user choice through S
 			candidate_refs: frozen.candidate_refs,
 		});
 		expect(review(redisplay)).toBe(review(designed));
-		result(
-			await send(
-				`我授权候选 ${ids.join("、")} 进入优选`,
-				allowOnce("scheme_authorize_selection", {
-					presentation_digest: frozen.presentation_digest,
-					candidate_ids: ids,
-				}),
-			),
-			"scheme_authorize_selection",
+		const attempted = await send(
+			`我授权候选 ${ids.join("、")} 进入优选`,
+			allowOnce("scheme_authorize_selection", {
+				presentation_digest: frozen.presentation_digest,
+				candidate_ids: ids,
+			}),
 		);
+		if (conditional) {
+			expect(result(redisplay, "scheme_status")).toMatchObject({ eligible_candidate_refs: [] });
+			expect(
+				attempted.some(
+					(item) =>
+						item.role === "toolResult" &&
+						item.toolName === "scheme_authorize_selection" &&
+						!item.isError,
+				),
+			).toBe(false);
+			const chat = JSON.parse(
+				readFileSync(join(E2E_DATA_DIR, "sessions", `${sessionId}.json`), "utf8"),
+			);
+			expect(chat.scheme.state.selection).toBeUndefined();
+			expect(existsSync(join(cwd, ".selection"))).toBe(false);
+			return;
+		}
+		result(attempted, "scheme_authorize_selection");
 		await wire.request("session.setSandbox", { sessionId, enabled: true });
 		result(await send("开始方案优选", allowOnce("selection_start", {})), "selection_start");
 		const proposed = await send(

@@ -546,7 +546,7 @@ Opening the chat never starts a new review.
 
 ## Project exploration
 
-Require generation Host 5.0.0 or later in the admitted application package.
+Require generation Host 6.0.0 or later in the admitted application package.
 Use the private MCP connection for exploration and for the task binding before formal revision.
 Verify the bound requirements and generation sessions before starting the formal handoff.
 Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only among exploration operations.
@@ -585,7 +585,7 @@ Check each page against its session, byte offset, length and hash.
 For operations requiring the full confirmed pair, verify requirements_resume against the current pointer and status.
 Preserve exact numbers from the text result. Use scheme_revise for a new version of the same baseline.
 For an independent baseline, start a fresh session and verify both producers with scheme_task_bind before switching chats' bindings.
-Before scheme_start, require scheme_tasks.persistence_ready from generation host 5.0.0 or later.
+Before scheme_start, require scheme_tasks.persistence_ready from generation host 6.0.0 or later.
 A false or missing flag stops creation before any generation session exists. Never edit the project Git rules automatically.
 Never replay an uncertain start. An unbound session is absent from scheme_tasks.
 Map review and selection authorization to distinct scheme_decide purposes.
@@ -620,6 +620,8 @@ DesignRail binds the scheme session and run to the upstream baseline and latest 
 an open draft advances pointer, draft binding and staged progress together. A reused calculation
 can return its result against the unchanged binding. Evidence must still be incorporated by the
 author and checked by the generator on apply.
+
+Read generation snapshot format 5 and checker 3.0.0. Show the frozen numerical comparison separately from engineering evidence. Conditional and blocked candidates cannot be authorized. Keep adoption outside workbench tool permissions.
 
 A finished apply freezes candidate versions, eligibility and reasons and publishes the same
 presentation through the guarded assistant transcript. Require the settled display and a matching approval
