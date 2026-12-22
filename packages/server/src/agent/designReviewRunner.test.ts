@@ -38,7 +38,7 @@ test("review distribution rejects stale catalogs before import", async () => {
 		const manifest = join(root, "distribution", "active-skills.json");
 		writeFileSync(manifest, JSON.stringify({ catalog_version: "2.4.0", skills: [] }));
 		expect(() => reviewRoot(root)).toThrow("Invalid installed design review distribution");
-		writeFileSync(manifest, JSON.stringify({ catalog_version: "2.5.0", skills: [] }));
+		writeFileSync(manifest, JSON.stringify({ catalog_version: "2.6.0", skills: [] }));
 		expect(reviewRoot(root)).toBe(root);
 	} finally {
 		rmSync(root, { recursive: true, force: true });

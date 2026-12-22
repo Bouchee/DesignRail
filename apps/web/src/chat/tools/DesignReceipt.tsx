@@ -84,6 +84,7 @@ export function DesignReceipt({ toolName, result, status }: ToolRenderProps) {
 		if (data.confirmation === "committed" && data.impact === "failed")
 			return t("chat.design.impactFailed");
 		if (failed) return t("chat.design.error");
+		if (data.selection_scope === "conditional") return t("chat.design.conditional");
 		if (data.saved === true) return t("chat.design.saved");
 		if (data.saved === false && toolName === "scheme_save_direction")
 			return t("chat.design.incomplete");

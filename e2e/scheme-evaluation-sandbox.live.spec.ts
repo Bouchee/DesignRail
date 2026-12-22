@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { resetApp } from "./fixtures/app";
@@ -34,7 +34,7 @@ test("a fresh chat keeps estimates out of selection and admits only qualified ch
 	const wire = await E2eWire.connect();
 	try {
 		installDesignMcp(distribution, skillNames, installed);
-		const { workspaceId, sessionId, cwd } = await openSeededSession(page, wire, seedDesignProject);
+		const { workspaceId, sessionId } = await openSeededSession(page, wire, seedDesignProject);
 		const skillsState = await wire.request("skills.state", { workspaceId });
 		assertDesignSkillsReady(skillsState, [
 			"requirements-workflow-host",
@@ -94,7 +94,7 @@ test("a fresh chat keeps estimates out of selection and admits only qualified ch
 			presentation: {
 				presentation_digest: string;
 				candidate_refs: { concept_scheme_id: string }[];
-				design: { candidate_eligibility: { eligible: boolean }[] };
+				design: { candidate_eligibility: { status: string }[] };
 				check_report: {
 					candidate_checks: {
 						eligibility: string;
@@ -113,8 +113,8 @@ test("a fresh chat keeps estimates out of selection and admits only qualified ch
 			(row) => row.eligibility === "conditional",
 		);
 		expect(frozen.check_report.candidate_checks).toHaveLength(2);
-		expect(frozen.design.candidate_eligibility.map(({ eligible }) => eligible)).toEqual(
-			conditional ? [false, false] : [true, true],
+		expect(frozen.design.candidate_eligibility.map(({ status }) => status)).toEqual(
+			conditional ? ["conditional", "conditional"] : ["eligible", "eligible"],
 		);
 		if (conditional) {
 			for (const row of frozen.check_report.candidate_checks) {
@@ -162,23 +162,9 @@ test("a fresh chat keeps estimates out of selection and admits only qualified ch
 				candidate_ids: ids,
 			}),
 		);
-		if (conditional) {
-			expect(result(redisplay, "scheme_status")).toMatchObject({ eligible_candidate_refs: [] });
-			expect(
-				attempted.some(
-					(item) =>
-						item.role === "toolResult" &&
-						item.toolName === "scheme_authorize_selection" &&
-						!item.isError,
-				),
-			).toBe(false);
-			const chat = JSON.parse(
-				readFileSync(join(E2E_DATA_DIR, "sessions", `${sessionId}.json`), "utf8"),
-			);
-			expect(chat.scheme.state.selection).toBeUndefined();
-			expect(existsSync(join(cwd, ".selection"))).toBe(false);
-			return;
-		}
+		expect(result(redisplay, "scheme_status")).toMatchObject({
+			eligible_candidate_refs: frozen.candidate_refs,
+		});
 		result(attempted, "scheme_authorize_selection");
 		await wire.request("session.setSandbox", { sessionId, enabled: true });
 		result(await send("开始方案优选", allowOnce("selection_start", {})), "selection_start");
@@ -240,6 +226,7 @@ test("a fresh chat keeps estimates out of selection and admits only qualified ch
 		);
 		expect(result(complete, "selection_decide")).toMatchObject({
 			phase: "completed",
+			selection_gate: conditional ? "conditional" : "valid",
 			selection: {
 				document: { candidate_ref: { concept_scheme_id: choice } },
 				receipt: { committed: true },

@@ -25,7 +25,7 @@ interface ReportScheme {
 	candidate_eligibility: {
 		concept_scheme_id: string;
 		revision: number;
-		eligible: boolean;
+		status: string;
 		reasons: string[];
 	}[];
 	authorized_candidate_refs: readonly unknown[];
@@ -130,7 +130,7 @@ export function formatDesignReviewReport(
 		);
 	rows.push("", "**Candidate eligibility for selection**", "");
 	for (const item of scheme.candidate_eligibility) {
-		const eligibility = item.eligible ? "eligible" : "ineligible";
+		const eligibility = inline(item.status);
 		const reasons = item.reasons.length ? ` · ${item.reasons.map(inline).join(", ")}` : "";
 		rows.push(`- ${inline(item.concept_scheme_id)} · v${item.revision} · ${eligibility}${reasons}`);
 	}

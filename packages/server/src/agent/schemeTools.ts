@@ -36,14 +36,14 @@ export const receipt = z
 		artifact_type: z.enum(["design_requirement_baseline", "concept_scheme_set"]),
 		artifact_id: id,
 		revision,
-		schema_version: z.enum(["2.0", "2.1"]),
+		schema_version: z.enum(["2.0", "2.2"]),
 		producer_skill: z.enum([requirementsSkill, schemeSkill]),
 		content_digest: digest,
 		committed: z.literal(true),
 	})
 	.refine((r) =>
 		r.artifact_type === "concept_scheme_set"
-			? r.schema_version === "2.1" && r.producer_skill === schemeSkill
+			? r.schema_version === "2.2" && r.producer_skill === schemeSkill
 			: r.schema_version === "2.0" && r.producer_skill === requirementsSkill,
 	);
 const upstream = z.strictObject({
@@ -70,6 +70,7 @@ const frozenPresentation = z.strictObject({
 	revision,
 	candidates: z.array(candidateRef).min(1),
 	eligible: z.array(candidateRef),
+	conditional: z.array(id),
 	messageId: z.string().min(1).optional(),
 });
 const commit = z.strictObject({
@@ -168,15 +169,15 @@ const candidate = z.looseObject({
 		}),
 	),
 });
-const candidateEligibility = z.strictObject({
+const candidateEligibility = z.looseObject({
 	concept_scheme_id: id,
 	revision,
-	eligible: z.boolean(),
+	status: z.enum(["conditional", "eligible", "blocked"]),
 	reasons: z.array(z.string()),
 });
 const design = z.looseObject({
 	document_type: z.literal("concept_scheme_set"),
-	document_schema_version: z.literal("2.1"),
+	document_schema_version: z.literal("2.2"),
 	exploration_authorization: z.null(),
 	scheme_set_id: z.string().regex(/^set-[a-f0-9]{32}$/),
 	revision,
@@ -204,7 +205,7 @@ const evidenceLabels = {
 } as const;
 const qualificationLabels = {
 	eligible: "可授权",
-	conditional: "条件未完备，暂不可授权",
+	conditional: "可授权条件比较，不能据此正式分解",
 	blocked: "已阻断",
 } as const;
 const verdict = z.enum(["satisfied", "not_satisfied", "unknown"]);
@@ -274,7 +275,7 @@ const decisionContext = z.looseObject({
 	purposes: z.array(z.string()),
 });
 const snapshotSchema = z.looseObject({
-	format: z.literal(5),
+	format: z.literal(6),
 	session_id: sessionId,
 	run_id: id,
 	revision,
@@ -310,7 +311,7 @@ const calculation = z.union([
 	calculationBody.extend({ candidate_id: id, candidate_revision: revision }),
 ]);
 const reviewSnapshot = z.looseObject({
-	format: z.literal(5),
+	format: z.literal(6),
 	session_id: sessionId,
 	run_id: id,
 	revision,
@@ -364,11 +365,7 @@ function renderScheme(show: z.infer<typeof presentation>, base: z.infer<typeof u
 		const assessment = show.check_report.candidate_checks.find(
 			(row) => row.local_key === item.local_key,
 		);
-		if (
-			!eligibility ||
-			!assessment ||
-			eligibility.eligible !== (assessment.eligibility === "eligible")
-		)
+		if (!eligibility || !assessment || eligibility.status !== assessment.eligibility)
 			throw new Error("Inconsistent frozen candidate eligibility");
 		rows.push(
 			"",
@@ -406,8 +403,8 @@ function renderScheme(show: z.infer<typeof presentation>, base: z.infer<typeof u
 	for (const item of show.design.design_basis.unknowns)
 		rows.push(`- 待核实：${inline(item.statement)}。下一步：${inline(item.next_action)}`);
 	rows.push("", "提交审阅前，请在审批卡中确认当前方案。");
-	if (show.design.candidate_eligibility.filter((row) => row.eligible).length >= 2)
-		rows.push("授权优选时，请核对审批卡中的候选范围，至少选择两个合格候选。");
+	if (show.design.candidate_eligibility.filter((row) => row.status !== "blocked").length >= 2)
+		rows.push("授权优选时，请核对审批卡中的候选范围，至少选择两个可比较候选。");
 	return rows.join("\n");
 }
 
@@ -1405,7 +1402,7 @@ export function createSchemeWorkflow(options: Options) {
 					const eligible = shown.candidate_refs.filter((ref) =>
 						shown.design.candidate_eligibility.some(
 							(row) =>
-								row.eligible &&
+								row.status !== "blocked" &&
 								row.concept_scheme_id === ref.concept_scheme_id &&
 								row.revision === ref.revision,
 						),
@@ -1418,6 +1415,9 @@ export function createSchemeWorkflow(options: Options) {
 							revision: shown.revision,
 							candidates: shown.candidate_refs,
 							eligible,
+							conditional: shown.design.candidate_eligibility
+								.filter((row) => row.status === "conditional")
+								.map((row) => row.concept_scheme_id),
 						},
 					} as const;
 					options.saveBinding(bindingFor(value, binding, state));

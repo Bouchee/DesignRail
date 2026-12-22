@@ -185,6 +185,7 @@
 	"chat.composer.stop": "Stop",
 	"chat.copyMessage": "Copy message",
 	"chat.design.approval": "Awaiting approval",
+	"chat.design.conditional": "Conditional ranking · No formal handoff",
 	"chat.design.deliveryFailed": "Requirements confirmed. Retry file delivery only.",
 	"chat.design.dependency": "Missing dependencies",
 	"chat.design.disabled": "Disabled",

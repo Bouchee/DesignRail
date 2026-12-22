@@ -59,6 +59,7 @@ export const selectionBindingSchema = z.discriminatedUnion("kind", [
 				kind,
 				digest,
 				messageId: text,
+				approvalSummary: text,
 			})
 			.optional(),
 	}),
@@ -88,7 +89,7 @@ const artifactReceipt = z.strictObject({
 	committed: z.literal(true),
 });
 const snapshotSchema = z.looseObject({
-	format: z.literal(2),
+	format: z.literal(3),
 	session_id: sid,
 	run: z.strictObject({ run_id: runId, workflow_id: runId }),
 	phase,
@@ -104,6 +105,7 @@ const snapshotSchema = z.looseObject({
 const basePresentation = z.looseObject({ run_id: runId, presentation_digest: digest });
 const policy = basePresentation.extend({
 	kind: z.literal("policy"),
+	source_summary: z.array(text).min(1),
 	decidable: z.boolean(),
 	requirement_baseline_ref: artifactRef,
 	policy_definition: z.looseObject({
@@ -131,7 +133,12 @@ const policy = basePresentation.extend({
 	),
 	consistency: z.looseObject({ ahp: z.looseObject({ cr: z.number() }) }),
 });
+const selectionFacts = z.object({
+	selection_scope: z.enum(["conditional", "formal"]),
+	risks: z.array(text),
+});
 const recommended = basePresentation.extend({
+	...selectionFacts.shape,
 	kind: z.literal("selection"),
 	evaluation_ref: artifactRef,
 	ranking: z.array(z.looseObject({ alternative_id: id, rank: z.number().int().positive() })).min(2),
@@ -188,6 +195,18 @@ function refOf(value: z.infer<typeof artifactReceipt>) {
 
 const inline = (value: string) =>
 	value.replace(/\s+/gu, " ").replace(/[\\`*_{}[\]<>()[\]!|&]/gu, "\\$&");
+function approvalSummary(value: z.infer<typeof presentation>) {
+	if (value.kind === "policy") return value.source_summary.join("\n");
+	return [
+		value.selection_scope === "conditional" ? "条件排名，仅记录偏好，不可正式分解。" : "正式排名",
+		...value.risks.map((risk) => {
+			const candidate = value.candidates.find((row) =>
+				risk.startsWith(`${row.concept_scheme_id}@`),
+			);
+			return candidate ? candidate.name + risk.slice(candidate.concept_scheme_id.length) : risk;
+		}),
+	].join("\n");
+}
 function render(value: z.infer<typeof presentation>) {
 	if (value.kind === "policy") {
 		const { criteria } = value.policy_definition;
@@ -202,6 +221,7 @@ function render(value: z.infer<typeof presentation>) {
 		);
 		return [
 			"### 方案优选政策",
+			...approvalSummary(value).split("\n").map(inline),
 			"",
 			...rows,
 			"",
@@ -223,6 +243,7 @@ function render(value: z.infer<typeof presentation>) {
 	});
 	return [
 		"### 方案优选排序",
+		...approvalSummary(value).split("\n").map(inline),
 		"",
 		...rows,
 		"",
@@ -448,6 +469,10 @@ export function createSelectionTools(options: Options) {
 						signal,
 					);
 					if (
+						!isDeepStrictEqual(
+							selectionFacts.parse(status),
+							selectionFacts.parse(evaluation.document),
+						) ||
 						evaluation.document.evaluation_id !== evaluation.receipt.artifact_id ||
 						!isDeepStrictEqual(
 							object.parse(evaluation.document.input_refs).scheme_set_ref,
@@ -457,7 +482,8 @@ export function createSelectionTools(options: Options) {
 						throw new Error("Selection evaluation differs from the authorized scheme set.");
 					if (
 						shown?.kind === "selection" &&
-						(!isDeepStrictEqual(shown.evaluation_ref, refOf(evaluation.receipt)) ||
+						(!isDeepStrictEqual(selectionFacts.parse(shown), selectionFacts.parse(status)) ||
+							!isDeepStrictEqual(shown.evaluation_ref, refOf(evaluation.receipt)) ||
 							!isDeepStrictEqual(shown.ranking, evaluation.document.ranking) ||
 							!isDeepStrictEqual(shown.recommendation, evaluation.document.recommendation))
 					)
@@ -475,6 +501,9 @@ export function createSelectionTools(options: Options) {
 						const source = object.parse(selection.source);
 						candidateRef.parse(selection.candidate_ref);
 						if (
+							!isDeepStrictEqual(selectionFacts.parse(selection), selectionFacts.parse(status)) ||
+							status.selection_gate !==
+								(status.selection_scope === "formal" ? "valid" : "conditional") ||
 							selection.authority !== "user" ||
 							source.run_id !== workflow ||
 							selection.selection_id !== selected.receipt.artifact_id ||
@@ -488,6 +517,10 @@ export function createSelectionTools(options: Options) {
 				host.assertActive(signal);
 				return {
 					snapshot: state,
+					facts:
+						state.phase === "completed" || state.phase === "recommendation_presented"
+							? { ...selectionFacts.parse(status), selection_gate: status.selection_gate }
+							: {},
 					presentation: shown,
 					view,
 					selection: selected,
@@ -502,6 +535,7 @@ export function createSelectionTools(options: Options) {
 			return {
 				ok: true,
 				phase: result.snapshot.phase,
+				...result.facts,
 				run_id: result.runId,
 				draft_binding: result.view?.draft_binding,
 				view: result.view,
@@ -529,6 +563,7 @@ export function createSelectionTools(options: Options) {
 					show && callId
 						? {
 								workflow: "selection",
+								approvalSummary: approvalSummary(show),
 								id: show.presentation_digest,
 								runId: result.runId,
 								kind: show.kind === "policy" ? "policy" : "recommendation",
@@ -780,6 +815,7 @@ export function createSelectionTools(options: Options) {
 						input.presentation_digest !== shown.presentation_digest ||
 						displayed?.messageId !== options.priorDisplay() ||
 						displayed?.digest !== shown.presentation_digest ||
+						displayed?.approvalSummary !== approvalSummary(shown) ||
 						displayed?.kind !== (shown.kind === "policy" ? "policy" : "recommendation")
 					)
 						throw new Error(

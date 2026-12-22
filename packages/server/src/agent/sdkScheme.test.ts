@@ -1210,9 +1210,9 @@ test.skipIf(!dist)(
 	30_000,
 );
 
-test.skipIf(!dist || process.platform === "win32").each(["real checker", "downstream fixture"])(
-	"fresh chat calculates through the SDK with %s",
-	async (source) => {
+test.skipIf(!dist || process.platform === "win32")(
+	"real estimates support conditional ranking and a second-place choice",
+	async () => {
 		if (!dist) throw new Error("Missing staged design-agent distribution");
 		const skills = installEngineeringSkills(
 			"scheme-selection-workflow-host",
@@ -1221,21 +1221,6 @@ test.skipIf(!dist || process.platform === "win32").each(["real checker", "downst
 			"decompose-solution-structure",
 		);
 
-		// Model an externally admitted pair only in this downstream recovery test's disposable copy.
-		if (source === "downstream fixture") {
-			writeFileSync(
-				join(skills, "scheme-constraint-checker/scripts/check_constraints.py"),
-				`import json,sys
-draft=json.load(open(sys.argv[2]))["design"]
-def row(c):
-    return dict(local_key=c["local_key"],eligibility="eligible",reasons=[],evidence_scope=[],
-        requirement_results=[dict(requirement_ref=r["requirement_ref"],target_ref=r["target_ref"],
-            status="satisfied",numeric_status="satisfied",evidence_status="verified",
-            conclusions=[],rationale="Synthetic downstream fixture") for r in c["requirement_checks"]])
-print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],candidate_checks=[row(c) for c in draft["candidates"]])))
-`,
-			);
-		}
 		const calls = traceEngineeringCalls("selection_start");
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const { sessionId: foreign } = await createSession({ cwd, workspaceId: "worktree" });
@@ -1529,29 +1514,10 @@ print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],
 		const chosenIds: string[] = shown.candidate_refs.map(
 			(row: { concept_scheme_id: string }) => row.concept_scheme_id,
 		);
-		if (source === "real checker") {
-			expect(
-				shown.design.candidate_eligibility.map((row: { eligible: boolean }) => row.eligible),
-			).toEqual([false, false]);
-			const displayed = JSON.stringify(record.messages.at(-1));
-			expect(displayed).toContain("10 W · 数值满足限值 · 估算，未工程校核");
-			expect(displayed).toContain("条件未完备，暂不可授权");
-			const refused = await turn(
-				owner,
-				"授权两个候选进入优选",
-				call("scheme_authorize_selection", {
-					presentation_digest: shown.presentation_digest,
-					candidate_ids: chosenIds,
-				}),
-				reply("Blocked."),
-			);
-			expect(toolError(refused, "scheme_authorize_selection")).toContain(
-				"Only eligible candidates",
-			);
-			expect(calls()).not.toContain("scheme_decide");
-			return;
-		}
-		expect(JSON.stringify(record.messages.at(-1))).toContain("优选资格：可授权");
+		expect(shown.design.candidate_eligibility.map((row: { status: string }) => row.status)).toEqual(
+			["conditional", "conditional"],
+		);
+		expect(JSON.stringify(record.messages.at(-1))).toContain("可授权条件比较");
 		const reviewRoot = join(root, "data", "design-review-distribution");
 		for (const file of [
 			"design-review/agents-sdk.mjs",
@@ -1700,10 +1666,10 @@ print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],
 		const generatorMetadata = readFileSync(generatorSkill, "utf8");
 		writeFileSync(
 			generatorSkill,
-			generatorMetadata.replace('version: "6.0.0"', 'version: "3.2.0"'),
+			generatorMetadata.replace('version: "6.1.0"', 'version: "3.2.0"'),
 		);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Upgrade required."));
-		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 6.0.0");
+		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 6.1.0");
 		expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
 		writeFileSync(generatorSkill, generatorMetadata);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Exported review."));
@@ -1750,11 +1716,11 @@ print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],
 		const selectionMetadata = readFileSync(selectionSkill, "utf8");
 		writeFileSync(
 			selectionSkill,
-			selectionMetadata.replace('version: "1.2.0"', 'version: "1.0.2"'),
+			selectionMetadata.replace('version: "1.3.0"', 'version: "1.0.2"'),
 		);
 		record = await turn(owner, "开始方案优选", call("selection_start"), reply("Upgrade required."));
 		expect(toolError(record, "selection_start")).toContain(
-			"installed version 1.0.2; requires 1.2.0",
+			"installed version 1.0.2; requires 1.3.0",
 		);
 		expect(record.selection).toBeUndefined();
 		writeFileSync(selectionSkill, selectionMetadata);
@@ -1881,8 +1847,8 @@ print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],
 			measurement_rule: {
 				rule_id: `rule-${key}`,
 				method: "direct",
-				source_semantic_key: key,
-				allowed_source_classes: ["candidate_parameter"],
+				source_semantic_key: key === "power" ? "B-power" : key,
+				allowed_source_classes: [key === "power" ? "candidate_estimate" : "candidate_parameter"],
 				output_unit_or_scale: unit,
 			},
 			basis_locators: ["/task/design_goal"],
@@ -1890,8 +1856,8 @@ print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],
 		const policyDraft = {
 			draft_binding: modelWork.draft_binding,
 			policy: {
-				criterion_order: ["torque", "mass"],
-				criteria: [criterion("torque", "N·m", "benefit"), criterion("mass", "kg", "cost")],
+				criterion_order: ["power", "mass"],
+				criteria: [criterion("power", "W", "cost"), criterion("mass", "kg", "cost")],
 				policy: {
 					missing_value_policy: "reject",
 					recommendation_count: 1,
@@ -1900,7 +1866,7 @@ print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],
 				},
 				proposed_comparisons: [
 					{
-						left_criterion_id: "torque",
+						left_criterion_id: "power",
 						right_criterion_id: "mass",
 						value: 1 / 3,
 						rationale: "合成偏好",
@@ -2065,6 +2031,9 @@ print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],
 		expect(calls().filter((name) => name === "selection_decide")).toHaveLength(1);
 		const recommendation = output(record.history, "selection_decide").presentation;
 		expect(recommendation.ranking).toHaveLength(2);
+		expect(recommendation.selection_scope).toBe("conditional");
+		expect(recommendation.risks.length).toBeGreaterThan(0);
+		expect(JSON.stringify(record.messages.at(-1))).toContain("不可正式分解");
 		expect(record.selection).toMatchObject({
 			displayed: { kind: "recommendation", digest: recommendation.presentation_digest },
 		});
@@ -2097,6 +2066,11 @@ print(json.dumps(dict(status="reviewable",completion_blockers=[],differences=[],
 			}),
 			reply("Final choice committed."),
 		);
+		expect(output(record.history, "selection_decide")).toMatchObject({
+			selection_gate: "conditional",
+			selection_scope: "conditional",
+			risks: recommendation.risks,
+		});
 		expect(output(record.history, "selection_decide").selection).toMatchObject({
 			document: {
 				authority: "user",
@@ -2147,7 +2121,7 @@ test.skipIf(process.platform === "win32")(
 				"name: scheme-selection-workflow-host",
 				"description: Scheme selection host",
 				"metadata:",
-				'  version: "1.2.0"',
+				'  version: "1.3.0"',
 				"---",
 				"",
 				"# Selection host",
@@ -2196,7 +2170,7 @@ test.skipIf(process.platform === "win32")(
 );
 
 test.skipIf(!dist || process.platform === "win32")(
-	"ineligible over-limit candidate renders ineligible reasons and is rejected by scheme_authorize_selection",
+	"an unverified estimate above the limit remains conditional",
 	async () => {
 		if (!dist) throw new Error("Missing staged design-agent distribution");
 		const skills = installEngineeringSkills("scheme-selection-workflow-host");
@@ -2354,9 +2328,9 @@ test.skipIf(!dist || process.platform === "win32")(
 			reply("已处理本轮请求。"),
 		);
 		const shown = output(record.history, "scheme_apply").presentation;
-		expect(
-			shown.design.candidate_eligibility.map((row: { eligible: boolean }) => row.eligible),
-		).toEqual([false, false]);
+		expect(shown.design.candidate_eligibility.map((row: { status: string }) => row.status)).toEqual(
+			["conditional", "conditional"],
+		);
 		expect(shown.design.candidate_eligibility[1].reasons.length).toBeGreaterThan(0);
 		const displayed = JSON.stringify(record.messages.at(-1));
 		expect(displayed).toContain("10 W · 数值满足限值 · 估算，未工程校核");
@@ -2371,11 +2345,11 @@ test.skipIf(!dist || process.platform === "win32")(
 				presentation_digest: shown.presentation_digest,
 				candidate_ids: candidateIds,
 			}),
-			reply("Ineligible candidate rejected."),
+			reply("Conditional comparison authorized."),
 		);
-		expect(toolError(record, "scheme_authorize_selection")).toContain(
-			"Only eligible candidates in the frozen display may be authorized.",
-		);
+		expect(
+			output(record.history, "scheme_authorize_selection").pair.document.authorized_candidate_refs,
+		).toHaveLength(2);
 	},
 	45_000,
 );

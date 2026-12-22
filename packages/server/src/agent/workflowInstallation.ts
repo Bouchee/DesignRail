@@ -13,14 +13,14 @@ const hosts = new Map<string, { minimum: Minimum; dependencies: string[] }>([
 	[
 		"scheme-generation-workflow-host",
 		{
-			minimum: [6, 0, 0],
+			minimum: [6, 1, 0],
 			dependencies: ["fbs-transformer", "scheme-constraint-checker"],
 		},
 	],
 	[
 		"scheme-selection-workflow-host",
 		{
-			minimum: [1, 2, 0],
+			minimum: [1, 3, 0],
 			dependencies: [
 				"freeze-evaluation-policy",
 				"evaluate-design-alternatives",
@@ -33,16 +33,16 @@ const hosts = new Map<string, { minimum: Minimum; dependencies: string[] }>([
 const dependencies = new Map<string, { version: Minimum; scripts: string[] }>([
 	["json-exporter", { version: [1, 1, 0], scripts: ["json_exporter.py"] }],
 	["fbs-transformer", { version: [2, 2, 0], scripts: ["design_semantics.py"] }],
-	["scheme-constraint-checker", { version: [3, 0, 0], scripts: ["check_constraints.py"] }],
-	["freeze-evaluation-policy", { version: [1, 0, 0], scripts: ["freeze_evaluation_policy.py"] }],
+	["scheme-constraint-checker", { version: [3, 1, 0], scripts: ["check_constraints.py"] }],
+	["freeze-evaluation-policy", { version: [1, 1, 0], scripts: ["freeze_evaluation_policy.py"] }],
 	[
 		"evaluate-design-alternatives",
 		{
-			version: [1, 0, 0],
+			version: [1, 1, 0],
 			scripts: ["rank_alternatives.py", "build_measurement_set.py", "evaluation_domain_guard.py"],
 		},
 	],
-	["decompose-solution-structure", { version: [1, 0, 0], scripts: ["validate_selection.py"] }],
+	["decompose-solution-structure", { version: [1, 1, 0], scripts: ["validate_selection.py"] }],
 ]);
 
 export function selectionSupervisorPython(

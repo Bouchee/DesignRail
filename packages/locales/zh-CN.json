@@ -180,6 +180,7 @@
 	"chat.composer.stop": "停止",
 	"chat.copyMessage": "复制消息",
 	"chat.design.approval": "待批准",
+	"chat.design.conditional": "条件排名 · 不可正式分解",
 	"chat.design.deliveryFailed": "需求已确认。文件交付失败，只需重试导出。",
 	"chat.design.dependency": "缺少依赖",
 	"chat.design.disabled": "已停用",

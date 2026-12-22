@@ -19,6 +19,7 @@ export type WorkflowReview = (
 	  }
 	| {
 			workflow: "selection";
+			approvalSummary: string;
 			kind: "policy" | "recommendation";
 			runId: string;
 	  }

@@ -21,7 +21,13 @@ test("restored design calls display user-facing states without workflow payloads
 }) => {
 	await openFixtureProject(page);
 	const name = "Design workflow receipts";
-	const calls = ["scheme_preview", "scheme_save_direction", "scheme_status", "scheme_impact"];
+	const calls = [
+		"scheme_preview",
+		"scheme_save_direction",
+		"scheme_status",
+		"scheme_impact",
+		"selection_decide",
+	];
 	const timestamp = 1700940000000;
 	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
 		name,
@@ -47,6 +53,7 @@ test("restored design calls display user-facing states without workflow payloads
 						type: "text" as const,
 						text: JSON.stringify({
 							mode: ["preview", "exploratory", "formal", "error"][index],
+							selection_scope: index === 4 ? "conditional" : undefined,
 							session_id: "session-sensitive",
 							debug: "diagnostic-secret",
 						}),
@@ -60,10 +67,11 @@ test("restored design calls display user-facing states without workflow payloads
 	await enterDefaultWorkspace(page);
 	await openPersistedChat(page, name);
 	const cards = page.getByTestId("design-receipt");
-	await expect(cards).toHaveCount(4);
+	await expect(cards).toHaveCount(5);
 	await expect(cards.nth(0)).toContainText(/Read-only preview|只读预览/);
 	await expect(cards.nth(1)).toContainText(/Exploratory design|探索方案/);
 	await expect(cards.nth(2)).toContainText(/Formal design|正式方案/);
+	await expect(cards.nth(4)).toContainText(/Conditional ranking|条件排名/);
 	await expect(cards.nth(3)).toContainText(/Could not complete|未完成/);
 	await expect(page.locator("body")).not.toContainText(
 		/session-sensitive|sha256:private|diagnostic-secret/,

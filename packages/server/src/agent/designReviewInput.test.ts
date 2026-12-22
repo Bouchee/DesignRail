@@ -13,10 +13,10 @@ test("report preserves every candidate and the checker result in the submitted v
 			{
 				concept_scheme_id: "candidate-a",
 				revision: 1,
-				eligible: false,
+				status: "conditional",
 				reasons: ["[DC1]:unknown"],
 			},
-			{ concept_scheme_id: "candidate-b", revision: 2, eligible: true, reasons: [] },
+			{ concept_scheme_id: "candidate-b", revision: 2, status: "eligible", reasons: [] },
 		],
 		authorized_candidate_refs: [],
 		design_basis: { unknowns: [] },
@@ -88,7 +88,7 @@ test("report preserves every candidate and the checker result in the submitted v
 	expect(body).toContain("Candidate A");
 	expect(overview).toContain("Constraint checker status · incomplete");
 	expect(overview).toContain("analysis\\_depth\\_incomplete");
-	expect(overview).toContain("candidate-a · v1 · ineligible · \\[DC1\\]:unknown");
+	expect(overview).toContain("candidate-a · v1 · conditional · \\[DC1\\]:unknown");
 	expect(overview).toContain("candidate-b · v2 · eligible\n");
 	expect(overview).toContain("Candidates authorized for selection by this submission · 0");
 	expect(overview).toContain("Engineering acceptance remains a separate decision.");

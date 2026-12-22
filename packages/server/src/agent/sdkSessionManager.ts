@@ -938,10 +938,13 @@ function workflowApproval(
 		case "scheme_authorize_selection": {
 			const state = record.scheme?.state;
 			const candidates = state?.kind === "presented" ? state.presentation.candidates : [];
+			const conditional = state?.kind === "presented" ? state.presentation.conditional : [];
 			const selected = Array.isArray(args.candidate_ids)
 				? args.candidate_ids.map((id) => {
 						const index = candidates.findIndex((ref) => ref.concept_scheme_id === id);
-						return index < 0 ? "未知候选" : `第 ${index + 1} 项`;
+						return index < 0
+							? "未知候选"
+							: `第 ${index + 1} 项${conditional.includes(id) ? "（仅条件比较）" : ""}`;
 					})
 				: [];
 			return {
@@ -960,13 +963,19 @@ function workflowApproval(
 			return { title: "启动优选", message: `在沙箱中启动或恢复已授权的优选？${scheme}` };
 		case "selection_revise":
 			return { title: "修订评价政策", message: "重新打开当前优选的政策草稿？" };
-		case "selection_decide":
+		case "selection_decide": {
+			const summary =
+				record.selection?.kind === "active"
+					? record.selection.displayed?.approvalSummary
+					: undefined;
+			if (!summary) throw new Error("Missing frozen selection approval summary.");
 			return args.purpose === "policy"
-				? { title: "确认评价政策", message: "确认当前展示的评价政策并执行评价？" }
+				? { title: "确认评价政策", message: `确认当前展示的评价政策并执行评价？\n${summary}` }
 				: {
 						title: "选择候选方案",
-						message: `确认选择当前排序第 ${args.rank} 项？`,
+						message: `确认选择当前排序第 ${args.rank} 项？\n${summary}`,
 					};
+		}
 	}
 	return undefined;
 }
@@ -3958,6 +3967,7 @@ async function executeRun(
 	let sandboxWorktree: string | undefined;
 	let selectionDisplay:
 		| {
+				approvalSummary: string;
 				kind: "policy" | "recommendation";
 				digest: string;
 				messageId: string;
@@ -4244,6 +4254,7 @@ async function executeRun(
 						if (review.workflow === "selection") {
 							selectionDisplay = {
 								kind: review.kind,
+								approvalSummary: review.approvalSummary,
 								digest: review.id,
 								messageId,
 								runId: review.runId,
