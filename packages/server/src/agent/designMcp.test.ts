@@ -9,7 +9,7 @@ import { parseWithExactNumbers } from "./workflowJson";
 
 test("engineering results require complete and consistent text and structured data", () => {
 	const text =
-		'{"ok":true,"outcome_kind":"ok","catalog_version":"2.7.0","available":[],"missing":[],"sample":[9007199254740993,15.0]}';
+		'{"ok":true,"outcome_kind":"ok","catalog_version":"2.8.0","available":[],"missing":[],"sample":[9007199254740993,15.0]}';
 	const result = {
 		content: [{ type: "text", text }],
 		structuredContent: JSON.parse(text),
@@ -17,8 +17,8 @@ test("engineering results require complete and consistent text and structured da
 	};
 	const { raw } = decodeDesignResult("design_capabilities", result);
 	expect(JSON.stringify(parseWithExactNumbers(raw))).toBe(text);
-	for (const version of ["2.6.0", "3.0.0"]) {
-		const other = text.replace("2.7.0", version);
+	for (const version of ["2.7.0", "3.0.0"]) {
+		const other = text.replace("2.8.0", version);
 		expect(() =>
 			decodeDesignResult("design_capabilities", {
 				content: [{ type: "text", text: other }],
@@ -69,8 +69,11 @@ test.skipIf(!data)(
 			trusted = true;
 			const caps = await host.readDesign("design_capabilities");
 			expect(caps.data.available).toContain("scheme_draft_contract");
-			const draft = await host.readDesign("scheme_draft_contract");
-			expect(draft.data.rules).toHaveLength(3);
+			for (const mode of ["exploratory", "formal"] as const) {
+				const draft = await host.readDesign("scheme_draft_contract", undefined, mode);
+				expect(draft.data.mode).toBe(mode);
+				expect(draft.data.rules).not.toHaveLength(0);
+			}
 			await expect(
 				host.perform(undefined, () =>
 					host.requirements("requirements_prepare", {
@@ -197,14 +200,40 @@ test("requirements responses distinguish pending approval, committed failures an
 	}
 });
 
-test("exploration preserves incomplete saves and strips private diagnostics", () => {
+test("exploration distinguishes staged saves and bounds repair diagnostics", () => {
 	const packet = (data: Record<string, unknown>) => ({
 		structuredContent: data,
 		content: [{ type: "text", text: JSON.stringify(data) }],
 		isError: data.ok === false,
 	});
 	const partial = { ok: true, outcome_kind: "ok", saved: false, missing: ["draft"] };
-	expect(decodeDesignResult("scheme_save_direction", packet(partial)).data).toEqual(partial);
+	expect(() => decodeDesignResult("scheme_save_direction", packet(partial))).toThrow();
+	const staged = { ...partial, saved: true, staged: true };
+	expect(decodeDesignResult("scheme_save_direction", packet(staged)).data).toEqual(staged);
+	const diagnose = (extra: Record<string, unknown>) =>
+		decodeDesignResult(
+			"scheme_save_direction",
+			packet({
+				ok: false,
+				outcome_kind: "failed",
+				error: { code: "invalid_arguments", message: "private", ...extra },
+			}),
+		).data.error;
+	const details = {
+		fields: ["local_key"],
+		current_task_version: 3,
+		issues: [{ path: "/draft/candidates/0", rule: "required" }],
+	};
+	expect(diagnose(details)).toEqual({ code: "invalid_arguments", ...details });
+	for (const bad of [
+		{ fields: ["/private/file"] },
+		{ current_task_version: -1 },
+		{ issues: [{ path: "/draft/../private", rule: "enum" }] },
+		{ issues: Array(6).fill(details.issues[0]) },
+	]) {
+		expect(diagnose(bad)).toEqual({ code: "invalid_arguments" });
+	}
+
 	for (const kind of ["blocked", "failed"]) {
 		const result = decodeDesignResult(
 			"scheme_save_direction",
@@ -229,14 +258,17 @@ test("exploration preserves incomplete saves and strips private diagnostics", ()
 });
 
 test("formal validation returns distinct service codes without draft values, paths or raw messages", () => {
-	const decode = (message: string) => {
+	const decode = (
+		message: string,
+		name: "scheme_apply" | "scheme_save_direction" = "scheme_apply",
+	) => {
 		const data = {
 			ok: false,
 			reason: "blocked",
 			outcome_kind: "blocked",
 			error: { code: "invalid_design", message },
 		};
-		return decodeDesignResult("scheme_apply", {
+		return decodeDesignResult(name, {
 			content: [{ type: "text", text: JSON.stringify(data) }],
 			structuredContent: data,
 			isError: true,
@@ -256,6 +288,16 @@ test("formal validation returns distinct service codes without draft values, pat
 		issues: ["MISSING_REFERENCE", "UNKNOWN_UNIT"],
 	});
 	expect(result.raw).not.toContain("private");
+	const save = decode(
+		JSON.stringify([issue, { ...issue, path: "/candidates/0/Secret-Value/key_parameters" }]),
+		"scheme_save_direction",
+	);
+	expect(save.data.error).toEqual({
+		code: "invalid_design",
+		issues: ["MISSING_REFERENCE", "MISSING_REFERENCE /candidates/0/*/key_parameters"],
+	});
+	expect(save.raw).not.toContain("Secret");
+	expect(save.raw).not.toContain("private");
 	for (const message of ["invalid input", "{}", "[null]", "[{", "[]"])
 		expect(decode(message).data.error).toEqual({ code: "invalid_design" });
 });

@@ -9,7 +9,7 @@ import { createMcpConnection, type McpConnection } from "./mcp";
 import type { ToolGrant } from "./sdkTools";
 import { schemeIssues } from "./workflowJson";
 
-export const designCatalogVersion = "2.7.0";
+export const designCatalogVersion = "2.8.0";
 
 const schemas = {
 	design_capabilities: z.looseObject({
@@ -18,9 +18,10 @@ const schemas = {
 		missing: z.array(z.string()),
 	}),
 	scheme_draft_contract: z.looseObject({
+		mode: z.enum(["exploratory", "formal"]),
 		field_contract: z.looseObject({ required: z.array(z.string()).min(1) }),
 		example: z.looseObject({}),
-		rules: z.array(z.string().min(1)).length(3),
+		rules: z.array(z.string().min(1)).min(1),
 	}),
 };
 type ReadName = keyof typeof schemas;
@@ -76,6 +77,33 @@ const operations = {
 };
 type Operation = keyof typeof operations | SelectionOperation;
 const safeError = z.object({ code: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/) });
+const explorationError = safeError.extend({
+	fields: z
+		.array(
+			z.enum([
+				"local_key",
+				"name",
+				"operating_principle",
+				"previous_candidate_id",
+				"revision_record",
+			]),
+		)
+		.max(5)
+		.optional(),
+	current_task_version: z.number().int().positive().optional(),
+	issues: z
+		.array(
+			z.object({
+				path: z
+					.string()
+					.max(240)
+					.regex(/^(?:\/(?:[a-z_][a-z0-9_]{0,63}|[0-9]{1,6})){1,16}$/),
+				rule: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
+			}),
+		)
+		.max(5)
+		.optional(),
+});
 const draftHints = {
 	enum: "使用 draft_fields 中该字段的允许值",
 	required: "按 draft_fields 补齐同类条目的必填字段。仅允许为空的字段可显式填 null",
@@ -148,14 +176,28 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 				data.outcome_kind !== (data.reason === "blocked" ? "blocked" : "failed")
 			)
 				throw new Error("Invalid scheme MCP failure");
+			const diagnostic = Object.hasOwn(explorationOperations, name)
+				? explorationError.safeParse(data.error).data
+				: undefined;
 			const repair = name === "scheme_apply" ? repairParameter.safeParse(data.error) : undefined;
 			const issues =
-				name === "scheme_apply" && data.reason === "blocked" && error.data.code === "invalid_design"
+				error.data.code === "invalid_design" &&
+				((name === "scheme_apply" && data.reason === "blocked") ||
+					name === "scheme_save_direction" ||
+					name === "scheme_revise_direction")
 					? [
 							...new Set(
 								schemeIssues(
 									z.object({ message: z.string() }).safeParse(data.error).data?.message,
-								).map((i) => i.code),
+								).map(({ path, code }) => {
+									if (name === "scheme_apply" || !path.startsWith("/candidates/")) return code;
+									const safePath = path
+										.split("/")
+										.slice(1, 10)
+										.map((part) => (/^(?:[a-z_]{1,40}|[0-9]{1,5})$/.test(part) ? part : "*"))
+										.join("/");
+									return `${code} /${safePath}`;
+								}),
 							),
 						].slice(0, 8)
 					: [];
@@ -164,8 +206,8 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 				error: repair?.success
 					? repair.data
 					: issues.length
-						? { ...error.data, issues }
-						: error.data,
+						? { ...(diagnostic ?? error.data), issues }
+						: (diagnostic ?? error.data),
 				outcome_kind: data.outcome_kind,
 			};
 			if (Object.hasOwn(schemeOperations, name) && data.reason === "blocked")
@@ -175,6 +217,7 @@ export function decodeDesignResult(name: Operation, result: unknown) {
 		const pending = !Object.hasOwn(explorationOperations, name) && data.reason === "required_user";
 		if (
 			!data.ok ||
+			(name === "scheme_save_direction" && data.saved !== true) ||
 			data.outcome_kind !== (pending ? "needs_user" : "ok") ||
 			data.reason === "blocked"
 		)
@@ -343,8 +386,14 @@ export function designService(grant: ToolGrant, assertActive: (signal?: AbortSig
 			signal?.removeEventListener("abort", abort);
 		}
 	}
-	async function read(name: ReadName, signal?: AbortSignal) {
-		const value = decodeDesignResult(name, await call(name, {}, signal));
+	async function read(name: ReadName, signal?: AbortSignal, mode?: "exploratory" | "formal") {
+		if (name === "scheme_draft_contract" && !mode) throw new Error("Missing draft mode");
+		const value = decodeDesignResult(
+			name,
+			await call(name, name === "scheme_draft_contract" ? { mode } : {}, signal),
+		);
+		if (name === "scheme_draft_contract" && value.data.mode !== mode)
+			throw new Error("Unexpected draft mode");
 		if (name === "design_capabilities")
 			available = new Set(schemas.design_capabilities.parse(value.data).available);
 		return value;

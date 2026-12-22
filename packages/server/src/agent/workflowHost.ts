@@ -75,10 +75,14 @@ export function createWorkflowHost(
 	}
 
 	const service = enableDesign ? designService(grant, assertActive) : undefined;
-	function readDesign(name: "design_capabilities" | "scheme_draft_contract", signal?: AbortSignal) {
+	function readDesign(
+		name: "design_capabilities" | "scheme_draft_contract",
+		signal?: AbortSignal,
+		mode?: "exploratory" | "formal",
+	) {
 		return perform(signal, async () => {
 			if (!service) throw new Error("Engineering MCP unavailable in this session");
-			return service.read(name, signal);
+			return service.read(name, signal, mode);
 		});
 	}
 	function requirements(

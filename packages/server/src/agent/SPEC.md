@@ -550,6 +550,7 @@ Require generation Host 6.2.0 or later in the admitted application package.
 Use the private MCP connection for exploration and for the task binding before formal revision.
 Verify the bound requirements and generation sessions before starting the formal handoff.
 Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only among exploration operations.
+Read one draft contract for the active mode. Forward only verified field diagnostics and task versions on rejected exploration writes. Do not resume or replay a rejected save.
 Send ordered directions and the actual user input. The service generates IDs, order and rendered_summary.
 Display the frozen service text. Store the ordered identity, title and mechanism from the same preview for approval.
 Approve the selected version and ordinal using that projection. Never parse the display or accept a draft identity override.
@@ -574,7 +575,7 @@ exploration to its generation session. Use task-resume to reconcile interruption
 a save. Compare hypothetical changes through impact. Use explicit revision instructions for writes.
 An exploratory document may lack a baseline. A formal scheme set requires version 2.1, a committed
 baseline pair and null exploration authorization. Reassess it before asking for a fresh decision.
-MCP capability discovery and independent review both require catalog 2.7.0. Independent review also checks the four review resources before loading code.
+MCP capability discovery and independent review both require catalog 2.8.0. Independent review also checks the four review resources before loading code.
 
 ## Formal concept scheme tools
 

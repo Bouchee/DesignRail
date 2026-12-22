@@ -2551,6 +2551,7 @@ test.skipIf(!mcpDist)(
 			reply("请重新展示。"),
 		);
 		expect(toolError(stale, "scheme_save_direction")).toContain("重新展示");
+		expect(toolError(stale, "scheme_save_direction")).toContain("current_task_version");
 		expect(existsSync(join(cwd, ".generation"))).toBe(false);
 		await show(await chat(), preview);
 		const fresh = await chat();
@@ -2749,9 +2750,10 @@ test.skipIf(!mcpDist)(
 			}),
 			reply("请核对。"),
 		);
-		expect(toolError(override, "scheme_save_direction")).toContain("invalid_draft");
+		expect(toolError(override, "scheme_save_direction")).toContain("direction_mismatch");
+		expect(toolError(override, "scheme_save_direction")).toContain("operating_principle");
 		expect(override.exploration?.version).toBe(redisplayed.exploration?.version);
-		expect(calls()).not.toContain("scheme_save_direction");
+		expect(calls()).toContain("scheme_save_direction");
 		await turn(
 			owner,
 			"重新展示",
@@ -2811,6 +2813,7 @@ test.skipIf(!mcpDist)(
 			"补全第二项",
 			call("scheme_draft_contract"),
 			modelResponder(({ request }) => {
+				expect(output(request.input, "scheme_draft_contract").mode).toBe("exploratory");
 				expect(output(request.input, "scheme_draft_contract").field_contract.required).toContain(
 					"candidates",
 				);

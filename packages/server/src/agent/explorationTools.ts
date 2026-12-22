@@ -3,7 +3,7 @@ import type { RunContext } from "@openai/agents";
 import { z } from "zod";
 import type { ExplorationOperation } from "./designMcp";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
-import { inlineObject, schemeIssues } from "./workflowJson";
+import { inlineObject } from "./workflowJson";
 import { workflowTool as tool } from "./workflowTool";
 
 const taskId = z.string().regex(/^dt-[a-f0-9]{16}$/);
@@ -145,22 +145,6 @@ const resumeInput = z.strictObject({
 	design_task_id: taskId.nullish(),
 	redisplay: z.boolean().optional(),
 });
-// The host encodes validation issues as JSON inside missing[]. Never forward draft values or raw errors.
-function draftIssues(missing: unknown) {
-	const first = Array.isArray(missing) ? missing[0] : undefined;
-	const issues = new Set<string>();
-	for (const item of schemeIssues(first)) {
-		const path = item.path
-			.split("/")
-			.slice(1, 10)
-			.map((part: string) => (/^(?:[a-z_]{1,40}|[0-9]{1,5})$/.test(part) ? part : "*"))
-			.join("/");
-		issues.add(`${item.code} /${path}`);
-		if (issues.size === 8) break;
-	}
-	return [...issues].join("，");
-}
-
 export const explorationInstructions =
 	"Use scheme_preview when comparing directions serves the user’s request. Respect requests limited to requirements. Do not invent missing quantities. " +
 	"Use scheme_save_direction with only select_index to save the displayed direction as an incomplete exploration. Only supply draft_json to add actual design details. A staged direction has no committed candidate or formal authority. Complete it via the same displayed selection before conversion. On invalid_draft fix only the draft and retry for the same selection. On stale_preview ask the user to review the current preview. Never call scheme_start to save previews. For rejection use scheme_reject_decision. " +
@@ -185,7 +169,10 @@ export interface ExplorationTurn {
 	lastPreview?: { input: unknown; sid: string | undefined; taskId: string; version: number };
 }
 export function createExplorationTools(
-	o: ExplorationOptions & { turn: ExplorationTurn },
+	o: ExplorationOptions & {
+		turn: ExplorationTurn;
+		binding: () => { state: { kind: string } } | undefined;
+	},
 	savedCandidates: (
 		g: z.infer<typeof generation>,
 		workflows: unknown,
@@ -212,8 +199,8 @@ export function createExplorationTools(
 		host.installed(skill);
 		const { data: response } = await host.exploration(name, args, signal);
 		if (!response.ok) {
-			const code = z.object({ error: z.object({ code: z.string() }) }).safeParse(response).data
-				?.error.code;
+			const { code, ...details } = response.error as { code: string };
+			const diagnostic = Object.keys(details).length ? `${code} ${JSON.stringify(details)}` : code;
 			if (code === "invalid_preview" || (name === "scheme_preview" && code === "invalid_arguments"))
 				throw new Error(`invalid_preview: ${previewHint}`);
 			if (
@@ -223,8 +210,9 @@ export function createExplorationTools(
 				code === "stale_revision"
 			)
 				throw new Error(
-					`${code}：当前版本已变化。请通过 scheme_task_resume 设置 redisplay=true 重新展示，等待用户重新选择。`,
+					`${diagnostic}：当前版本已变化。请通过 scheme_task_resume 设置 redisplay=true 重新展示，等待用户重新选择。`,
 				);
+			if (diagnostic !== code) throw new Error(diagnostic);
 			if (code === "direction_mismatch" || code === "direction_already_saved")
 				throw new Error(`${code}：请核对当前选择。已保存的方向请用 scheme_revise_direction 修订。`);
 			if (code === "operation_pending")
@@ -246,8 +234,6 @@ export function createExplorationTools(
 		if (name === "scheme_preview" && !response.preview) throw new Error("未取得当前预览。");
 		if (name === "scheme_revise_direction" && response.saved !== true)
 			throw new Error("方案未修订，请核对任务状态和本轮请求。");
-		if (name === "scheme_save_direction" && typeof response.saved !== "boolean")
-			throw new Error("无法核实保存结果，请先恢复任务。");
 		delete response.workspace;
 		return response;
 	}
@@ -314,34 +300,6 @@ export function createExplorationTools(
 		}
 		return { ...value, mode, revision: g?.revision };
 	}
-	async function recoverSave(
-		previous: ExplorationBinding,
-		message: string,
-		index: number,
-		signal?: AbortSignal,
-	) {
-		host.assertActive(signal);
-		const current = publish(
-			await execute("scheme_task_resume", target(previous), signal),
-			undefined,
-			previous.designTaskId,
-		);
-		const pending = current.pending_operation;
-		const sameSave =
-			pending?.kind === "save_direction" &&
-			pending.message_text === message &&
-			pending.select_index === index &&
-			pending.preview_digest === previous.previewDigest;
-		if (
-			current.preview_digest === previous.previewDigest &&
-			current.preview_decision?.status !== "rejected" &&
-			(current.version === previous.version || sameSave)
-		) {
-			o.saveExploration({ ...bound(), messageId: previous.messageId });
-			return sameSave;
-		}
-		return false;
-	}
 	function decision() {
 		const binding = bound();
 		const message = o.userText();
@@ -354,7 +312,6 @@ export function createExplorationTools(
 			throw new Error("请先重新展示当前预览，再明确选择。");
 		return {
 			binding,
-			message,
 			args: {
 				...target(binding),
 				preview_digest: binding.previewDigest,
@@ -367,9 +324,9 @@ export function createExplorationTools(
 	const tools = [
 		tool({
 			name: "scheme_draft_contract",
-			isEnabled: hasPreview,
+			isEnabled: () => hasPreview() || o.binding()?.state.kind === "draft",
 			description:
-				"Read the installed semantic draft schema and example before saving one selected direction. The example only illustrates structure. Do not reuse example facts, IDs or evidence.",
+				"Read the installed semantic draft schema and example for the active draft mode. The example only illustrates structure. Do not reuse example facts, IDs or evidence.",
 			parameters: z.object({}),
 			errorFunction: null,
 			execute: async (_, __, d) => {
@@ -377,13 +334,13 @@ export function createExplorationTools(
 				const { data: caps } = await host.readDesign("design_capabilities", d?.signal);
 				if (!Array.isArray(caps.available) || !caps.available.includes("scheme_draft_contract"))
 					throw new Error("请重新安装方案字段契约。");
-				const { data } = await host.readDesign("scheme_draft_contract", d?.signal);
+				const mode = o.binding()?.state.kind === "draft" ? "formal" : "exploratory";
+				const { data } = await host.readDesign("scheme_draft_contract", d?.signal, mode);
 				return {
+					mode,
 					field_contract: data.field_contract,
 					example: data.example,
 					rules: data.rules,
-					instruction:
-						"For direction saves omit candidate local_key, name and operating_principle. The service binds them to the frozen direction. Reuse a top-level conditions map via condition_ref only for explicitly shared conditions.",
 				};
 			},
 		}),
@@ -557,7 +514,7 @@ export function createExplorationTools(
 			errorFunction: null,
 			execute: (raw, context, d) =>
 				host.perform(d?.signal, async () => {
-					const { args, binding, message } = decision();
+					const { args, binding } = decision();
 					const parsed = saveInput.safeParse(raw);
 					if (!parsed.success) throw new Error(draftHint);
 					const { select_index, draft_json } = parsed.data;
@@ -571,16 +528,6 @@ export function createExplorationTools(
 						} catch {
 							throw new Error(draftHint);
 						}
-						const candidate = z
-							.object({ candidates: z.array(z.looseObject({})).length(1) })
-							.safeParse(draft).data?.candidates[0];
-						if (
-							!candidate ||
-							["local_key", "name", "operating_principle"].some((key) =>
-								Object.hasOwn(candidate, key),
-							)
-						)
-							throw new Error(draftHint);
 					}
 					const data = await execute(
 						"scheme_save_direction",
@@ -607,18 +554,11 @@ export function createExplorationTools(
 						)
 							throw new Error("无法核实暂存方向，请恢复任务。");
 					}
-					const result = publish(
+					return publish(
 						data,
 						data.staged === true ? d?.toolCall?.callId : undefined,
 						binding.designTaskId,
 					);
-					if (result.saved !== true) {
-						await recoverSave(binding, message, select_index, d?.signal);
-						throw new Error(
-							`invalid_draft：${draftIssues(result.missing) || draftHint}。请按 scheme_draft_contract 修正同一候选。`,
-						);
-					}
-					return result;
 				}),
 		}),
 		tool({
