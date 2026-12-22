@@ -27,6 +27,7 @@ test("restored design calls display user-facing states without workflow payloads
 		"scheme_status",
 		"scheme_impact",
 		"selection_decide",
+		"scheme_export",
 	];
 	const timestamp = 1700940000000;
 	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
@@ -54,6 +55,17 @@ test("restored design calls display user-facing states without workflow payloads
 						text: JSON.stringify({
 							mode: ["preview", "exploratory", "formal", "error"][index],
 							selection_scope: index === 4 ? "conditional" : undefined,
+							...(index === 5
+								? {
+										export_kind: "data_export",
+										revision: 2,
+										independent_review: {
+											status: "pass",
+											review_revision: 2,
+											report_available: false,
+										},
+									}
+								: {}),
 							session_id: "session-sensitive",
 							debug: "diagnostic-secret",
 						}),
@@ -67,7 +79,10 @@ test("restored design calls display user-facing states without workflow payloads
 	await enterDefaultWorkspace(page);
 	await openPersistedChat(page, name);
 	const cards = page.getByTestId("design-receipt");
-	await expect(cards).toHaveCount(5);
+	await expect(cards).toHaveCount(6);
+	await expect(cards.nth(5)).toContainText(/Data v2|数据第 2 版/);
+	await expect(cards.nth(5)).toContainText(/Review v2|送审第 2 版/);
+	await expect(cards.nth(5)).toContainText(/Report unavailable|交付件无法核验/);
 	await expect(cards.nth(0)).toContainText(/Read-only preview|只读预览/);
 	await expect(cards.nth(1)).toContainText(/Exploratory design|探索方案/);
 	await expect(cards.nth(2)).toContainText(/Formal design|正式方案/);

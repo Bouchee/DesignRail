@@ -255,7 +255,7 @@ test("workflow catalog reports native installation problems without invoking Ski
 
 test("same-name project Skill cannot advertise a native workflow", async () => {
 	const host = "scheme-generation-workflow-host";
-	skill(join(cwd, ".designrail/skills", host, "SKILL.md"), host, 'metadata:\n  version: "6.1.0"\n');
+	skill(join(cwd, ".designrail/skills", host, "SKILL.md"), host, 'metadata:\n  version: "6.2.0"\n');
 	const catalog = await listSkillCatalog(
 		cwd,
 		admissionContextFor({ trusted: true, resourceTrust: "granted" }),

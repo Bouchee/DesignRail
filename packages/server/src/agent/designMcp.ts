@@ -9,7 +9,7 @@ import { createMcpConnection, type McpConnection } from "./mcp";
 import type { ToolGrant } from "./sdkTools";
 import { schemeIssues } from "./workflowJson";
 
-export const designCatalogVersion = "2.6.0";
+export const designCatalogVersion = "2.7.0";
 
 const schemas = {
 	design_capabilities: z.looseObject({
@@ -53,6 +53,7 @@ const schemeOperations = {
 	scheme_revise: false,
 	scheme_decide: false,
 	scheme_status: true,
+	scheme_review_evidence: true,
 	scheme_read_view: true,
 	scheme_export: false,
 };
@@ -249,7 +250,11 @@ function declares(tools: readonly ToolDeclaration[], name: string, readOnly: boo
 	return (
 		tool?.annotations?.readOnlyHint === readOnly &&
 		(name !== "selection_start" ||
-			Object.hasOwn(tool.inputSchema.properties ?? {}, "expected_input_digest"))
+			Object.hasOwn(tool.inputSchema.properties ?? {}, "expected_input_digest")) &&
+		(name !== "scheme_review_evidence" ||
+			["session_id", "review_pair_sha256", "snapshot_sha256"].every((key) =>
+				Object.hasOwn(tool.inputSchema.properties ?? {}, key),
+			))
 	);
 }
 

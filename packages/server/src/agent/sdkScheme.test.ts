@@ -34,7 +34,9 @@ import {
 	disposeAllSessions,
 	ensureSessionAttached,
 	getSessionMessages,
+	getSessionState,
 	promptSession,
+	removeSession,
 	resolveExtUi,
 	revokeProjectSelection,
 	setExtUiPublisher,
@@ -94,11 +96,15 @@ beforeEach(() => {
 });
 
 const approvals: string[] = [];
+const approvalCards: { title: string; message: string }[] = [];
 let allow = true;
 let denyTitle: string | undefined;
+let pauseApproval: (() => void) | undefined;
 let onApproval: ((title: string) => void) | undefined;
 beforeEach(() => {
 	approvals.length = 0;
+	pauseApproval = undefined;
+	approvalCards.length = 0;
 	denyTitle = undefined;
 	onApproval = undefined;
 	allow = true;
@@ -111,8 +117,13 @@ beforeEach(() => {
 		)
 			throw new Error("Missing approval ownership");
 		approvals.push(request.title);
+		approvalCards.push({ title: request.title, message: request.message });
 		if (request.title === "选择候选方案") expect(request.message).toContain("第 2 项");
 		onApproval?.(request.title);
+		if (pauseApproval) {
+			pauseApproval();
+			return;
+		}
 		if (
 			request.title === "拒绝预览" &&
 			readSessionRecord(request.sessionId)?.exploration?.hasStaged
@@ -820,6 +831,9 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		if (!independent) {
 			expect(approvals.at(-1)).toBe("导出方案");
 			expect(reviewed.designReviews ?? []).toHaveLength(0);
+			expect(approvalCards.findLast((c) => c.title === "提交审阅")?.message).toContain(
+				"本次仅提交审阅",
+			);
 		}
 		const pair = output(reviewed.history, "scheme_review").pair;
 		expect(
@@ -946,6 +960,8 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 				reply("Independent review passed."),
 			);
 			expect(output(status.history, "scheme_status").independent_review).toEqual({
+				review_revision: pair.receipt.revision,
+				runner_available: true,
 				status: "pass",
 				report_available: true,
 			});
@@ -987,6 +1003,56 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 				writeFileSync(join(cwd, path), original);
 			}
 			expect(JSON.stringify(await reopen())).toContain(outcome.reportPath);
+			// A changed report invalidates a pending approval. Reject the replacement card.
+			const count = approvalCards.length;
+			const savedReport = join(cwd, outcome.reportPath);
+			onApproval = (title) => {
+				if (title !== "导出方案") return;
+				if (approvalCards.length === count + 1)
+					writeFileSync(savedReport, "changed while awaiting approval");
+				else denyTitle = title;
+			};
+			try {
+				await turn(owner, exportRequest, call("scheme_export"), reply("Export withheld."));
+				const cards = approvalCards.slice(count);
+				expect(cards).toHaveLength(2);
+				expect(cards[0]?.message).toContain("报告可核验");
+				expect(cards[1]?.message).toContain("无可核验报告");
+				expect(calls()).not.toContain("scheme_export");
+			} finally {
+				writeFileSync(join(cwd, outcome.reportPath), report);
+				onApproval = undefined;
+				denyTitle = undefined;
+			}
+			// Reattaching after receipt tampering must not replay the original card.
+			const held = Promise.withResolvers<void>();
+			pauseApproval = () => held.resolve();
+			const model = new ScriptedModel([call("scheme_export"), reply("Declined after reconnect.")]);
+			configureAgentModelFactory(() => model);
+			const pendingExport = promptSession(owner, exportRequest);
+			await held.promise;
+			const prior = readSessionRecord(owner)?.pendingApproval?.request;
+			if (!prior) throw new Error("Missing pending export");
+			await removeSession(owner);
+			await pendingExport;
+			pauseApproval = undefined;
+			writeFileSync(join(cwd, outcome.receiptPath), "changed during disconnect");
+			denyTitle = "导出方案";
+			try {
+				await getSessionMessages(owner, "worktree", cwd);
+				const deadline = Date.now() + 5000;
+				while (getSessionState(owner).execution !== "idle") {
+					if (Date.now() > deadline) throw new Error("Approval did not settle after reconnect");
+					await Bun.sleep(5);
+				}
+				expect(approvalCards.at(-1)?.message).toContain("无可核验报告");
+				expect(readSessionRecord(owner)?.decisions[prior.id]).toBeUndefined();
+				expect(calls()).not.toContain("scheme_export");
+				model.assertComplete();
+			} finally {
+				writeFileSync(join(cwd, outcome.receiptPath), originalReceipt);
+				denyTitle = undefined;
+			}
 		}
 		expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
 		if (!independent) {
@@ -1272,13 +1338,14 @@ test.skipIf(!dist || process.platform === "win32")(
 			expect(value.ok).toBe(true);
 			staged = value.staged.digest;
 		};
-		const calculate = (key: string, condition: unknown, wrongUnit = false) =>
+		const calculate = (key: string, condition: unknown, wrongUnit = false, original = false) =>
 			call("scheme_calculate", {
 				draft_binding: draftBinding,
 				request_json: JSON.stringify({
 					candidate_key: key,
 					staged_digest: staged,
-					expression: "torque * omega",
+					expression:
+						key === first.local_key && !original ? "torque * omega / 2" : "torque * omega",
 					variables: {
 						torque: {
 							source_ref: "candidate",
@@ -1294,6 +1361,9 @@ test.skipIf(!dist || process.platform === "win32")(
 				}),
 			});
 		const [first, second] = candidates;
+		first.key_parameters[1].value = 10;
+		let uncited = "";
+
 		shared.comparisons = [
 			{
 				comparison_id: "power-comparison",
@@ -1376,6 +1446,14 @@ test.skipIf(!dist || process.platform === "win32")(
 					ok: false,
 					error: { code: "calculation_unit_mismatch" },
 				});
+				return calculate(first.local_key, first.analyses[0].conditions, false, true);
+			}),
+			modelResponder(({ request }) => {
+				const prior = output(request.input, "scheme_calculate");
+				expect(prior.result.conclusions[0].value).toBe(20);
+				uncited = prior.result_ref;
+				draftBinding = prior.draft_binding;
+				staged = prior.staged.digest;
 				return calculate(first.local_key, first.analyses[0].conditions);
 			}),
 			modelResponder(({ request }) => {
@@ -1634,6 +1712,25 @@ test.skipIf(!dist || process.platform === "win32")(
 			call("scheme_retry_review"),
 			modelResponder(({ request }) => {
 				expectFullReview(request, submittedReport);
+				const item = Array.isArray(request.input) ? request.input[0] : undefined;
+				if (item?.type !== "message" || typeof item.content !== "string")
+					throw new Error("Missing review evidence");
+				const evidence = JSON.parse(item.content).subject.evidence;
+				const summary = JSON.parse(
+					evidence.find((row: { id: string }) => row.id === "uncited-trials").text,
+				);
+				expect(summary).toMatchObject([
+					{
+						result_ref: uncited,
+						engineering_check_status: "not_checked",
+						conclusions: [{ value: 20, unit: "W" }],
+					},
+				]);
+				expect(evidence.find((row: { id: string }) => row.id === uncited).text).toBeUndefined();
+				return call("read_evidence", { id: uncited });
+			}),
+			modelResponder(({ request }) => {
+				expect(JSON.stringify(request.input)).toContain("torque * omega");
 				return call("submit_review", {
 					status: "pass",
 					summary: "Review verified across selection purpose switch.",
@@ -1652,6 +1749,12 @@ test.skipIf(!dist || process.platform === "win32")(
 			readFileSync(join(cwd, reviewOutcome.receiptPath), "utf8"),
 		);
 		expect(reviewDeliveryReceipt.schemeReceipt).toEqual(review.receipt);
+		expect(reviewDeliveryReceipt.evidence.map((row: { id: string }) => row.id)).toEqual(
+			expect.arrayContaining(["uncited-trials", uncited]),
+		);
+		expect(approvalCards.findLast((c) => c.title === "重试独立评审")?.message).toContain(
+			`送审版本 ${review.receipt.revision}`,
+		);
 		record = await turn(
 			owner,
 			"请只说明当前方案进度。",
@@ -1659,6 +1762,8 @@ test.skipIf(!dist || process.platform === "win32")(
 			reply("Review passed."),
 		);
 		expect(output(record.history, "scheme_status").independent_review).toEqual({
+			review_revision: review.receipt.revision,
+			runner_available: true,
 			status: "pass",
 			report_available: true,
 		});
@@ -1666,14 +1771,26 @@ test.skipIf(!dist || process.platform === "win32")(
 		const generatorMetadata = readFileSync(generatorSkill, "utf8");
 		writeFileSync(
 			generatorSkill,
-			generatorMetadata.replace('version: "6.1.0"', 'version: "3.2.0"'),
+			generatorMetadata.replace('version: "6.2.0"', 'version: "3.2.0"'),
 		);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Upgrade required."));
-		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 6.1.0");
+		expect(toolError(record, "scheme_export")).toContain("installed version 3.2.0; requires 6.2.0");
 		expect(existsSync(join(cwd, "scheme-outputs"))).toBe(false);
 		writeFileSync(generatorSkill, generatorMetadata);
 		record = await turn(owner, exportRequest, call("scheme_export"), reply("Exported review."));
-		const file = output(record.history, "scheme_export").deliveries[0];
+		const exported = output(record.history, "scheme_export");
+		expect(exported).toMatchObject({
+			export_kind: "data_export",
+			revision: review.receipt.revision,
+			confirmation_purpose: "review",
+			independent_review: {
+				review_revision: review.receipt.revision,
+				status: "pass",
+				report_available: true,
+			},
+		});
+		expect(approvalCards.at(-1)?.message).toContain(`送审版本 ${review.receipt.revision}`);
+		const file = exported.deliveries[0];
 		expect(JSON.parse(readFileSync(join(cwd, file.path), "utf8"))).toEqual(review.document);
 
 		setSessionSandbox(owner, true);
@@ -2070,6 +2187,7 @@ test.skipIf(!dist || process.platform === "win32")(
 			selection_gate: "conditional",
 			selection_scope: "conditional",
 			risks: recommendation.risks,
+			independent_review: { review_revision: review.receipt.revision, status: "pass" },
 		});
 		expect(output(record.history, "selection_decide").selection).toMatchObject({
 			document: {
@@ -2173,7 +2291,12 @@ test.skipIf(!dist || process.platform === "win32")(
 	"an unverified estimate above the limit remains conditional",
 	async () => {
 		if (!dist) throw new Error("Missing staged design-agent distribution");
-		const skills = installEngineeringSkills("scheme-selection-workflow-host");
+		const skills = installEngineeringSkills(
+			"scheme-selection-workflow-host",
+			"freeze-evaluation-policy",
+			"evaluate-design-alternatives",
+			"decompose-solution-structure",
+		);
 
 		const { sessionId: owner } = await createSession({ cwd, workspaceId: "worktree" });
 		const power = "稳态输出机械功率不超过 15 W";
@@ -2350,6 +2473,41 @@ test.skipIf(!dist || process.platform === "win32")(
 		expect(
 			output(record.history, "scheme_authorize_selection").pair.document.authorized_candidate_refs,
 		).toHaveLength(2);
+		setSessionSandbox(owner, true);
+		const active = await turn(
+			owner,
+			"开始优选",
+			call("selection_start"),
+			reply("Selection started."),
+		);
+		expect(active.selection?.kind).toBe("active");
+		setSessionSandbox(owner, false);
+		const submit = () =>
+			turn(
+				owner,
+				accept,
+				call("scheme_review", { presentation_digest: shown.presentation_digest }),
+				reply("Review requested."),
+			);
+		const showAgain = () =>
+			turn(owner, "重新展示方案", call("scheme_status", { redisplay: true }), reply("Shown."));
+		await showAgain();
+		denyTitle = "提交审阅";
+		const declined = await submit();
+		expect(approvalCards.at(-1)?.message).toContain("原优选授权失效");
+		expect(approvalCards.at(-1)?.message).toContain("本次仅提交审阅");
+		expect(declined.selection).toEqual(active.selection);
+		denyTitle = undefined;
+		await showAgain();
+		const reviewed = await submit();
+		expect(reviewed.selection).toBeUndefined();
+		const state = output((await showAgain()).history, "scheme_status");
+		expect(state.selection_receipt).toBeUndefined();
+		expect(state.independent_review).toMatchObject({
+			runner_available: false,
+			review_revision: state.receipt.revision,
+			status: "not_started",
+		});
 	},
 	45_000,
 );

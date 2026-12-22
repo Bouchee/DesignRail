@@ -21,7 +21,7 @@ renderers are registered by the host's `extensions/registry.ts`. Unregistered to
 
 Render the native design tools as compact localized receipts. Never render arguments,
 raw responses, internal IDs or failure dumps. Use the same presentation for streamed
-and restored calls. The assistant message owns the readable engineering detail.
+and restored calls. The assistant message owns the readable engineering detail. Show data and review revisions separately. A restored receipt describes the recorded action, never a live certification.
 
 ## What's here
 

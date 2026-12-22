@@ -37,6 +37,8 @@ export const designOperations = new Set([
 
 export function designLabel(t: Translator, toolName: string) {
 	switch (toolName) {
+		case "scheme_export":
+			return t("chat.design.dataExport");
 		case "scheme_preview":
 			return t("chat.design.preview");
 		case "scheme_impact":
@@ -65,6 +67,31 @@ function receipt(result: unknown) {
 export function DesignReceipt({ toolName, result, status }: ToolRenderProps) {
 	const t = useT();
 	const data = status === "running" ? {} : receipt(result);
+	const review = isRecord(data.independent_review) ? data.independent_review : undefined;
+	function reviewLabel() {
+		if (!review) return null;
+		switch (review.status) {
+			case "pass":
+				return review.report_available === true
+					? t("chat.design.reviewPass")
+					: t("chat.design.reviewUnavailable");
+			case "revise":
+				return t("chat.design.reviewRevise");
+			case "incomplete":
+				return t("chat.design.reviewIncomplete");
+			case "interrupted":
+				return t("chat.design.reviewInterrupted");
+			case "outdated":
+				return t("chat.design.reviewOutdated");
+			case "not_started":
+				return review.runner_available === false
+					? t("chat.design.noRunner")
+					: t("chat.design.reviewPending");
+			default:
+				return null;
+		}
+	}
+	const verdict = reviewLabel();
 	const mode =
 		data.mode === "formal"
 			? t("chat.design.formal")
@@ -97,6 +124,18 @@ export function DesignReceipt({ toolName, result, status }: ToolRenderProps) {
 			className="flex flex-wrap items-center gap-8 tr-text-metadata"
 		>
 			<span className="text-text-default">{designLabel(t, toolName)}</span>
+			{data.export_kind === "data_export" && typeof data.revision === "number" && (
+				<span className="text-text-muted">
+					{t("chat.design.exportRevision", { revision: data.revision })}
+				</span>
+			)}
+			{verdict && (
+				<span className="text-text-muted">
+					{typeof review?.review_revision === "number"
+						? t("chat.design.reviewRevision", { revision: review.review_revision, verdict })
+						: verdict}
+				</span>
+			)}
 			{mode && <span className="text-text-muted">{mode}</span>}
 			<span className={failed ? "text-feedback-error" : "text-text-muted"}>{outcome()}</span>
 		</div>

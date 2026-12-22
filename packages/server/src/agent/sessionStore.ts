@@ -48,6 +48,7 @@ export type ApprovalRequest = Extract<ExtUiRequest, { kind: "confirm" | "select"
 	revision: number;
 	toolCallId: string;
 	policyFingerprint?: string | undefined;
+	workflowFingerprint?: string | undefined;
 };
 
 export interface StoredInput {
@@ -186,6 +187,7 @@ export interface SessionRecord {
 			value: boolean;
 			selection?: string | null | undefined;
 			policyFingerprint?: string | undefined;
+			workflowFingerprint?: string | undefined;
 			agentNode?: string | undefined;
 		}
 	>;
@@ -294,6 +296,7 @@ const completionSchema = z.union([
 ]);
 const approvalAnchorSchema = z.object({
 	policyFingerprint: z.string().optional(),
+	workflowFingerprint: z.string().optional(),
 	id: z.string(),
 	sessionId: idSchema,
 	runId: z.string(),
@@ -566,6 +569,7 @@ const recordSchema = z
 				value: z.boolean(),
 				selection: z.string().nullable().optional(),
 				policyFingerprint: z.string().optional(),
+				workflowFingerprint: z.string().optional(),
 				agentNode: z.string().min(1).optional(),
 			}),
 		),

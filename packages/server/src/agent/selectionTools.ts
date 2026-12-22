@@ -14,6 +14,8 @@ import {
 	candidateRef,
 	type createSchemeWorkflow,
 	documentFingerprint,
+	formatIndependentReviewStatus,
+	type IndependentReviewStatus,
 	receipt,
 	storedReference,
 } from "./schemeTools";
@@ -256,6 +258,8 @@ function render(value: z.infer<typeof presentation>) {
 }
 
 interface Options {
+	independentReviewStatus: () => IndependentReviewStatus;
+	assertCurrentApproval: (callId: string | undefined) => void;
 	host: WorkflowHost;
 	sandbox: () => UnixLocalSandboxSession;
 	execution: () => SelectionExecution;
@@ -536,6 +540,7 @@ export function createSelectionTools(options: Options) {
 				ok: true,
 				phase: result.snapshot.phase,
 				...result.facts,
+				independent_review: options.independentReviewStatus(),
 				run_id: result.runId,
 				draft_binding: result.view?.draft_binding,
 				view: result.view,
@@ -567,7 +572,10 @@ export function createSelectionTools(options: Options) {
 								id: show.presentation_digest,
 								runId: result.runId,
 								kind: show.kind === "policy" ? "policy" : "recommendation",
-								markdown: render(show),
+								markdown: [
+									render(show),
+									formatIndependentReviewStatus(options.independentReviewStatus()),
+								].join("\n\n"),
 								applyCallId: callId,
 							}
 						: undefined,
@@ -584,6 +592,7 @@ export function createSelectionTools(options: Options) {
 			callId: string | undefined,
 			verify?: (result: NonNullable<Awaited<ReturnType<typeof recover>>>) => void,
 		) {
+			if (name !== "selection_apply") options.assertCurrentApproval(callId);
 			const output = await invoke(name, { session_id: binding.startIntent.sid, ...args });
 			if (!output.ok || output.reason === "unsupported") return { ...output, isError: true };
 			const result = await recover(binding, signal);
@@ -666,6 +675,7 @@ export function createSelectionTools(options: Options) {
 						if (!user?.trim() || !options.inputId) throw new Error("Missing selection request.");
 						const signal = details?.signal;
 
+						options.assertCurrentApproval(callId);
 						if (prior?.kind === "active") {
 							const result = await recover(prior, signal);
 							if (!result) throw new Error("Selection run is missing");

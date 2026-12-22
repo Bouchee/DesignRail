@@ -464,6 +464,29 @@ export interface SchemeTurn extends ExplorationTurn {
 	startAttempted?: boolean;
 	baseline?: { sid: string; hash: string; version: number };
 }
+export interface IndependentReviewStatus {
+	status: string;
+	review_revision: number | null;
+	runner_available: boolean;
+	report_available: boolean;
+}
+
+export function formatIndependentReviewStatus(review: IndependentReviewStatus) {
+	const labels: Record<string, string> = {
+		not_started: "未启动",
+		running: "进行中",
+		pass: "通过",
+		revise: "需要修改",
+		incomplete: "证据不足",
+		interrupted: "已中断",
+	};
+	const report =
+		review.review_revision === null
+			? "尚未提交审阅"
+			: `送审版本 ${review.review_revision} · 独立评审${labels[review.status] ?? review.status} · ${review.report_available ? "报告可核验" : "无可核验报告"}`;
+	return `${report} · ${review.runner_available ? "评审执行器可用" : "评审执行器不可用"}`;
+}
+
 interface Options extends ExplorationOptions {
 	turn: SchemeTurn;
 
@@ -474,10 +497,8 @@ interface Options extends ExplorationOptions {
 	userText: () => string | undefined;
 	priorDisplay: () => string | undefined;
 	onPresentation: (review: WorkflowReview | undefined) => void;
-	independentReviewStatus?: (binding: SchemeBinding) => {
-		status: string;
-		report_available?: boolean;
-	};
+	independentReviewStatus: (binding: SchemeBinding) => IndependentReviewStatus;
+	assertCurrentApproval: (callId: string | undefined) => void;
 	onIndependentReview?: (
 		prepare: (signal?: AbortSignal) => Promise<DesignReviewInput>,
 		trigger: "commit" | "retry",
@@ -817,20 +838,43 @@ export function createSchemeWorkflow(options: Options) {
 				JSON.stringify(object.parse(parseWithExactNumbers(published.raw)).check_report),
 			),
 		];
-		const references = new Set<string>();
-		JSON.stringify(pair.document, (_key, value: unknown) => {
-			if (typeof value === "string") {
-				const source = value.split("#", 1)[0];
-				if (source && Object.hasOwn(snapshot.tools, source)) references.add(source);
-			}
-			return value;
-		});
-		for (const key of references) {
-			const ref = snapshot.tools[key];
-			if (!ref) continue;
-			const tool = await frozen(reviewToolKind.parse(ref.path.split("/")[2]), ref);
-			evidence.push(designReviewEvidence(key, ref.path, tool.raw));
+		const reviewArgs = {
+			session_id: binding.sessionId,
+			review_pair_sha256: state.pairRef.sha256,
+			snapshot_sha256: snapshotRef.sha256,
+		};
+		const manifest = await host.scheme("scheme_review_evidence", reviewArgs, signal);
+		const inventory = z
+			.object({
+				ok: z.literal(true),
+				review_pair_sha256: z.literal(state.pairRef.sha256),
+				snapshot_sha256: z.literal(snapshotRef.sha256),
+				summary: z.array(z.object({ result_ref: id })),
+				references: z.array(storedReference.extend({ result_ref: id, required: z.boolean() })),
+			})
+			.parse(manifest.data);
+		const optional = new Set(inventory.summary.map((row) => row.result_ref));
+		if (optional.size !== inventory.summary.length)
+			throw new Error("Duplicate review evidence summary.");
+		if (optional.size) {
+			// Preserve number tokens. The review runtime checks the budget of the entire encoded request.
+			const summary = object.parse(parseWithExactNumbers(manifest.raw)).summary;
+			evidence.push(
+				designReviewEvidence(
+					"uncited-trials",
+					`${snapshotRef.path}#/tools`,
+					JSON.stringify(summary),
+				),
+			);
 		}
+		for (const { result_ref: key, required, ...ref } of inventory.references) {
+			if (!isDeepStrictEqual(snapshot.tools[key], ref) || required === optional.has(key))
+				throw new Error("Review evidence differs from the submitted snapshot or summary.");
+			optional.delete(key);
+			const tool = await frozen(reviewToolKind.parse(ref.path.split("/")[2]), ref);
+			evidence.push(designReviewEvidence(key, ref.path, tool.raw, required));
+		}
+		if (optional.size) throw new Error("Review summary refers to missing evidence.");
 		const publicTask = [
 			...new Set([
 				...pair.document.input_sources.map((source) => source.text),
@@ -849,7 +893,14 @@ export function createSchemeWorkflow(options: Options) {
 				!isDeepStrictEqual(schemeReview(current), state)
 			)
 				throw new Error("The scheme version changed during independent review.");
-			const active = await perform(checkSignal, () => requireBaseline(binding, checkSignal));
+			const active = await perform(checkSignal, async () => {
+				const baseline = await requireBaseline(binding, checkSignal);
+				// Only the generation host can reverify raw files behind the snapshot references.
+				const refreshed = await host.scheme("scheme_review_evidence", reviewArgs, checkSignal);
+				if (refreshed.raw !== manifest.raw)
+					throw new Error("The submitted evidence inventory changed during independent review.");
+				return baseline;
+			});
 			if (documentFingerprint(active.exactPair) !== baselineFingerprint)
 				throw new Error("The stored requirements changed during independent review.");
 			for (const ref of tracked) {
@@ -1521,7 +1572,7 @@ export function createSchemeWorkflow(options: Options) {
 									receipt: state.review?.receipt,
 									selection_receipt: upstream_current ? state.selection?.receipt : undefined,
 									independent_review: upstream_current
-										? (options.independentReviewStatus?.(binding) ?? { status: "not_started" })
+										? options.independentReviewStatus(binding)
 										: { status: "outdated" },
 								}
 							: {}),
@@ -1676,6 +1727,7 @@ export function createSchemeWorkflow(options: Options) {
 								"The requested decision does not match the current Host presentation.",
 							);
 						currentPointer(binding);
+						options.assertCurrentApproval(details?.toolCall?.callId);
 						const result = await invoke(
 							"scheme_decide",
 							{
@@ -1766,7 +1818,9 @@ export function createSchemeWorkflow(options: Options) {
 						return {
 							...value,
 							pair,
-							...(independent ? { independent_review: independent } : {}),
+							...(independent
+								? { independent_review: independent }
+								: { independent_review: options.independentReviewStatus(next) }),
 						};
 					}),
 			}),
@@ -1789,6 +1843,7 @@ export function createSchemeWorkflow(options: Options) {
 									throw new Error("Only a submitted scheme can be reviewed.");
 								await requireBaseline(binding, details?.signal);
 								currentPointer(binding);
+								options.assertCurrentApproval(details?.toolCall?.callId);
 								const review = options.onIndependentReview?.(
 									(signal) => perform(signal, () => prepareReview(binding, signal)),
 									"retry",
@@ -1817,7 +1872,18 @@ export function createSchemeWorkflow(options: Options) {
 					await requireBaseline(binding, details?.signal);
 					currentPointer(binding);
 					requireWorkflowDependency(host.installed(schemeSkill).root, "json-exporter");
+					const original = await readView(
+						binding.sessionId,
+						"pairs",
+						committed.pairRef,
+						details?.signal,
+					);
+					const submitted = reviewPair.parse(original.value);
+					if (!isDeepStrictEqual(submitted.receipt, committed.receipt))
+						throw new Error("The submitted scheme receipt changed.");
+					currentPointer(binding);
 					const path = `scheme-outputs/${committed.receipt.artifact_id}-v${committed.receipt.revision}.json`;
+					options.assertCurrentApproval(details?.toolCall?.callId);
 					const result = await invoke(
 						"scheme_export",
 						{
@@ -1832,12 +1898,31 @@ export function createSchemeWorkflow(options: Options) {
 					const delivery = z
 						.object({
 							reason: z.literal("delivered"),
+							export_kind: z.literal("data_export"),
+							scheme_set_id: z.literal(committed.receipt.artifact_id),
+							revision: z.literal(committed.receipt.revision),
+							document_schema_version: z.literal("2.2"),
+							mode: z.literal("formal"),
+							confirmation_purpose: z.literal("review"),
+							candidate_eligibility: z.array(candidateEligibility),
+							independent_review: z.object({ status: z.literal("unknown") }),
 							internal_commit: z.literal(true),
 							deliveries: z.tuple([reference.extend({ path: z.literal(path) })]),
 						})
 						.parse(result.value);
+					if (
+						!isDeepStrictEqual(
+							delivery.candidate_eligibility,
+							submitted.document.candidate_eligibility,
+						)
+					)
+						throw new Error("The export summary differs from the submitted scheme.");
 					currentPointer(binding);
-					return { ok: true, ...delivery };
+					return {
+						ok: true,
+						...delivery,
+						independent_review: options.independentReviewStatus(binding),
+					};
 				}),
 		}),
 	];

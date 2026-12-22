@@ -180,12 +180,13 @@ export function designReviewEvidence(
 	id: string,
 	source: string,
 	text: string,
+	required = true,
 ): DesignReviewEvidence {
 	return {
 		id,
 		source,
 		text,
 		sha256: createHash("sha256").update(text).digest("hex"),
-		required: true,
+		required,
 	};
 }

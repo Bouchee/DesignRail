@@ -546,7 +546,7 @@ Opening the chat never starts a new review.
 
 ## Project exploration
 
-Require generation Host 6.1.0 or later in the admitted application package.
+Require generation Host 6.2.0 or later in the admitted application package.
 Use the private MCP connection for exploration and for the task binding before formal revision.
 Verify the bound requirements and generation sessions before starting the formal handoff.
 Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only among exploration operations.
@@ -574,7 +574,7 @@ exploration to its generation session. Use task-resume to reconcile interruption
 a save. Compare hypothetical changes through impact. Use explicit revision instructions for writes.
 An exploratory document may lack a baseline. A formal scheme set requires version 2.1, a committed
 baseline pair and null exploration authorization. Reassess it before asking for a fresh decision.
-MCP capability discovery and independent review both require catalog 2.6.0. Independent review also checks the four review resources before loading code.
+MCP capability discovery and independent review both require catalog 2.7.0. Independent review also checks the four review resources before loading code.
 
 ## Formal concept scheme tools
 
@@ -585,7 +585,7 @@ Check each page against its session, byte offset, length and hash.
 For operations requiring the full confirmed pair, verify requirements_resume against the current pointer and status.
 Preserve exact numbers from the text result. Use scheme_revise for a new version of the same baseline.
 For an independent baseline, start a fresh session and verify both producers with scheme_task_bind before switching chats' bindings.
-Before scheme_start, require scheme_tasks.persistence_ready from generation host 6.1.0 or later.
+Before scheme_start, require scheme_tasks.persistence_ready from generation host 6.2.0 or later.
 A false or missing flag stops creation before any generation session exists. Never edit the project Git rules automatically.
 Never replay an uncertain start. An unbound session is absent from scheme_tasks.
 Map review and selection authorization to distinct scheme_decide purposes.
@@ -632,8 +632,12 @@ revision and fingerprint across a selection-purpose change. Content revision or 
 invalidates current display authority and selection input. Historical review delivery remains tied
 to its original receipt. Status is read-only and does not invoke scheme resume.
 
-Formal JSON delivery requires an explicit user request. Pass review_pair_sha256 and json_path to scheme_export.
-The service verifies the committed review, read-back bytes and digest. Check the returned path and delivery receipt.
+A new review supersedes a current selection authorization. Warn the user before committing, including when selection has started. Refusal preserves the binding. Export and retry name the submitted review revision even when a later selection authorization shares its display. Check approval facts again after suspension and before acting. Distinguish runner availability, historical verdict and current report integrity.
+
+Only the private review runner requests scheme_review_evidence with the frozen review pair and snapshot hashes. The generation host resolves evidence lineage and returns a concise summary and references. Track every supplied file, including optional evidence. The workbench cannot promote an estimate or infer conflicts from text.
+
+JSON data export requires an explicit user request. Pass review_pair_sha256 and json_path to scheme_export.
+The service verifies the committed review, read-back bytes and digest. Check the returned path, data purpose, frozen identity and eligibility against that pair. Attach the local review status separately. The file contains only the frozen 2.2 document.
 Identical bytes allow retry. Reject a different file or a symbolic link. Test these cases in sdkScheme.test.ts.
 
 ## Scheme selection in Sandbox

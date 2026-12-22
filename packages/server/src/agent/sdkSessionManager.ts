@@ -161,6 +161,8 @@ import {
 } from "./sandboxMemory";
 import {
 	createSchemeWorkflow,
+	documentFingerprint,
+	formatIndependentReviewStatus,
 	type SchemeBinding,
 	type SchemeTurn,
 	schemeIndependentReviewInstructions,
@@ -272,7 +274,7 @@ interface ActiveRun {
 		request: ApprovalRequest;
 		agentNode?: string | undefined;
 		generation: boolean;
-		resolve: (approved: boolean) => void;
+		resolve: (approved: boolean | "refresh") => void;
 		reject: (error: Error) => void;
 	};
 }
@@ -840,6 +842,91 @@ function projectStream(entry: Entry, run: ActiveRun, event: RunStreamEvent): voi
 	}
 }
 
+function reviewStatus(record: SessionRecord, binding = record.scheme) {
+	const submitted = schemeReview(binding);
+	const attempt = binding && designReviewsForScheme(record, binding).at(-1);
+	return {
+		status: attempt?.status ?? "not_started",
+		review_revision: submitted?.receipt.revision ?? null,
+		runner_available: reviewAvailable(join(dataDir(), "design-review-distribution")),
+		report_available: attempt?.status === "pass" && verifyDesignReviewDelivery(record.cwd, attempt),
+	};
+}
+
+const deliveryOperations = new Set([
+	"scheme_review",
+	"scheme_authorize_selection",
+	"scheme_retry_review",
+	"scheme_export",
+	"selection_start",
+	"selection_revise",
+	"selection_decide",
+]);
+
+function deliveryApproval(name: string, args: Record<string, unknown>, record: SessionRecord) {
+	if (!deliveryOperations.has(name)) return undefined;
+	const binding = record.scheme;
+	const state = binding?.state.kind === "presented" ? binding.state : undefined;
+	const review = reviewStatus(record);
+	const version = state?.selection?.receipt.revision;
+	const scope = version === undefined ? "尚未授权优选" : `优选授权版本 ${version}`;
+	const facts = `${formatIndependentReviewStatus(review)}\n${scope}`;
+	const workflowFingerprint = documentFingerprint({
+		name,
+		args,
+		scheme: binding,
+		selection: record.selection,
+		review,
+	});
+	function card(title: string, message: string) {
+		return { title, message: `${message}\n${facts}`, workflowFingerprint };
+	}
+	switch (name) {
+		case "scheme_review": {
+			const action = review.runner_available
+				? "提交审阅并启动独立评审"
+				: "未安装可用的评审执行器，本次仅提交审阅";
+			const warning =
+				state?.selection || record.selection ? "\n提交后原优选授权失效，需重新授权优选。" : "";
+			return card("提交审阅", `对展示版本 ${state?.presentation.revision} ${action}？${warning}`);
+		}
+		case "scheme_authorize_selection": {
+			const selected = Array.isArray(args.candidate_ids)
+				? args.candidate_ids.map((id) => {
+						const index =
+							state?.presentation.candidates.findIndex((ref) => ref.concept_scheme_id === id) ?? -1;
+						return index < 0
+							? "未知候选"
+							: `第 ${index + 1} 项${state?.presentation.conditional.includes(id) ? "（仅条件比较）" : ""}`;
+					})
+				: [];
+			return card(
+				"授权优选",
+				`授权展示版本 ${state?.presentation.revision} 的候选 ${selected.join("、")} 进入优选？`,
+			);
+		}
+		case "scheme_retry_review":
+			return card("重试独立评审", "重新评审下列送审版本？");
+		case "scheme_export":
+			return card("导出方案", "将下列送审版本的设计数据 JSON 导出到 scheme-outputs 目录？");
+		case "selection_start":
+			return card("启动优选", "在沙箱中启动或恢复已授权的优选？");
+		case "selection_revise":
+			return card("修订评价政策", "重新打开当前优选的政策草稿？");
+		case "selection_decide": {
+			const summary =
+				record.selection?.kind === "active"
+					? record.selection.displayed?.approvalSummary
+					: undefined;
+			if (!summary) throw new Error("Missing frozen selection approval summary.");
+			return args.purpose === "policy"
+				? card("确认评价政策", `确认当前展示的评价政策并执行评价？\n${summary}`)
+				: card("选择候选方案", `确认选择当前排序第 ${args.rank} 项？\n${summary}`);
+		}
+	}
+	return undefined;
+}
+
 function workflowApproval(
 	name: string,
 	args: Record<string, unknown>,
@@ -933,51 +1020,8 @@ function workflowApproval(
 						? `允许本轮编辑、计算和提交当前草稿？${scheme}`
 						: `对当前方案执行计算？${scheme}`,
 			};
-		case "scheme_review":
-			return { title: "提交审阅", message: `提交当前展示的方案并启动独立评审？${scheme}` };
-		case "scheme_authorize_selection": {
-			const state = record.scheme?.state;
-			const candidates = state?.kind === "presented" ? state.presentation.candidates : [];
-			const conditional = state?.kind === "presented" ? state.presentation.conditional : [];
-			const selected = Array.isArray(args.candidate_ids)
-				? args.candidate_ids.map((id) => {
-						const index = candidates.findIndex((ref) => ref.concept_scheme_id === id);
-						return index < 0
-							? "未知候选"
-							: `第 ${index + 1} 项${conditional.includes(id) ? "（仅条件比较）" : ""}`;
-					})
-				: [];
-			return {
-				title: "授权优选",
-				message: `授权以下候选进入优选？${scheme}，候选 ${selected.join("、")}`,
-			};
-		}
-		case "scheme_retry_review":
-			return { title: "重试独立评审", message: `重新发起当前方案的独立评审？${scheme}` };
-		case "scheme_export":
-			return {
-				title: "导出方案",
-				message: `将已提交的方案集导出到项目的 scheme-outputs 目录？${scheme}`,
-			};
-		case "selection_start":
-			return { title: "启动优选", message: `在沙箱中启动或恢复已授权的优选？${scheme}` };
-		case "selection_revise":
-			return { title: "修订评价政策", message: "重新打开当前优选的政策草稿？" };
-		case "selection_decide": {
-			const summary =
-				record.selection?.kind === "active"
-					? record.selection.displayed?.approvalSummary
-					: undefined;
-			if (!summary) throw new Error("Missing frozen selection approval summary.");
-			return args.purpose === "policy"
-				? { title: "确认评价政策", message: `确认当前展示的评价政策并执行评价？\n${summary}` }
-				: {
-						title: "选择候选方案",
-						message: `确认选择当前排序第 ${args.rank} 项？\n${summary}`,
-					};
-		}
 	}
-	return undefined;
+	return deliveryApproval(name, args, record);
 }
 
 async function waitForApproval(
@@ -1010,8 +1054,16 @@ async function waitForApproval(
 		!isDeepStrictEqual(run.toolCalls.get(call.callId)?.arguments, JSON.parse(call.arguments))
 	)
 		throw new Error("Cannot verify the engineering approval arguments.");
+	const workflowFingerprint =
+		decision && "workflowFingerprint" in decision ? decision.workflowFingerprint : undefined;
 	const request: ApprovalRequest =
-		saved?.runId === run.id && saved.toolCallId === call.callId
+		saved?.runId === run.id &&
+		saved.toolCallId === call.callId &&
+		saved.workflowFingerprint === workflowFingerprint &&
+		(!workflowFingerprint ||
+			(saved.kind === "confirm" &&
+				saved.title === decision?.title &&
+				saved.message === decision.message))
 			? saved
 			: {
 					id: randomUUID(),
@@ -1029,7 +1081,7 @@ async function waitForApproval(
 					toolCallId: call.callId,
 					toolInput: decision ? {} : (run.toolCalls.get(call.callId)?.arguments ?? {}),
 				};
-	const approved = new Promise<boolean>((resolveApproval, reject) => {
+	const approved = new Promise<boolean | "refresh">((resolveApproval, reject) => {
 		run.approval = {
 			request,
 			agentNode,
@@ -1058,7 +1110,9 @@ async function waitForApproval(
 	publishDialog(request);
 	notifyState(entry);
 	run.markReady?.();
-	return approved;
+	const result = await approved;
+	if (result === "refresh") return waitForApproval(entry, run, state, call, agentNode);
+	return result;
 }
 
 function isSupersededAnswer(response: unknown): boolean {
@@ -1265,12 +1319,25 @@ export function resolveExtUi(response: ExtUiResponse): void {
 					typeof response.value === "string" ? response.value : null,
 				)
 			: response.value === true;
+	if (approved && pending.request.workflowFingerprint) {
+		const current = run.toolCalls.get(pending.request.toolCallId);
+		if (
+			!current ||
+			pending.request.workflowFingerprint !==
+				deliveryApproval(current.name, current.arguments, entry.store.record)?.workflowFingerprint
+		) {
+			delete run.approval;
+			pending.resolve("refresh");
+			return;
+		}
+	}
 	entry.store.update((record) => {
 		record.decisions[response.id] = {
 			runId: run.id,
 			revision: response.revision,
 			toolCallId: pending.request.toolCallId,
 			value: approved,
+			workflowFingerprint: pending.request.workflowFingerprint,
 			...(pending.request.policyFingerprint
 				? { policyFingerprint: pending.request.policyFingerprint }
 				: {}),
@@ -3221,6 +3288,20 @@ async function buildSessionAgent(
 	const catalogOptions = excludedSkills.length ? { ...skillOptions, excludedSkills } : skillOptions;
 	const skillCatalog = skillInstructions(catalogOptions, model);
 	const workflowTurn = {
+		assertCurrentApproval: (callId: string | undefined) => {
+			const call = callId && run.toolCalls.get(callId);
+			const decision = Object.values(entry.store.record.decisions).findLast(
+				(d) => d.runId === run.id && d.toolCallId === callId,
+			);
+			if (
+				!call ||
+				!decision?.value ||
+				!decision.workflowFingerprint ||
+				decision.workflowFingerprint !==
+					deliveryApproval(call.name, call.arguments, entry.store.record)?.workflowFingerprint
+			)
+				throw new Error("审批依据在执行前已变化，请重新发起审批。");
+		},
 		host,
 		userText: () => {
 			const input = entry.store.record.messages.findLast((message) => message.role === "user");
@@ -3290,15 +3371,7 @@ async function buildSessionAgent(
 							)
 								delete record.selection;
 						}),
-					independentReviewStatus: (binding) => {
-						const { record } = entry.store;
-						const review = designReviewsForScheme(record, binding).at(-1);
-						return {
-							status: review?.status ?? "not_started",
-							report_available:
-								review?.status === "pass" && verifyDesignReviewDelivery(record.cwd, review),
-						};
-					},
+					independentReviewStatus: (binding) => reviewStatus(entry.store.record, binding),
 					...(independentReview
 						? {
 								onIndependentReview: (
@@ -3316,6 +3389,7 @@ async function buildSessionAgent(
 			? createSelectionTools({
 					...workflowTurn,
 					onPresentation: present("selection"),
+					independentReviewStatus: () => reviewStatus(entry.store.record),
 					sandbox: sandboxSession,
 					execution: () => {
 						if (!run.selectionExecution)
@@ -4068,7 +4142,7 @@ async function executeRun(
 				const saved = entry.store.record.pendingApproval;
 				const callId = interruption.rawItem.callId;
 				if (!saved) {
-					const decision = Object.values(entry.store.record.decisions).find(
+					const decision = Object.values(entry.store.record.decisions).findLast(
 						(d) => d.runId === run.id && d.toolCallId === callId,
 					);
 					if (!decision) throw new Error("No saved decision for checkpoint");
@@ -4081,20 +4155,30 @@ async function executeRun(
 								?.fingerprint
 					)
 						throw new Error("MCP approval configuration changed");
-					if (decision.value) next.approve(interruption);
-					else next.reject(interruption);
-				} else {
-					const approved = await waitForApproval(
-						entry,
-						run,
-						next,
-						interruption.rawItem,
-						agentNodes.get(interruption.agent),
-					);
-					assertActive(entry, run);
-					if (approved) next.approve(interruption);
-					else next.reject(interruption);
+					if (!decision.value) {
+						next.reject(interruption);
+						continue;
+					}
+					const call = interruption.rawItem;
+					const current = deliveryOperations.has(call.name)
+						? deliveryApproval(call.name, JSON.parse(call.arguments), entry.store.record)
+						: undefined;
+					if (decision.workflowFingerprint === current?.workflowFingerprint) {
+						if (current) addToolCall(entry, run, call);
+						next.approve(interruption);
+						continue;
+					}
 				}
+				const approved = await waitForApproval(
+					entry,
+					run,
+					next,
+					interruption.rawItem,
+					agentNodes.get(interruption.agent),
+				);
+				assertActive(entry, run);
+				if (approved) next.approve(interruption);
+				else next.reject(interruption);
 			}
 		}
 		run.markReady?.();
