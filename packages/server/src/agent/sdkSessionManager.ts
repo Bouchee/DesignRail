@@ -1388,7 +1388,7 @@ function startStream(
 		context: { workspaceId: session.record.workspaceId },
 		signal,
 		...(sandbox ? { sandbox: { session: sandbox } } : {}),
-		maxTurns: session.record.childRun ? (session.record.childRun.definition.maxTurns ?? 20) : 25,
+		maxTurns: session.record.childRun ? (session.record.childRun.definition.maxTurns ?? 20) : null,
 	});
 }
 

@@ -863,9 +863,9 @@ default graph. Example:
 Each node names an existing agent definition and declares its outgoing edges and history policy.
 `$root` is the reserved chat agent (`DesignRail`); it is not a definition. The resolver rejects unknown
 keys/versions/policies, duplicate or reserved nodes, the chat agent's name, self or repeated edges,
-undeclared targets, missing definitions and nodes unreachable from root. Cycles are allowed and share
-the root run's `maxTurns`. Composition rejects generated transfer tool names that collide with
-another tool of the same agent before any model call.
+undeclared targets, missing definitions and nodes unreachable from root. Cycles are allowed. Root chats and their handoffs have no fixed SDK turn limit. Stop still aborts
+the run. Child runs retain their configured limit (20 by default). Composition rejects generated
+transfer tool names that collide with another tool of the same agent before any model call.
 
 `history` selects the model-visible view for the current agent; it is history selection, not redaction.
 `all` keeps the admitted input. `without_tools` (`withoutToolHistory`) removes function call/result pairs
