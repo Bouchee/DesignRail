@@ -47,34 +47,60 @@ test("PrivateOutputStore redacts, hashes, paginates, and bounds entry count", ()
 	assert.equal(store.read(first.id), null);
 });
 
-test("verifyControlledDelivery distinguishes valid pass, revise, interrupted, tampered, and symlink", () => {
+test("verifyControlledDelivery checks file binding without accepting self-certified review", () => {
 	const root = mkdtempSync(join(tmpdir(), "dr-deliv-"));
 	try {
-		const dir = join(root, ".thinkrail", "design-reviews", "attempt-1");
+		const dir = join(root, ".designrail/context", "design-reviews", "attempt-1");
 		mkdirSync(dir, { recursive: true });
 		const report = "# 交付报告\n内容";
-		const receipt = JSON.stringify({ verdict: "pass", attempt_id: "attempt-1" }) + "\n";
+		const receipt =
+			JSON.stringify({
+				status: "pass",
+				attemptId: "attempt-1",
+				reportDigest: sha256(report),
+				evidence: "private",
+			}) + "\n";
 		writeFileSync(join(dir, "delivery.md"), report);
 		writeFileSync(join(dir, "receipt.json"), receipt);
 
 		const base = {
 			id: "attempt-1",
-			reportPath: ".thinkrail/design-reviews/attempt-1/delivery.md",
-			receiptPath: ".thinkrail/design-reviews/attempt-1/receipt.json",
+			reportPath: ".designrail/context/design-reviews/attempt-1/delivery.md",
+			receiptPath: ".designrail/context/design-reviews/attempt-1/receipt.json",
 			reportDigest: sha256(report),
 			receiptDigest: sha256(receipt),
 		};
 
-		assert.equal(verifyControlledDelivery(root, base).status, "verified_pass");
-		assert.equal(verifyControlledDelivery(root, base).controlledPass, true);
-		assert.equal(
-			verifyControlledDelivery(root, { ...base, reviewStatus: "needs_revision" }).status,
-			"needs_revision",
-		);
-		assert.equal(
-			verifyControlledDelivery(root, { ...base, reviewStatus: "interrupted" }).status,
-			"interrupted",
-		);
+		assert.deepEqual(verifyControlledDelivery(root, base), {
+			status: "unverified",
+			reason: "no_trusted_review_executor",
+			controlledPass: false,
+		});
+		for (const [status, expected] of [
+			["revise", "needs_revision"],
+			["interrupted", "interrupted"],
+		]) {
+			const data = JSON.stringify({ ...JSON.parse(receipt), status });
+			writeFileSync(join(dir, "receipt.json"), data);
+			const result = verifyControlledDelivery(root, {
+				...base,
+				receiptDigest: sha256(data),
+				reviewStatus: "pass",
+			});
+			assert.equal(result.status, expected);
+			assert.equal(result.controlledPass, false);
+			assert.ok(!("receipt" in result));
+		}
+		assert.equal(verifyControlledDelivery(root, base).reason, "receipt_digest_mismatch");
+		for (const change of [{ attemptId: "other" }, { reportDigest: sha256("other") }]) {
+			const data = JSON.stringify({ ...JSON.parse(receipt), ...change });
+			writeFileSync(join(dir, "receipt.json"), data);
+			assert.equal(
+				verifyControlledDelivery(root, { ...base, receiptDigest: sha256(data) }).reason,
+				"receipt_binding_mismatch",
+			);
+		}
+		writeFileSync(join(dir, "receipt.json"), receipt);
 
 		// Tamper report
 		writeFileSync(join(dir, "delivery.md"), report + " TAMPERED");
@@ -83,14 +109,14 @@ test("verifyControlledDelivery distinguishes valid pass, revise, interrupted, ta
 		assert.equal(tampered.controlledPass, false);
 
 		// Symlink receipt
-		const symDir = join(root, ".thinkrail", "design-reviews", "attempt-2");
+		const symDir = join(root, ".designrail/context", "design-reviews", "attempt-2");
 		mkdirSync(symDir, { recursive: true });
 		writeFileSync(join(symDir, "delivery.md"), report);
 		symlinkSync(join(dir, "receipt.json"), join(symDir, "receipt.json"));
 		const symCheck = verifyControlledDelivery(root, {
 			id: "attempt-2",
-			reportPath: ".thinkrail/design-reviews/attempt-2/delivery.md",
-			receiptPath: ".thinkrail/design-reviews/attempt-2/receipt.json",
+			reportPath: ".designrail/context/design-reviews/attempt-2/delivery.md",
+			receiptPath: ".designrail/context/design-reviews/attempt-2/receipt.json",
 			reportDigest: sha256(report),
 			receiptDigest: sha256(receipt),
 		});
@@ -98,6 +124,8 @@ test("verifyControlledDelivery distinguishes valid pass, revise, interrupted, ta
 		assert.equal(symCheck.reason, "receipt_symlink_or_non_file");
 
 		// Ordinary JSON export is never controlled pass (including D5.3 data_export shape)
+		assert.equal(classifyExportKind(null), null);
+		assert.equal(classifyExportKind({ ok: false }), null);
 		assert.equal(classifyExportKind({ ok: true }).controlledPass, false);
 		assert.equal(
 			classifyExportKind({ ok: true, review_pair_sha256: "a".repeat(64) }).controlledPass,

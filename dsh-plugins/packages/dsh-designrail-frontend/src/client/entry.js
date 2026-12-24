@@ -120,7 +120,7 @@ const REMOTE_CONTRIBUTION = {
 							}),
 						),
 						delivery: jsonRecord,
-						exportClassification: jsonRecord,
+						exportClassification: jsonRecord.nullable(),
 						d52: jsonRecord,
 						teardown: teardownSchema,
 					}),
@@ -155,7 +155,7 @@ const REMOTE_CONTRIBUTION = {
 					z.object({
 						ok: z.boolean(),
 						delivery: jsonRecord,
-						exportClassification: jsonRecord,
+						exportClassification: jsonRecord.nullable(),
 					}),
 				jsonSchema: { type: "object", additionalProperties: true },
 			},
@@ -345,6 +345,24 @@ const ZH = {
 	projectPath: "项目目录绝对路径",
 	ping: "检查后端连接",
 	recover: "只读恢复项目",
+	decision_confirm: "需求基线已确认",
+	decision_review: "已提交方案评审 · 不代表通过",
+	decision_analysis: "已确认用于分析",
+	decision_authorize_selection: "已授权候选进入优选",
+	decision_policy: "评价政策已确认",
+	decision_selection: "选择已记录",
+	decision_conditional: "条件性用途 · 不可正式放行",
+	decision_formal: "正式用途",
+	decision_evaluationDigest: "查看评价结果摘要",
+	decision_receiptDigest: "查看回执摘要",
+	decision_declined: "未提交决定",
+	decision_unknown: "决定结果未核实，请读取项目状态",
+	directionReceipt: "探索方向已暂存 · 未正式选型",
+	directionDeclined: "已取消记录预览",
+	directionPreview: "仅记录预览，未暂存方向",
+	directionUnknown: "暂存结果未核实，请读取项目状态",
+	directionDetails: "查看暂存回执",
+	stagedDraft: "探索草稿已暂存",
 	noTasks: "当前项目暂无任务记录。",
 	noPreviews: "当前项目暂无只读预览工件。",
 	persistenceReady: "持久化就绪",
@@ -370,7 +388,6 @@ const ZH = {
 	exportData: "设计数据导出（非独立评审报告）",
 	exportReviewPair: "评审配对导出（非受控评审结论）",
 	exportControlled: "受控评审报告",
-	reviewPrevPassUnavailable: "曾通过 · 交付件无法核验",
 	reviewIncomplete: "评审证据不足",
 	reviewOutdated: "评审已过期",
 	reviewNoRunner: "评审执行器不可用",
@@ -380,7 +397,6 @@ const ZH = {
 	schemeSessionId: "方案会话 ID（session-...）",
 	queryReviewEvidence: "只读核验送审依据",
 	reviewUnverified: "评审不可核实（当前未接入可信评审执行器）",
-	reviewPass: "受控评审已通过（回执摘要已校验）",
 	reviewRevise: "退修（受控评审要求修订）",
 	reviewInterrupted: "中断（受控评审未完成）",
 	reviewRejected: "拒认（路径或摘要校验失败）",
@@ -388,10 +404,9 @@ const ZH = {
 	reportDigest: "delivery.md 摘要（sha256:...）",
 	receiptDigest: "receipt.json 摘要（sha256:...）",
 	checkDelivery: "校验受控交付",
-	checkOrdinaryExport: "核验普通 JSON 导出（应非受控通过）",
-	guardTitle: "工程写入决定卡（独立于 ctx.approval）",
+	guardTitle: "写入参数自检（不授权、不写入）",
 	operation: "操作类型",
-	explicitApproval: "显式人工确认",
+	explicitApproval: "模拟已确认",
 	selectIndex: "方向序号（select_index）",
 	taskVersion: "期望任务版本",
 	previewDigest: "preview_digest（64位小写十六进制）",
@@ -418,6 +433,24 @@ const EN = {
 	projectPath: "Absolute project path",
 	ping: "Ping Backend",
 	recover: "Recover Read-only",
+	decision_confirm: "Requirements baseline confirmed",
+	decision_review: "Submitted for review · Verdict pending",
+	decision_analysis: "Confirmed for analysis",
+	decision_authorize_selection: "Candidates authorized for comparison",
+	decision_policy: "Evaluation policy confirmed",
+	decision_selection: "Choice recorded",
+	decision_conditional: "Conditional only · Not released",
+	decision_formal: "Formal scope",
+	decision_evaluationDigest: "View evaluation digest",
+	decision_receiptDigest: "View receipt digest",
+	decision_declined: "No decision submitted",
+	decision_unknown: "Decision unverified. Check the project status.",
+	directionReceipt: "Exploration draft staged · No formal selection",
+	directionDeclined: "Preview cancelled",
+	directionPreview: "Preview recorded without staging a direction",
+	directionUnknown: "Staging unverified. Check the project status.",
+	directionDetails: "View staging receipt",
+	stagedDraft: "Exploration draft staged",
 	noTasks: "No tasks recorded in this project yet.",
 	noPreviews: "No read-only view artifacts found in this project yet.",
 	persistenceReady: "Persistence ready",
@@ -444,7 +477,6 @@ const EN = {
 	exportData: "Design data export (not controlled review report)",
 	exportReviewPair: "Review-pair export (not controlled verdict)",
 	exportControlled: "Controlled review report",
-	reviewPrevPassUnavailable: "Previously passed · Report unavailable",
 	reviewIncomplete: "Insufficient evidence",
 	reviewOutdated: "Review outdated",
 	reviewNoRunner: "Reviewer unavailable",
@@ -454,7 +486,6 @@ const EN = {
 	schemeSessionId: "Scheme session ID (session-...)",
 	queryReviewEvidence: "Verify Review Evidence (Read-only)",
 	reviewUnverified: "Review unverified (no trusted review executor attached)",
-	reviewPass: "Controlled review passed (digests verified)",
 	reviewRevise: "Needs revision (controlled review)",
 	reviewInterrupted: "Interrupted (controlled review incomplete)",
 	reviewRejected: "Rejected (path or digest mismatch)",
@@ -462,10 +493,9 @@ const EN = {
 	reportDigest: "delivery.md digest (sha256:...)",
 	receiptDigest: "receipt.json digest (sha256:...)",
 	checkDelivery: "Verify Controlled Delivery",
-	checkOrdinaryExport: "Classify Ordinary JSON Export",
-	guardTitle: "Engineering Write Decision Card (independent of ctx.approval)",
+	guardTitle: "Write parameter check only · No approval or write",
 	operation: "Operation",
-	explicitApproval: "Explicit user approval",
+	explicitApproval: "Simulate approval",
 	selectIndex: "select_index",
 	taskVersion: "Expected task version",
 	previewDigest: "preview_digest (64 lowercase hex)",
@@ -506,12 +536,6 @@ function eligBadgeClass(elig) {
 
 function deliveryBadge(delivery, t) {
 	const status = delivery?.status ? delivery.status : "unverified";
-	if (status === "verified_pass") return { cls: CSS.badgeOk, label: t("reviewPass") };
-	if (status === "pass") {
-		return delivery.reportAvailable === true
-			? { cls: CSS.badgeOk, label: t("reviewPass") }
-			: { cls: CSS.badgeWarn, label: t("reviewPrevPassUnavailable") };
-	}
 	if (status === "needs_revision" || status === "revise")
 		return { cls: CSS.badgeWarn, label: t("reviewRevise") };
 	if (status === "incomplete") return { cls: CSS.badgeWarn, label: t("reviewIncomplete") };
@@ -588,6 +612,130 @@ function BindingNodeView(props) {
 	);
 }
 
+const stagedReceipt = z.object({
+	ok: z.literal(true),
+	code: z.literal("staged"),
+	taskId: z.string().regex(/^dt-[0-9a-f]{16}$/),
+	version: z.number().int().positive(),
+	sessionId: z.string().regex(/^session-[0-9a-f]{16}$/),
+	stagedDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+	selected: z.object({
+		index: z.number().int().positive(),
+		directionId: z.string().regex(/^dir-[0-9a-f]{32}$/),
+		title: z.string().trim().min(1),
+		mechanism: z.string().trim().min(1),
+	}),
+});
+
+const decisionBase = z.object({
+	ok: z.literal(true),
+	code: z.literal("recorded"),
+	sessionId: z.string().regex(/^session-[0-9a-f]{16}$/),
+	receiptDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+});
+const candidateIds = z.array(z.string().trim().min(1)).min(1);
+const decisionReceipt = z.union([
+	decisionBase.extend({ host: z.literal("requirements"), action: z.literal("confirm") }),
+	decisionBase.extend({
+		host: z.literal("scheme"),
+		action: z.enum(["review", "analysis"]),
+		candidateIds,
+	}),
+	decisionBase.extend({
+		host: z.literal("scheme"),
+		action: z.literal("authorize_selection"),
+		candidateIds: candidateIds.min(2).refine((ids) => new Set(ids).size === ids.length),
+		scope: z.enum(["conditional", "formal"]).optional(),
+	}),
+	decisionBase.extend({
+		host: z.literal("selection"),
+		action: z.literal("policy"),
+		scope: z.enum(["conditional", "formal"]),
+	}),
+	decisionBase.extend({
+		host: z.literal("selection"),
+		action: z.literal("selection"),
+		scope: z.enum(["conditional", "formal"]),
+		candidateIds: candidateIds.length(1),
+	}),
+]);
+
+function EngineeringReceipts({ turn, useChat, t }) {
+	const results = useChat(
+		(snapshot) =>
+			snapshot.locations.getTurn(turn.turn).flatMap((key) => {
+				const node = snapshot.nodes.get(key);
+				const block = node?.kind === "tool-call" ? node.data.root : null;
+				return block?.kind === "tool-result" &&
+					["design_propose_directions", "design_review_pending"].includes(block.call?.name)
+					? [block]
+					: [];
+			}),
+		(a, b) => a.length === b.length && a.every((item, i) => item === b[i]),
+	);
+	return results.length
+		? results.map((block) => h(EngineeringReceiptView, { block, t, key: block.callId }))
+		: null;
+}
+
+function EngineeringReceiptView({ block, t }) {
+	const status = (key) => h("span", null, t(key));
+	const decision = block.call.name === "design_review_pending";
+	const unavailable = status(decision ? "decision_unknown" : "directionUnknown");
+	if (block.isError || block.content?.length !== 1 || block.content[0]?.type !== "text")
+		return unavailable;
+	let value;
+	try {
+		value = JSON.parse(block.content[0].text);
+	} catch {
+		return unavailable;
+	}
+	if (decision) {
+		if (value?.ok === false && value.code === "decision_declined")
+			return status("decision_declined");
+		const result = decisionReceipt.safeParse(value);
+		if (!result.success) return unavailable;
+		const { action, sessionId, scope, candidateIds, receiptDigest } = result.data;
+		return h(
+			"section",
+			{ className: CSS.directionReceipt, "data-testid": "designrail-decision-receipt" },
+			h("strong", null, t("decision_" + action)),
+			scope ? h("div", null, t("decision_" + scope)) : null,
+			candidateIds?.length ? h("div", null, candidateIds.join(" · ")) : null,
+			h("code", null, sessionId),
+			h(
+				"details",
+				null,
+				h(
+					"summary",
+					null,
+					t(action === "policy" ? "decision_evaluationDigest" : "decision_receiptDigest"),
+				),
+				h("code", null, receiptDigest),
+			),
+		);
+	}
+	if (value?.ok === false && value.code === "preview_declined") return status("directionDeclined");
+	if (value?.ok === false && value.code === "preview_only") return status("directionPreview");
+	const result = stagedReceipt.safeParse(value);
+	if (!result.success) return unavailable;
+	const { taskId, version, selected, stagedDigest } = result.data;
+	return h(
+		"section",
+		{ className: CSS.directionReceipt, "data-testid": "designrail-direction-receipt" },
+		h("strong", null, t("directionReceipt")),
+		h("div", null, `#${selected.index} · ${selected.title}`),
+		h("code", null, `${taskId} · v${version}`),
+		h(
+			"details",
+			null,
+			h("summary", null, t("directionDetails")),
+			h("p", null, selected.mechanism),
+			h("code", null, stagedDigest),
+		),
+	);
+}
+
 function RedactedToolSummaryView(props) {
 	const t = props && typeof props.t === "function" ? props.t : (k) => EN[k] || k;
 	const name = props?.call?.name ? props.call.name : "designrail_tool_summary";
@@ -649,7 +797,7 @@ function WorkbenchPage(props) {
 	const [reviewPairSha, setReviewPairSha] = React.useState("");
 	const [snapshotSha, setSnapshotSha] = React.useState("");
 	const [operation, setOperation] = React.useState("scheme_save_direction");
-	const [explicitApproval, setExplicitApproval] = React.useState(true);
+	const [explicitApproval, setExplicitApproval] = React.useState(false);
 	const [selectIndex, setSelectIndex] = React.useState("1");
 	const [taskVersion, setTaskVersion] = React.useState("0");
 	const [previewDigest, setPreviewDigest] = React.useState("");
@@ -662,6 +810,11 @@ function WorkbenchPage(props) {
 		state.recoverResult?.tasks && Array.isArray(state.recoverResult.tasks.tasks)
 			? state.recoverResult.tasks.tasks
 			: [];
+	const stagedSessions = new Set(
+		(state.recoverResult?.hosts?.scheme?.sessions ?? [])
+			.filter(({ status }) => status?.ok === true && status.has_staged === true)
+			.map(({ sessionId }) => sessionId),
+	);
 	const persistenceReady = state.recoverResult?.tasks
 		? state.recoverResult.tasks.persistence_ready === true
 		: null;
@@ -839,7 +992,18 @@ function WorkbenchPage(props) {
 												? "v" + String(row.version)
 												: String(row.status || row.state || "-"),
 										),
-										h("td", null, String(row.title || row.name || "-")),
+										h(
+											"td",
+											null,
+											String(row.title || row.name || "-"),
+											stagedSessions.has(row.workflows?.generation?.session_id)
+												? h(
+														"span",
+														{ className: CSS.badgeInfo, "data-testid": "designrail-staged" },
+														t("stagedDraft"),
+													)
+												: null,
+										),
 									),
 								),
 							),
@@ -1041,16 +1205,6 @@ function WorkbenchPage(props) {
 								props.onCheckDelivery(projectPath, attemptId, reportDigest, receiptDigest),
 						},
 						t("checkDelivery"),
-					),
-					h(
-						"button",
-						{
-							type: "button",
-							className: CSS.buttonSecondary,
-							"data-testid": "btn-check-ordinary-export",
-							onClick: () => props.onCheckOrdinaryExport(projectPath),
-						},
-						t("checkOrdinaryExport"),
 					),
 				),
 				h(
@@ -1392,8 +1546,8 @@ async function apply(ctx) {
 						id && reportDigest && receiptDigest
 							? {
 									id: id.trim(),
-									reportPath: ".thinkrail/design-reviews/" + id.trim() + "/delivery.md",
-									receiptPath: ".thinkrail/design-reviews/" + id.trim() + "/receipt.json",
+									reportPath: ".designrail/context/design-reviews/" + id.trim() + "/delivery.md",
+									receiptPath: ".designrail/context/design-reviews/" + id.trim() + "/receipt.json",
 									reportDigest: reportDigest.trim(),
 									receiptDigest: receiptDigest.trim(),
 								}
@@ -1401,25 +1555,6 @@ async function apply(ctx) {
 					const res = await scope.remote.designrail.inspectDelivery({
 						projectPath: clean,
 						delivery,
-					});
-					if (res?.ok) patch({ deliveryResult: res.value, error: null });
-					else patch({ error: errMsg(res) });
-				} catch (err) {
-					patch({ error: err instanceof Error ? err.message : String(err) });
-				}
-			};
-
-			const runCheckOrdinaryExport = async (projectPath) => {
-				try {
-					const res = await scope.remote.designrail.inspectDelivery({
-						projectPath: (projectPath || "").trim(),
-						delivery: null,
-						ordinaryExport: {
-							ok: true,
-							export_kind: "data_export",
-							revision: 6,
-							independent_review: { status: "unknown" },
-						},
 					});
 					if (res?.ok) patch({ deliveryResult: res.value, error: null });
 					else patch({ error: errMsg(res) });
@@ -1511,7 +1646,6 @@ async function apply(ctx) {
 				onPing: runPing,
 				onRecover: runRecover,
 				onCheckDelivery: runCheckDelivery,
-				onCheckOrdinaryExport: runCheckOrdinaryExport,
 				onInspectReviewEvidence: runInspectReviewEvidence,
 				onValidateWrite: runValidateWrite,
 				onRefreshSessions: runRefreshSessions,
@@ -1565,6 +1699,12 @@ async function apply(ctx) {
 							locale: NS,
 						},
 						BindingNodeView,
+					),
+				),
+				scope.slots.inject("conversation.chat.turnTail", () =>
+					scope.slots.register(
+						{ name: "conversation.chat.turnTail", id: "designrail.direction-receipts", locale: NS },
+						EngineeringReceipts,
 					),
 				),
 				scope.slots.inject("tool.call.toolview", () =>

@@ -113,7 +113,7 @@ const recoverResult = () =>
 			}),
 		),
 		delivery: jsonRecord,
-		exportClassification: jsonRecord,
+		exportClassification: jsonRecord.nullable(),
 		d52: jsonRecord,
 		teardown: z.object({
 			pgid: z.number(),
@@ -134,7 +134,7 @@ const inspectDeliveryResult = () =>
 	z.object({
 		ok: z.boolean(),
 		delivery: jsonRecord,
-		exportClassification: jsonRecord,
+		exportClassification: jsonRecord.nullable(),
 	});
 
 const reviewEvidenceInput = () =>

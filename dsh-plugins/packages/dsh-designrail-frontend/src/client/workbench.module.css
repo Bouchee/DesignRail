@@ -290,3 +290,22 @@
 	box-sizing: border-box;
 	overflow: auto;
 }
+
+.directionReceipt {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+	margin-block: 8px;
+	padding: 12px;
+	border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+	border-inline-start: 3px solid currentColor;
+	border-radius: 8px;
+	overflow-wrap: anywhere;
+}
+.directionReceipt summary {
+	cursor: pointer;
+}
+.directionReceipt code {
+	white-space: normal;
+	font-size: 12px;
+}

@@ -5,6 +5,7 @@ import {
 	RemoteError,
 	TypertRemoteService,
 } from "./dsh-adapter.js";
+import { registerEngineeringTools } from "./engineering-tools.js";
 import { truncateUtf8 } from "./redact.js";
 import { runMcpWithAudit } from "./supervisor.js";
 import {
@@ -41,6 +42,12 @@ export class DesignRailBackend extends TypertRemoteService {
 		super(ctx, "designrail");
 		this.host = ctx;
 		this.activeControllers = new Set();
+		ctx.inject(
+			["tools", "userQuestions", "workingDirectory", "agents", "sandboxPolicy"],
+			(scope) => {
+				registerEngineeringTools(scope, this.activeControllers);
+			},
+		);
 		ctx.effect(
 			() => () => {
 				for (const controller of this.activeControllers) {

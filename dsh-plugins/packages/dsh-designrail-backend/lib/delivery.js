@@ -17,20 +17,12 @@ export function verifyControlledDelivery(projectPath, delivery) {
 	if (!delivery || typeof delivery !== "object") {
 		return { status: "unverified", reason: "missing_delivery", controlledPass: false };
 	}
-	const {
-		id,
-		contextDir = ".thinkrail",
-		reportPath,
-		receiptPath,
-		reportDigest,
-		receiptDigest,
-		reviewStatus,
-	} = delivery;
+	const { id, reportPath, receiptPath, reportDigest, receiptDigest } = delivery;
 	if (typeof id !== "string" || !ATTEMPT_ID_RE.test(id)) {
 		return { status: "unverified", reason: "invalid_attempt_id", controlledPass: false };
 	}
-	const expectedReport = `${contextDir}/design-reviews/${id}/delivery.md`;
-	const expectedReceipt = `${contextDir}/design-reviews/${id}/receipt.json`;
+	const expectedReport = `.designrail/context/design-reviews/${id}/delivery.md`;
+	const expectedReceipt = `.designrail/context/design-reviews/${id}/receipt.json`;
 	if (reportPath !== expectedReport || receiptPath !== expectedReceipt) {
 		return { status: "rejected", reason: "unexpected_delivery_path", controlledPass: false };
 	}
@@ -69,36 +61,22 @@ export function verifyControlledDelivery(projectPath, delivery) {
 			};
 
 		const parsedReceipt = JSON.parse(receiptCheck.content.toString("utf8"));
-		const verdict = reviewStatus ?? parsedReceipt?.verdict ?? parsedReceipt?.status;
-		if (verdict === "pass" || verdict === "passed" || verdict === "approved") {
-			return {
-				status: "verified_pass",
-				reason: null,
-				controlledPass: true,
-				receipt: parsedReceipt,
-			};
-		}
-		if (verdict === "revise" || verdict === "needs_revision") {
+		if (parsedReceipt?.attemptId !== id || parsedReceipt.reportDigest !== reportDigest)
+			return { status: "rejected", reason: "receipt_binding_mismatch", controlledPass: false };
+		const verdict = parsedReceipt.status;
+		if (verdict === "revise" || verdict === "needs_revision")
 			return {
 				status: "needs_revision",
 				reason: "review_requested_revision",
 				controlledPass: false,
-				receipt: parsedReceipt,
 			};
-		}
-		if (verdict === "interrupted" || verdict === "failed" || verdict === "aborted") {
-			return {
-				status: "interrupted",
-				reason: "review_interrupted",
-				controlledPass: false,
-				receipt: parsedReceipt,
-			};
-		}
+		if (verdict === "interrupted" || verdict === "failed" || verdict === "aborted")
+			return { status: "interrupted", reason: "review_interrupted", controlledPass: false };
+		// Caller-supplied hashes check consistency, not trusted review execution.
 		return {
 			status: "unverified",
-			reason: "unknown_review_verdict",
+			reason: verdict === "pass" ? "no_trusted_review_executor" : "unknown_review_verdict",
 			controlledPass: false,
-			receipt: parsedReceipt,
 		};
 	} catch (err) {
 		return {
@@ -117,10 +95,11 @@ export function classifyExportKind(result, options = {}) {
 		return {
 			exportKind: "controlled_report",
 			label: "受控评审报告",
-			controlledPass: options.controlledDelivery.controlledPass === true,
+			controlledPass: false,
 			reviewStatus: options.controlledDelivery.status,
 		};
 	}
+	if (result?.ok !== true) return null;
 	const reviewStatus =
 		typeof result?.independent_review?.status === "string"
 			? result.independent_review.status
