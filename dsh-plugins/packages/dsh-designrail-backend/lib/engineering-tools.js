@@ -1,6 +1,6 @@
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { proposeDirections } from "./directions.js";
-
+import { decisionTool, proposalTool } from "./engineering-profile.js";
 import { reviewPending } from "./pending.js";
 
 const failure = (code) => JSON.stringify({ ok: false, code });
@@ -97,7 +97,7 @@ export function registerEngineeringTools(ctx, controllers) {
 
 	register(
 		{
-			name: "design_propose_directions",
+			name: proposalTool,
 			description:
 				"Present engineering design directions for the current local project. The user decides whether to record the preview and which direction to stage. Do not repeat a submitted proposal.",
 			parameters: {
@@ -141,7 +141,7 @@ export function registerEngineeringTools(ctx, controllers) {
 	);
 	register(
 		{
-			name: "design_review_pending",
+			name: decisionTool,
 			description:
 				"Present an existing frozen requirements, scheme or selection record for the user to decide in the current local project. Only the user can choose the action and targets. Return the recorded outcome without asking the user to decide again.",
 			parameters: {

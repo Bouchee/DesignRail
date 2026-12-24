@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { classifyExportKind, verifyControlledDelivery } from "./delivery.js";
 import {
 	appendPluginRecord,
@@ -5,6 +6,7 @@ import {
 	RemoteError,
 	TypertRemoteService,
 } from "./dsh-adapter.js";
+import { guardEngineeringProfile, restrictEngineeringAgents } from "./engineering-profile.js";
 import { registerEngineeringTools } from "./engineering-tools.js";
 import { truncateUtf8 } from "./redact.js";
 import { runMcpWithAudit } from "./supervisor.js";
@@ -38,14 +40,18 @@ function extractViewRef(status) {
 }
 
 export class DesignRailBackend extends TypertRemoteService {
-	constructor(ctx) {
+	static Config = z.object({ engineeringOnly: z.boolean().optional() });
+
+	constructor(ctx, config = {}) {
 		super(ctx, "designrail");
+		if (config.engineeringOnly === true) guardEngineeringProfile(ctx);
 		this.host = ctx;
 		this.activeControllers = new Set();
 		ctx.inject(
 			["tools", "userQuestions", "workingDirectory", "agents", "sandboxPolicy"],
 			(scope) => {
 				registerEngineeringTools(scope, this.activeControllers);
+				if (config.engineeringOnly === true) restrictEngineeringAgents(scope);
 			},
 		);
 		ctx.effect(
