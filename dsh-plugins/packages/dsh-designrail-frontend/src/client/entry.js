@@ -1,0 +1,1611 @@
+const React = require("react");
+const { z } = require("zod");
+const { createSnapshotStore } = require("@deepseek-ai/dsh-client-store");
+
+const h = React.createElement;
+const PANEL_ID = "designrail.workbench";
+const INSPECTOR_ID = "dsh-designrail-frontend/inspector";
+const INSPECTOR_KIND = "designrailInspector";
+const NS = "designrail";
+const BINDING_RECORD = "plugin:designrail/binding";
+
+const jsonValue = z.json();
+const jsonRecord = z.record(z.string(), jsonValue);
+
+function strParam(endpoint, name, description) {
+	const codec = {
+		mode: "strict",
+		typeSymbol: "dsh-designrail-backend#" + endpoint + ":" + name,
+		create: () => z.string(),
+		jsonSchema: { type: "string" },
+	};
+	return { name, wire: name, description, source: "json", codec, strictCodec: codec };
+}
+
+function objParam(endpoint, name, description, factory) {
+	const codec = {
+		mode: "strict",
+		typeSymbol: "dsh-designrail-backend#" + endpoint + ":" + name,
+		create: factory,
+		jsonSchema: { type: "object", additionalProperties: true },
+	};
+	return { name, wire: name, description, source: "json", codec, strictCodec: codec };
+}
+
+const teardownSchema = z.object({
+	pgid: z.number(),
+	groupReaped: z.boolean(),
+	scratchRemoved: z.boolean(),
+	stderr: z.string(),
+});
+
+const REMOTE_CONTRIBUTION = {
+	package: "dsh-designrail-backend",
+	descriptors: [
+		{
+			id: "dsh-designrail-backend#designrail/ping",
+			service: "designrail",
+			namespace: "designrail",
+			method: "ping",
+			description: "Return DesignRail backend plugin identity and status.",
+			invocation: { kind: "direct" },
+			parameters: [],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/ping:result",
+				create: () =>
+					z.object({ ok: z.boolean(), plugin: z.string(), version: z.string(), mode: z.string() }),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+		{
+			id: "dsh-designrail-backend#designrail/inspectProject",
+			service: "designrail",
+			namespace: "designrail",
+			method: "inspectProject",
+			description: "Read design_capabilities and scheme_tasks through supervised design-mcp.",
+			invocation: { kind: "direct" },
+			parameters: [
+				strParam("designrail/inspectProject", "projectPath", "Absolute project directory path."),
+			],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/inspectProject:result",
+				create: () =>
+					z.object({
+						ok: z.boolean(),
+						projectPath: z.string(),
+						compatible: z.boolean(),
+						versionReason: z.string().nullable(),
+						capabilities: jsonRecord,
+						tasks: jsonRecord,
+						teardown: teardownSchema,
+					}),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+		{
+			id: "dsh-designrail-backend#designrail/recoverProject",
+			service: "designrail",
+			namespace: "designrail",
+			method: "recoverProject",
+			description:
+				"Recover read-only capabilities, tasks, host statuses, and paginated read_view previews without writing.",
+			invocation: { kind: "direct" },
+			parameters: [
+				strParam("designrail/recoverProject", "projectPath", "Absolute project directory path."),
+			],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/recoverProject:result",
+				create: () =>
+					z.object({
+						ok: z.boolean(),
+						projectPath: z.string(),
+						compatible: z.boolean(),
+						versionReason: z.string().nullable(),
+						expectedCatalogVersion: z.string(),
+						actualCatalogVersion: z.string().nullable(),
+						capabilities: jsonRecord,
+						tasks: jsonRecord,
+						hosts: jsonRecord,
+						previews: z.array(
+							z.object({
+								host: z.string(),
+								sessionId: z.string(),
+								path: z.string(),
+								sha256: z.string(),
+								pages: z.number(),
+								text: z.string(),
+							}),
+						),
+						delivery: jsonRecord,
+						exportClassification: jsonRecord,
+						d52: jsonRecord,
+						teardown: teardownSchema,
+					}),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+		{
+			id: "dsh-designrail-backend#designrail/inspectDelivery",
+			service: "designrail",
+			namespace: "designrail",
+			method: "inspectDelivery",
+			description:
+				"Verify controlled delivery.md + receipt.json digests separately from ordinary JSON exports.",
+			invocation: { kind: "direct" },
+			parameters: [
+				objParam(
+					"designrail/inspectDelivery",
+					"input",
+					"Delivery or ordinary export request.",
+					() =>
+						z.object({
+							projectPath: z.string(),
+							delivery: jsonRecord.nullable().optional(),
+							ordinaryExport: jsonRecord.nullable().optional(),
+						}),
+				),
+			],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/inspectDelivery:result",
+				create: () =>
+					z.object({
+						ok: z.boolean(),
+						delivery: jsonRecord,
+						exportClassification: jsonRecord,
+					}),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+		{
+			id: "dsh-designrail-backend#designrail/inspectReviewEvidence",
+			service: "designrail",
+			namespace: "designrail",
+			method: "inspectReviewEvidence",
+			description:
+				"Read cited evidence and uncited trial summaries for a frozen review pair via scheme_review_evidence.",
+			invocation: { kind: "direct" },
+			parameters: [
+				objParam(
+					"designrail/inspectReviewEvidence",
+					"input",
+					"Read-only review evidence query.",
+					() =>
+						z.object({
+							projectPath: z.string(),
+							sessionId: z.string(),
+							reviewPairSha256: z.string(),
+							snapshotSha256: z.string(),
+						}),
+				),
+			],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/inspectReviewEvidence:result",
+				create: () =>
+					z.object({
+						ok: z.boolean(),
+						evidence: jsonRecord,
+						teardown: teardownSchema,
+					}),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+		{
+			id: "dsh-designrail-backend#designrail/listLoadedSessions",
+			service: "designrail",
+			namespace: "designrail",
+			method: "listLoadedSessions",
+			description: "List currently loaded DSH session IDs for ignorable binding attachment.",
+			invocation: { kind: "direct" },
+			parameters: [],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/listLoadedSessions:result",
+				create: () =>
+					z.object({
+						ok: z.boolean(),
+						sessionIds: z.array(z.string()),
+						error: z.string().nullable(),
+					}),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+		{
+			id: "dsh-designrail-backend#designrail/validateWrite",
+			service: "designrail",
+			namespace: "designrail",
+			method: "validateWrite",
+			description:
+				"Enforce server-side engineering write authorization rules independently of tool permission.",
+			invocation: { kind: "direct" },
+			parameters: [
+				objParam("designrail/validateWrite", "request", "Structured write request.", () =>
+					z.object({
+						operation: z.string(),
+						explicitApproval: z.boolean().optional(),
+						previewDigest: z.string().optional(),
+						presentationDigest: z.string().optional(),
+						expectedTaskVersion: z.number().optional(),
+						selectIndex: z.number().optional(),
+						expectedInputDigest: z.string().optional(),
+					}),
+				),
+			],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/validateWrite:result",
+				create: () =>
+					z.object({
+						ok: z.boolean(),
+						code: z.string().nullable(),
+						message: z.string(),
+						serverEnforced: z.boolean(),
+					}),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+		{
+			id: "dsh-designrail-backend#designrail/computeInputDigest",
+			service: "designrail",
+			namespace: "designrail",
+			method: "computeInputDigest",
+			description: "Compute canonical SHA-256 expected_input_digest for selection_start.",
+			invocation: { kind: "direct" },
+			parameters: [
+				objParam("designrail/computeInputDigest", "input", "Approved selection input tuple.", () =>
+					z.object({
+						messageText: z.string(),
+						baselineReceipt: jsonRecord,
+						schemeSetReceipt: jsonRecord,
+					}),
+				),
+			],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/computeInputDigest:result",
+				create: () => z.object({ ok: z.boolean(), expectedInputDigest: z.string() }),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+		{
+			id: "dsh-designrail-backend#designrail/recordBinding",
+			service: "designrail",
+			namespace: "designrail",
+			method: "recordBinding",
+			description:
+				"Append an ignorable non-surface plugin:designrail/binding record to a live session.",
+			invocation: { kind: "direct" },
+			parameters: [
+				objParam("designrail/recordBinding", "input", "Session binding metadata.", () =>
+					z.object({
+						sessionId: z.string(),
+						projectPath: z.string(),
+						taskId: z.string(),
+						presentationSha256: z.string().optional(),
+					}),
+				),
+			],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/recordBinding:result",
+				create: () =>
+					z.object({
+						ok: z.boolean(),
+						seq: z.number().nullable(),
+						type: z.string(),
+						ignorable: z.boolean(),
+						error: z.string().nullable(),
+					}),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+		{
+			id: "dsh-designrail-backend#designrail/readBindings",
+			service: "designrail",
+			namespace: "designrail",
+			method: "readBindings",
+			description:
+				"Read persisted plugin:designrail/binding records from a live or restored session.",
+			invocation: { kind: "direct" },
+			parameters: [strParam("designrail/readBindings", "sessionId", "Target DSH session ID.")],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/readBindings:result",
+				create: () =>
+					z.object({
+						ok: z.boolean(),
+						records: z.array(
+							z.object({
+								seq: z.number(),
+								time: z.number(),
+								type: z.string(),
+								data: jsonValue,
+							}),
+						),
+						error: z.string().nullable(),
+					}),
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
+	],
+};
+
+const ZH = {
+	panel: "DesignRail",
+	title: "DesignRail 工程工作台",
+	subtitle: "R 阶段双插件 · 独立设计 Token · 只读恢复与契约门禁",
+	inspectorTitle: "DesignRail 检查器",
+	highContrast: "高对比度",
+	compact: "紧凑密度",
+	recoveryTitle: "项目只读恢复（不触发写盘 resume）",
+	projectPath: "项目目录绝对路径",
+	ping: "检查后端连接",
+	recover: "只读恢复项目",
+	noTasks: "当前项目暂无任务记录。",
+	noPreviews: "当前项目暂无只读预览工件。",
+	persistenceReady: "持久化就绪",
+	persistenceMissing: "持久化未就绪",
+	d52Title: "D5.1 / D5.2 资格、证据状态与条件选择风险",
+	d52Empty: "恢复项目后在此展示候选资格、证据状态、选择范围与风险。",
+	d52Elig_eligible: "可授权",
+	d52Elig_conditional: "可授权条件比较，不能据此正式分解",
+	d52Elig_blocked: "已阻断",
+	d52Elig_unknown: "不可核实",
+	d52Ev_verified: "已核验",
+	d52Ev_estimate: "估算，未工程校核",
+	d52Ev_qualitative: "定性判断，未工程校核",
+	d52Ev_insufficient: "证据不足",
+	d52Ev_failed: "专项校核失败",
+	d52Ev_conflict: "证据冲突",
+	d52Ev_unknown: "不可核实",
+	d52SelConditional: "条件排名 · 不可正式分解",
+	d52SelFormal: "正式排名 · 可正式分解",
+	d52SelUnknown: "选择门禁不可核实",
+	deliveryTitle: "受控报告交付与普通导出分离",
+	exportOrdinary: "普通 JSON 导出（非受控报告）",
+	exportData: "设计数据导出（非独立评审报告）",
+	exportReviewPair: "评审配对导出（非受控评审结论）",
+	exportControlled: "受控评审报告",
+	reviewPrevPassUnavailable: "曾通过 · 交付件无法核验",
+	reviewIncomplete: "评审证据不足",
+	reviewOutdated: "评审已过期",
+	reviewNoRunner: "评审执行器不可用",
+	reviewPending: "评审未启动",
+	reviewPairSha: "review_pair_sha256（64位小写十六进制）",
+	snapshotSha: "snapshot_sha256（64位小写十六进制）",
+	schemeSessionId: "方案会话 ID（session-...）",
+	queryReviewEvidence: "只读核验送审依据",
+	reviewUnverified: "评审不可核实（当前未接入可信评审执行器）",
+	reviewPass: "受控评审已通过（回执摘要已校验）",
+	reviewRevise: "退修（受控评审要求修订）",
+	reviewInterrupted: "中断（受控评审未完成）",
+	reviewRejected: "拒认（路径或摘要校验失败）",
+	attemptId: "评审尝试 ID",
+	reportDigest: "delivery.md 摘要（sha256:...）",
+	receiptDigest: "receipt.json 摘要（sha256:...）",
+	checkDelivery: "校验受控交付",
+	checkOrdinaryExport: "核验普通 JSON 导出（应非受控通过）",
+	guardTitle: "工程写入决定卡（独立于 ctx.approval）",
+	operation: "操作类型",
+	explicitApproval: "显式人工确认",
+	selectIndex: "方向序号（select_index）",
+	taskVersion: "期望任务版本",
+	previewDigest: "preview_digest（64位小写十六进制）",
+	validateWrite: "提交服务端门禁校验",
+	bindingTitle: "会话非表面绑定记录（ignorable: true）",
+	sessionId: "目标 DSH 会话",
+	taskId: "任务 ID",
+	presentationSha: "展示摘要 SHA-256（可选）",
+	refreshSessions: "刷新会话",
+	recordBinding: "写入绑定记录",
+	readBindings: "读取绑定记录",
+	bindingNodeTitle: "DesignRail 工程绑定",
+	toolSummaryTitle: "DesignRail 脱敏工具摘要",
+};
+
+const EN = {
+	panel: "DesignRail",
+	title: "DesignRail Workbench",
+	subtitle: "Phase R Dual-Plugin · Isolated Tokens · Read-only Recovery & Contract Gate",
+	inspectorTitle: "DesignRail Inspector",
+	highContrast: "High contrast",
+	compact: "Compact",
+	recoveryTitle: "Read-only Project Recovery (never calls write-capable resume)",
+	projectPath: "Absolute project path",
+	ping: "Ping Backend",
+	recover: "Recover Read-only",
+	noTasks: "No tasks recorded in this project yet.",
+	noPreviews: "No read-only view artifacts found in this project yet.",
+	persistenceReady: "Persistence ready",
+	persistenceMissing: "Persistence not ready",
+	d52Title: "D5.1 / D5.2 Eligibility, Evidence & Conditional Selection Risks",
+	d52Empty:
+		"Recover a project to inspect candidate eligibility, evidence status, selection scope, and risks.",
+	d52Elig_eligible: "Eligible",
+	d52Elig_conditional: "Conditional comparison only · No formal handoff",
+	d52Elig_blocked: "Blocked",
+	d52Elig_unknown: "Unverified",
+	d52Ev_verified: "Verified",
+	d52Ev_estimate: "Estimate (not verified)",
+	d52Ev_qualitative: "Qualitative (not verified)",
+	d52Ev_insufficient: "Insufficient evidence",
+	d52Ev_failed: "Check failed",
+	d52Ev_conflict: "Conflicting evidence",
+	d52Ev_unknown: "Unverified",
+	d52SelConditional: "Conditional ranking · No formal handoff",
+	d52SelFormal: "Formal ranking · Handoff allowed",
+	d52SelUnknown: "Selection gate unverified",
+	deliveryTitle: "Controlled Delivery vs. Ordinary JSON Export",
+	exportOrdinary: "Ordinary JSON export (not controlled report)",
+	exportData: "Design data export (not controlled review report)",
+	exportReviewPair: "Review-pair export (not controlled verdict)",
+	exportControlled: "Controlled review report",
+	reviewPrevPassUnavailable: "Previously passed · Report unavailable",
+	reviewIncomplete: "Insufficient evidence",
+	reviewOutdated: "Review outdated",
+	reviewNoRunner: "Reviewer unavailable",
+	reviewPending: "Review not started",
+	reviewPairSha: "review_pair_sha256 (64 lowercase hex)",
+	snapshotSha: "snapshot_sha256 (64 lowercase hex)",
+	schemeSessionId: "Scheme session ID (session-...)",
+	queryReviewEvidence: "Verify Review Evidence (Read-only)",
+	reviewUnverified: "Review unverified (no trusted review executor attached)",
+	reviewPass: "Controlled review passed (digests verified)",
+	reviewRevise: "Needs revision (controlled review)",
+	reviewInterrupted: "Interrupted (controlled review incomplete)",
+	reviewRejected: "Rejected (path or digest mismatch)",
+	attemptId: "Review attempt ID",
+	reportDigest: "delivery.md digest (sha256:...)",
+	receiptDigest: "receipt.json digest (sha256:...)",
+	checkDelivery: "Verify Controlled Delivery",
+	checkOrdinaryExport: "Classify Ordinary JSON Export",
+	guardTitle: "Engineering Write Decision Card (independent of ctx.approval)",
+	operation: "Operation",
+	explicitApproval: "Explicit user approval",
+	selectIndex: "select_index",
+	taskVersion: "Expected task version",
+	previewDigest: "preview_digest (64 lowercase hex)",
+	validateWrite: "Validate Server Write Gate",
+	bindingTitle: "Non-surface Session Binding (ignorable: true)",
+	sessionId: "Target DSH session",
+	taskId: "Task ID",
+	presentationSha: "Presentation SHA-256 (optional)",
+	refreshSessions: "Refresh sessions",
+	recordBinding: "Append Binding",
+	readBindings: "Read Bindings",
+	bindingNodeTitle: "DesignRail Engineering Binding",
+	toolSummaryTitle: "DesignRail Redacted Tool Summary",
+};
+
+function rootClasses(colorScheme, highContrast, compact) {
+	const parts = [CSS.root];
+	if (colorScheme === "dark") parts.push(CSS.rootDark);
+	if (highContrast) parts.push(CSS.rootHighContrast);
+	if (compact) parts.push(CSS.rootCompact);
+	return parts.join(" ");
+}
+
+function exportKindLabel(cls, t) {
+	const kind = cls?.exportKind;
+	if (kind === "controlled_report") return t("exportControlled");
+	if (kind === "data_export")
+		return t("exportData") + (cls.revision != null ? " (v" + String(cls.revision) + ")" : "");
+	if (kind === "review_pair_export") return t("exportReviewPair");
+	return t("exportOrdinary");
+}
+
+function eligBadgeClass(elig) {
+	if (elig === "eligible") return CSS.badgeOk;
+	if (elig === "blocked") return CSS.badgeError;
+	return CSS.badgeWarn;
+}
+
+function deliveryBadge(delivery, t) {
+	const status = delivery?.status ? delivery.status : "unverified";
+	if (status === "verified_pass") return { cls: CSS.badgeOk, label: t("reviewPass") };
+	if (status === "pass") {
+		return delivery.reportAvailable === true
+			? { cls: CSS.badgeOk, label: t("reviewPass") }
+			: { cls: CSS.badgeWarn, label: t("reviewPrevPassUnavailable") };
+	}
+	if (status === "needs_revision" || status === "revise")
+		return { cls: CSS.badgeWarn, label: t("reviewRevise") };
+	if (status === "incomplete") return { cls: CSS.badgeWarn, label: t("reviewIncomplete") };
+	if (status === "interrupted") return { cls: CSS.badgeWarn, label: t("reviewInterrupted") };
+	if (status === "outdated") return { cls: CSS.badgeWarn, label: t("reviewOutdated") };
+	if (status === "not_started") {
+		return {
+			cls: CSS.badgeWarn,
+			label: delivery.runnerAvailable === false ? t("reviewNoRunner") : t("reviewPending"),
+		};
+	}
+	if (status === "rejected") return { cls: CSS.badgeError, label: t("reviewRejected") };
+	return { cls: CSS.badgeWarn, label: t("reviewUnverified") };
+}
+
+const bindingNodeDefinition = {
+	kind: "designrail-binding",
+	match: (event) => {
+		if (event && event.type === BINDING_RECORD && event.ignorable === true) {
+			return { id: "dr-binding-" + String(event.seq), role: "single" };
+		}
+		return null;
+	},
+	build: (_context, match) => {
+		const data = match.event.data || {};
+		return {
+			kind: "designrail-binding",
+			seq: match.event.seq,
+			time: match.event.time,
+			taskId: typeof data.taskId === "string" ? data.taskId : "unknown",
+			projectPath: typeof data.projectPath === "string" ? data.projectPath : "",
+			presentationSha256:
+				typeof data.presentationSha256 === "string" ? data.presentationSha256 : null,
+		};
+	},
+};
+
+function WorkbenchIcon(props) {
+	const size = props && typeof props.size === "number" ? props.size : 18;
+	return h(
+		"svg",
+		{
+			width: size,
+			height: size,
+			viewBox: "0 0 24 24",
+			fill: "none",
+			stroke: "currentColor",
+			strokeWidth: "1.8",
+			strokeLinecap: "round",
+			strokeLinejoin: "round",
+			"aria-hidden": "true",
+		},
+		h("rect", { x: 3, y: 4, width: 18, height: 16, rx: 2 }),
+		h("path", { d: "M3 10h18M9 10v10" }),
+	);
+}
+
+function BindingNodeView(props) {
+	const node = props?.node ? props.node : {};
+	const label =
+		props && typeof props.t === "function" ? props.t("bindingNodeTitle") : EN.bindingNodeTitle;
+	return h(
+		"div",
+		{ className: CSS.bindingNode, "data-testid": "designrail-binding-node" },
+		h("strong", null, label + " · " + (node.taskId || "unknown")),
+		h(
+			"span",
+			null,
+			"seq=" +
+				String(node.seq) +
+				" · ignorable=true · sha256=" +
+				(node.presentationSha256 || "none"),
+		),
+	);
+}
+
+function RedactedToolSummaryView(props) {
+	const t = props && typeof props.t === "function" ? props.t : (k) => EN[k] || k;
+	const name = props?.call?.name ? props.call.name : "designrail_tool_summary";
+	const failed = props && props.phase === "error";
+	return h(
+		"div",
+		{ className: CSS.bindingNode, "data-testid": "designrail-tool-summary" },
+		h("strong", null, t("toolSummaryTitle") + " · " + name),
+		h(
+			"span",
+			{ className: failed ? CSS.badgeError : CSS.badgeInfo },
+			failed ? "error" : "redacted",
+		),
+	);
+}
+
+function InspectorTab(props) {
+	const state = props.useDr((s) => s);
+	const colorScheme = props.useTheme((s) => s.active.colorScheme);
+	const badge = deliveryBadge(state.deliveryResult?.delivery, props.t);
+	return h(
+		"div",
+		{
+			className:
+				rootClasses(colorScheme, state.highContrast, state.compact) + " " + CSS.inspectorPane,
+			"data-testid": "designrail-inspector",
+			"data-color-scheme": colorScheme,
+		},
+		h("strong", null, props.t("inspectorTitle")),
+		h("span", { className: badge.cls }, badge.label),
+		h(
+			"pre",
+			{ className: CSS.mono },
+			JSON.stringify(
+				{
+					rpcStatus: state.rpcStatus,
+					compatible: state.recoverResult ? state.recoverResult.compatible : null,
+					latestBinding:
+						state.bindings.length > 0 ? state.bindings[state.bindings.length - 1] : null,
+					guard: state.guardResult,
+				},
+				null,
+				2,
+			),
+		),
+	);
+}
+
+function WorkbenchPage(props) {
+	const state = props.useDr((s) => s);
+	const colorScheme = props.useTheme((s) => s.active.colorScheme);
+	const t = props.t;
+
+	const [projectPath, setProjectPath] = React.useState(state.projectPath);
+	const [attemptId, setAttemptId] = React.useState("");
+	const [reportDigest, setReportDigest] = React.useState("");
+	const [receiptDigest, setReceiptDigest] = React.useState("");
+	const [schemeSessionId, setSchemeSessionId] = React.useState("");
+	const [reviewPairSha, setReviewPairSha] = React.useState("");
+	const [snapshotSha, setSnapshotSha] = React.useState("");
+	const [operation, setOperation] = React.useState("scheme_save_direction");
+	const [explicitApproval, setExplicitApproval] = React.useState(true);
+	const [selectIndex, setSelectIndex] = React.useState("1");
+	const [taskVersion, setTaskVersion] = React.useState("0");
+	const [previewDigest, setPreviewDigest] = React.useState("");
+	const [sessionId, setSessionId] = React.useState("");
+	const [taskId, setTaskId] = React.useState("task-phase-r");
+	const [presentationSha, setPresentationSha] = React.useState("");
+
+	const badge = deliveryBadge(state.deliveryResult?.delivery, t);
+	const tasks =
+		state.recoverResult?.tasks && Array.isArray(state.recoverResult.tasks.tasks)
+			? state.recoverResult.tasks.tasks
+			: [];
+	const persistenceReady = state.recoverResult?.tasks
+		? state.recoverResult.tasks.persistence_ready === true
+		: null;
+	const d52 = state.recoverResult?.d52 ? state.recoverResult.d52 : null;
+	const d52Candidates = d52 && Array.isArray(d52.candidates) ? d52.candidates : [];
+	const d52Selections = d52 && Array.isArray(d52.selections) ? d52.selections : [];
+
+	return h(
+		"section",
+		{
+			className: rootClasses(colorScheme, state.highContrast, state.compact),
+			"data-testid": "designrail-workbench",
+			"data-color-scheme": colorScheme,
+			"data-high-contrast": String(state.highContrast),
+			"data-compact": String(state.compact),
+			"aria-label": t("title"),
+		},
+		h(
+			"header",
+			{ className: CSS.header },
+			h(
+				"div",
+				{ className: CSS.titleGroup },
+				h("h1", { className: CSS.title }, t("title")),
+				h("p", { className: CSS.subtitle }, t("subtitle")),
+			),
+			h(
+				"div",
+				{ className: CSS.controls },
+				h(
+					"button",
+					{
+						type: "button",
+						className:
+							CSS.buttonSecondary + (state.highContrast ? " " + CSS.buttonToggleActive : ""),
+						"aria-pressed": state.highContrast,
+						"data-testid": "btn-toggle-contrast",
+						onClick: props.onToggleContrast,
+					},
+					t("highContrast"),
+				),
+				h(
+					"button",
+					{
+						type: "button",
+						className: CSS.buttonSecondary + (state.compact ? " " + CSS.buttonToggleActive : ""),
+						"aria-pressed": state.compact,
+						"data-testid": "btn-toggle-compact",
+						onClick: props.onToggleCompact,
+					},
+					t("compact"),
+				),
+				h(
+					"span",
+					{
+						className: state.rpcStatus === "connected" ? CSS.badgeOk : CSS.badgeWarn,
+						"data-testid": "designrail-rpc-status",
+					},
+					"RPC: " + state.rpcStatus + " · theme=" + colorScheme,
+				),
+			),
+		),
+		state.error
+			? h(
+					"span",
+					{ className: CSS.badgeError, role: "alert", "data-testid": "designrail-error" },
+					state.error,
+				)
+			: null,
+		h(
+			"div",
+			{ className: CSS.card },
+			h(
+				"div",
+				{ className: CSS.cardHeader },
+				h("h2", { className: CSS.cardTitle }, t("recoveryTitle")),
+				persistenceReady === null
+					? null
+					: h(
+							"span",
+							{
+								className: persistenceReady ? CSS.badgeOk : CSS.badgeWarn,
+								"data-testid": "designrail-persistence-badge",
+							},
+							persistenceReady ? t("persistenceReady") : t("persistenceMissing"),
+						),
+			),
+			h(
+				"div",
+				{ className: CSS.row },
+				h("input", {
+					className: CSS.input,
+					"aria-label": t("projectPath"),
+					value: projectPath,
+					onChange: (e) => setProjectPath(e.target.value),
+					placeholder: "/absolute/path/to/project",
+				}),
+				h(
+					"button",
+					{
+						type: "button",
+						className: CSS.button,
+						"data-testid": "btn-ping",
+						onClick: props.onPing,
+					},
+					t("ping"),
+				),
+				h(
+					"button",
+					{
+						type: "button",
+						className: CSS.buttonSecondary,
+						"data-testid": "btn-recover",
+						onClick: () => props.onRecover(projectPath),
+					},
+					t("recover"),
+				),
+			),
+			state.recoverResult
+				? h(
+						"div",
+						{ className: CSS.row },
+						h(
+							"span",
+							{
+								className: state.recoverResult.compatible ? CSS.badgeOk : CSS.badgeError,
+								"data-testid": "designrail-version-badge",
+							},
+							"catalog_version=" +
+								String(state.recoverResult.actualCatalogVersion || "missing") +
+								" / expected=" +
+								state.recoverResult.expectedCatalogVersion,
+						),
+						h(
+							"span",
+							{ className: CSS.badgeInfo },
+							"pgid=" +
+								String(state.recoverResult.teardown.pgid) +
+								" reaped=" +
+								String(state.recoverResult.teardown.groupReaped) +
+								" scratchRemoved=" +
+								String(state.recoverResult.teardown.scratchRemoved),
+						),
+					)
+				: null,
+			state.recoverResult
+				? tasks.length === 0
+					? h("p", { className: CSS.metaText }, t("noTasks"))
+					: h(
+							"table",
+							{ className: CSS.table, "data-testid": "designrail-tasks-table" },
+							h(
+								"thead",
+								null,
+								h(
+									"tr",
+									null,
+									h("th", null, "Task ID"),
+									h("th", null, "Version"),
+									h("th", null, "Title"),
+								),
+							),
+							h(
+								"tbody",
+								null,
+								tasks.map((row, idx) =>
+									h(
+										"tr",
+										{ key: String(row.design_task_id || row.task_id || idx) },
+										h("td", null, String(row.design_task_id || row.task_id || "-")),
+										h(
+											"td",
+											null,
+											row.version != null
+												? "v" + String(row.version)
+												: String(row.status || row.state || "-"),
+										),
+										h("td", null, String(row.title || row.name || "-")),
+									),
+								),
+							),
+						)
+				: null,
+			state.recoverResult
+				? state.recoverResult.previews.length === 0
+					? h("p", { className: CSS.metaText }, t("noPreviews"))
+					: h(
+							"pre",
+							{ className: CSS.mono, "data-testid": "designrail-previews" },
+							JSON.stringify(state.recoverResult.previews, null, 2),
+						)
+				: null,
+		),
+		h(
+			"div",
+			{ className: CSS.card, "data-testid": "designrail-d52-card" },
+			h("h2", { className: CSS.cardTitle }, t("d52Title")),
+			!d52 || (d52Candidates.length === 0 && d52Selections.length === 0)
+				? h("p", { className: CSS.metaText }, t("d52Empty"))
+				: null,
+			d52Candidates.length > 0
+				? h(
+						"table",
+						{ className: CSS.table, "data-testid": "designrail-d52-candidates" },
+						h(
+							"thead",
+							null,
+							h(
+								"tr",
+								null,
+								h("th", null, "Candidate"),
+								h("th", null, "Rev / Schema"),
+								h("th", null, "Eligibility"),
+								h("th", null, "Evidence & Status"),
+							),
+						),
+						h(
+							"tbody",
+							null,
+							d52Candidates.map((cand, idx) =>
+								h(
+									"tr",
+									{ key: String(cand.candidateId || idx) },
+									h("td", null, String(cand.name || cand.candidateId || "-")),
+									h(
+										"td",
+										null,
+										"r" + String(cand.revision ?? "-") + " / v" + String(cand.schemaVersion || "-"),
+									),
+									h(
+										"td",
+										null,
+										h(
+											"span",
+											{ className: eligBadgeClass(cand.eligibility) },
+											t("d52Elig_" + (cand.eligibility || "unknown")),
+										),
+									),
+									h(
+										"td",
+										null,
+										(Array.isArray(cand.requirements) ? cand.requirements : []).map((req, ridx) => {
+											const evKey = "d52Ev_" + (req.evidenceStatus || "unknown");
+											const val =
+												req.value !== null
+													? " " + String(req.value) + (req.unit ? " " + req.unit : "")
+													: "";
+											return h(
+												"div",
+												{ key: String(req.targetRef || req.requirementRef || ridx) },
+												String(req.targetRef || req.requirementRef || "req") +
+													": " +
+													t(evKey) +
+													" (numeric=" +
+													String(req.numericStatus || "unknown") +
+													", engineering=" +
+													String(req.status || "unknown") +
+													")" +
+													val,
+											);
+										}),
+									),
+								),
+							),
+						),
+					)
+				: null,
+			d52Selections.map((sel, idx) => {
+				const cls = sel.formalHandoffAllowed
+					? CSS.badgeOk
+					: sel.gateConsistent
+						? CSS.badgeWarn
+						: CSS.badgeError;
+				const label = sel.formalHandoffAllowed
+					? t("d52SelFormal")
+					: sel.selectionScope === "conditional" && sel.gateConsistent
+						? t("d52SelConditional")
+						: t("d52SelUnknown");
+				return h(
+					"div",
+					{ key: String(sel.sessionId || idx), "data-testid": "designrail-d52-selection" },
+					h(
+						"div",
+						{ className: CSS.row },
+						h("span", { className: cls, "data-testid": "designrail-d52-selection-badge" }, label),
+						h(
+							"span",
+							{ className: CSS.badgeInfo },
+							"phase=" +
+								String(sel.phase) +
+								" · scope=" +
+								String(sel.selectionScope) +
+								" · gate=" +
+								String(sel.selectionGate),
+						),
+					),
+					Array.isArray(sel.risks) && sel.risks.length > 0
+						? h(
+								"ul",
+								{ className: CSS.list, "data-testid": "designrail-d52-risks" },
+								sel.risks.map((risk, ridx) => h("li", { key: String(ridx) }, risk)),
+							)
+						: null,
+				);
+			}),
+		),
+		h(
+			"div",
+			{ className: CSS.grid },
+			h(
+				"div",
+				{ className: CSS.card },
+				h(
+					"div",
+					{ className: CSS.cardHeader },
+					h("h2", { className: CSS.cardTitle }, t("deliveryTitle")),
+					h(
+						"span",
+						{ className: badge.cls, "data-testid": "designrail-review-badge" },
+						badge.label,
+					),
+				),
+				state.deliveryResult?.exportClassification
+					? h(
+							"span",
+							{ className: CSS.badgeInfo, "data-testid": "designrail-export-kind" },
+							exportKindLabel(state.deliveryResult.exportClassification, t),
+						)
+					: null,
+				h(
+					"div",
+					{ className: CSS.row },
+					h(
+						"label",
+						{ className: CSS.field },
+						h("span", { className: CSS.label }, t("attemptId")),
+						h("input", {
+							className: CSS.input,
+							value: attemptId,
+							onChange: (e) => setAttemptId(e.target.value),
+							placeholder: "review-001",
+						}),
+					),
+					h(
+						"label",
+						{ className: CSS.field },
+						h("span", { className: CSS.label }, t("reportDigest")),
+						h("input", {
+							className: CSS.input,
+							value: reportDigest,
+							onChange: (e) => setReportDigest(e.target.value),
+							placeholder: "sha256:...",
+						}),
+					),
+					h(
+						"label",
+						{ className: CSS.field },
+						h("span", { className: CSS.label }, t("receiptDigest")),
+						h("input", {
+							className: CSS.input,
+							value: receiptDigest,
+							onChange: (e) => setReceiptDigest(e.target.value),
+							placeholder: "sha256:...",
+						}),
+					),
+				),
+				h(
+					"div",
+					{ className: CSS.row },
+					h(
+						"button",
+						{
+							type: "button",
+							className: CSS.buttonSecondary,
+							"data-testid": "btn-check-delivery",
+							onClick: () =>
+								props.onCheckDelivery(projectPath, attemptId, reportDigest, receiptDigest),
+						},
+						t("checkDelivery"),
+					),
+					h(
+						"button",
+						{
+							type: "button",
+							className: CSS.buttonSecondary,
+							"data-testid": "btn-check-ordinary-export",
+							onClick: () => props.onCheckOrdinaryExport(projectPath),
+						},
+						t("checkOrdinaryExport"),
+					),
+				),
+				h(
+					"div",
+					{ className: CSS.row },
+					h(
+						"label",
+						{ className: CSS.field },
+						h("span", { className: CSS.label }, t("schemeSessionId")),
+						h("input", {
+							className: CSS.input,
+							value: schemeSessionId,
+							onChange: (e) => setSchemeSessionId(e.target.value),
+							placeholder: "session-0123456789abcdef",
+						}),
+					),
+					h(
+						"label",
+						{ className: CSS.field },
+						h("span", { className: CSS.label }, t("reviewPairSha")),
+						h("input", {
+							className: CSS.input,
+							value: reviewPairSha,
+							onChange: (e) => setReviewPairSha(e.target.value),
+							placeholder: "64 lowercase hex",
+						}),
+					),
+					h(
+						"label",
+						{ className: CSS.field },
+						h("span", { className: CSS.label }, t("snapshotSha")),
+						h("input", {
+							className: CSS.input,
+							value: snapshotSha,
+							onChange: (e) => setSnapshotSha(e.target.value),
+							placeholder: "64 lowercase hex",
+						}),
+					),
+				),
+				h(
+					"div",
+					{ className: CSS.row },
+					h(
+						"button",
+						{
+							type: "button",
+							className: CSS.buttonSecondary,
+							"data-testid": "btn-review-evidence",
+							onClick: () =>
+								props.onInspectReviewEvidence(
+									projectPath,
+									schemeSessionId,
+									reviewPairSha,
+									snapshotSha,
+								),
+						},
+						t("queryReviewEvidence"),
+					),
+				),
+				h(
+					"pre",
+					{ className: CSS.mono, "data-testid": "designrail-delivery-output" },
+					JSON.stringify(
+						{
+							delivery: state.deliveryResult,
+							reviewEvidence: state.reviewEvidenceResult,
+						},
+						null,
+						2,
+					),
+				),
+			),
+			h(
+				"div",
+				{ className: CSS.card },
+				h("h2", { className: CSS.cardTitle }, t("guardTitle")),
+				h(
+					"div",
+					{ className: CSS.row },
+					h(
+						"label",
+						{ className: CSS.fieldWide },
+						h("span", { className: CSS.label }, t("operation")),
+						h(
+							"select",
+							{
+								className: CSS.select,
+								value: operation,
+								onChange: (e) => setOperation(e.target.value),
+							},
+							h("option", { value: "scheme_save_direction" }, "scheme_save_direction"),
+							h("option", { value: "scheme_reject_decision" }, "scheme_reject_decision"),
+							h("option", { value: "requirements_apply" }, "requirements_apply"),
+							h("option", { value: "selection_start" }, "selection_start"),
+						),
+					),
+					h(
+						"label",
+						{ className: CSS.field },
+						h("span", { className: CSS.label }, t("selectIndex")),
+						h("input", {
+							className: CSS.input,
+							value: selectIndex,
+							onChange: (e) => setSelectIndex(e.target.value),
+						}),
+					),
+					h(
+						"label",
+						{ className: CSS.field },
+						h("span", { className: CSS.label }, t("taskVersion")),
+						h("input", {
+							className: CSS.input,
+							value: taskVersion,
+							onChange: (e) => setTaskVersion(e.target.value),
+						}),
+					),
+				),
+				h(
+					"label",
+					{ className: CSS.field },
+					h("span", { className: CSS.label }, t("previewDigest")),
+					h("input", {
+						className: CSS.input,
+						value: previewDigest,
+						onChange: (e) => setPreviewDigest(e.target.value),
+						placeholder: "64 lowercase hex characters",
+					}),
+				),
+				h(
+					"div",
+					{ className: CSS.row },
+					h(
+						"label",
+						{ className: CSS.checkboxLabel },
+						h("input", {
+							type: "checkbox",
+							checked: explicitApproval,
+							onChange: (e) => setExplicitApproval(e.target.checked),
+						}),
+						t("explicitApproval"),
+					),
+					h(
+						"button",
+						{
+							type: "button",
+							className: CSS.buttonSecondary,
+							"data-testid": "btn-guard",
+							onClick: () =>
+								props.onValidateWrite({
+									operation,
+									explicitApproval,
+									selectIndex: Number(selectIndex),
+									expectedTaskVersion: Number(taskVersion),
+									previewDigest: previewDigest.trim() || undefined,
+								}),
+						},
+						t("validateWrite"),
+					),
+				),
+				h(
+					"pre",
+					{ className: CSS.mono, "data-testid": "designrail-guard-output" },
+					JSON.stringify(state.guardResult, null, 2),
+				),
+			),
+		),
+		h(
+			"div",
+			{ className: CSS.card },
+			h("h2", { className: CSS.cardTitle }, t("bindingTitle")),
+			h(
+				"div",
+				{ className: CSS.row },
+				h(
+					"label",
+					{ className: CSS.field },
+					h("span", { className: CSS.label }, t("sessionId")),
+					h("input", {
+						className: CSS.input,
+						value: sessionId,
+						list: "dr-loaded-sessions",
+						onChange: (e) => setSessionId(e.target.value),
+						placeholder: state.sessionIds[0] || "session-id",
+					}),
+					h(
+						"datalist",
+						{ id: "dr-loaded-sessions" },
+						state.sessionIds.map((id) => h("option", { key: id, value: id })),
+					),
+				),
+				h(
+					"label",
+					{ className: CSS.field },
+					h("span", { className: CSS.label }, t("taskId")),
+					h("input", {
+						className: CSS.input,
+						value: taskId,
+						onChange: (e) => setTaskId(e.target.value),
+					}),
+				),
+				h(
+					"label",
+					{ className: CSS.field },
+					h("span", { className: CSS.label }, t("presentationSha")),
+					h("input", {
+						className: CSS.input,
+						value: presentationSha,
+						onChange: (e) => setPresentationSha(e.target.value),
+					}),
+				),
+			),
+			h(
+				"div",
+				{ className: CSS.row },
+				h(
+					"button",
+					{
+						type: "button",
+						className: CSS.buttonSecondary,
+						"data-testid": "btn-refresh-sessions",
+						onClick: props.onRefreshSessions,
+					},
+					t("refreshSessions"),
+				),
+				h(
+					"button",
+					{
+						type: "button",
+						className: CSS.buttonSecondary,
+						"data-testid": "btn-record-binding",
+						onClick: () =>
+							props.onRecordBinding({
+								sessionId: sessionId.trim() || state.sessionIds[0] || "",
+								projectPath: projectPath.trim(),
+								taskId: taskId.trim(),
+								presentationSha256: presentationSha.trim() || undefined,
+							}),
+					},
+					t("recordBinding"),
+				),
+				h(
+					"button",
+					{
+						type: "button",
+						className: CSS.buttonSecondary,
+						"data-testid": "btn-read-bindings",
+						onClick: () => props.onReadBindings(sessionId.trim() || state.sessionIds[0] || ""),
+					},
+					t("readBindings"),
+				),
+			),
+			h(
+				"pre",
+				{ className: CSS.mono, "data-testid": "designrail-output" },
+				JSON.stringify(
+					{
+						ping: state.pingResult,
+						sessionIds: state.sessionIds,
+						bindings: state.bindings,
+						guard: state.guardResult,
+					},
+					null,
+					2,
+				),
+			),
+		),
+	);
+}
+
+const inject = ["slots", "locale", "remote", "theme", "sidebarRightTabs", "uiConversation"];
+
+async function apply(ctx) {
+	const unmountRemote = await ctx.remote.$mount(REMOTE_CONTRIBUTION);
+	const ui = ctx.inject(
+		["remote.designrail", "slots", "locale", "theme", "sidebarRightTabs", "uiConversation"],
+		(scope) => {
+			scope.effect(() => scope.locale.register(NS, { zh: ZH, en: EN }), "designrail: dictionaries");
+			const t = scope.locale.bind(NS);
+
+			const store = createSnapshotStore({
+				rpcStatus: "mounted",
+				highContrast: false,
+				compact: false,
+				projectPath: "",
+				pingResult: null,
+				recoverResult: null,
+				deliveryResult: null,
+				reviewEvidenceResult: null,
+				guardResult: null,
+				sessionIds: [],
+				bindings: [],
+				error: null,
+			});
+
+			const patch = (next) => store.set({ ...store.getSnapshot(), ...next });
+			const errMsg = (res) =>
+				res?.error ? String(res.error.message || res.error.code) : "RPC failed";
+
+			const runPing = async () => {
+				try {
+					const res = await scope.remote.designrail.ping();
+					if (res?.ok) patch({ rpcStatus: "connected", pingResult: res.value, error: null });
+					else patch({ rpcStatus: "error", error: errMsg(res) });
+				} catch (err) {
+					patch({ rpcStatus: "error", error: err instanceof Error ? err.message : String(err) });
+				}
+			};
+
+			const runRecover = async (projectPath) => {
+				const clean = (projectPath || "").trim();
+				if (!clean) {
+					patch({ error: "Enter an absolute project directory path." });
+					return;
+				}
+				try {
+					const res = await scope.remote.designrail.recoverProject(clean);
+					if (res?.ok) {
+						patch({
+							projectPath: clean,
+							recoverResult: res.value,
+							deliveryResult: {
+								delivery: res.value.delivery,
+								exportClassification: res.value.exportClassification,
+							},
+							error: null,
+						});
+					} else {
+						patch({ error: errMsg(res) });
+					}
+				} catch (err) {
+					patch({ error: err instanceof Error ? err.message : String(err) });
+				}
+			};
+
+			const runCheckDelivery = async (projectPath, id, reportDigest, receiptDigest) => {
+				const clean = (projectPath || "").trim();
+				try {
+					const delivery =
+						id && reportDigest && receiptDigest
+							? {
+									id: id.trim(),
+									reportPath: ".thinkrail/design-reviews/" + id.trim() + "/delivery.md",
+									receiptPath: ".thinkrail/design-reviews/" + id.trim() + "/receipt.json",
+									reportDigest: reportDigest.trim(),
+									receiptDigest: receiptDigest.trim(),
+								}
+							: null;
+					const res = await scope.remote.designrail.inspectDelivery({
+						projectPath: clean,
+						delivery,
+					});
+					if (res?.ok) patch({ deliveryResult: res.value, error: null });
+					else patch({ error: errMsg(res) });
+				} catch (err) {
+					patch({ error: err instanceof Error ? err.message : String(err) });
+				}
+			};
+
+			const runCheckOrdinaryExport = async (projectPath) => {
+				try {
+					const res = await scope.remote.designrail.inspectDelivery({
+						projectPath: (projectPath || "").trim(),
+						delivery: null,
+						ordinaryExport: {
+							ok: true,
+							export_kind: "data_export",
+							revision: 6,
+							independent_review: { status: "unknown" },
+						},
+					});
+					if (res?.ok) patch({ deliveryResult: res.value, error: null });
+					else patch({ error: errMsg(res) });
+				} catch (err) {
+					patch({ error: err instanceof Error ? err.message : String(err) });
+				}
+			};
+
+			const runInspectReviewEvidence = async (projectPath, sid, pairSha, snapSha) => {
+				try {
+					const res = await scope.remote.designrail.inspectReviewEvidence({
+						projectPath: (projectPath || "").trim(),
+						sessionId: (sid || "").trim(),
+						reviewPairSha256: (pairSha || "").trim(),
+						snapshotSha256: (snapSha || "").trim(),
+					});
+					if (res?.ok) patch({ reviewEvidenceResult: res.value, error: null });
+					else patch({ error: errMsg(res) });
+				} catch (err) {
+					patch({ error: err instanceof Error ? err.message : String(err) });
+				}
+			};
+
+			const runValidateWrite = async (request) => {
+				try {
+					const res = await scope.remote.designrail.validateWrite(request);
+					if (res?.ok) patch({ guardResult: res.value, error: null });
+					else patch({ error: errMsg(res) });
+				} catch (err) {
+					patch({ error: err instanceof Error ? err.message : String(err) });
+				}
+			};
+
+			const runRefreshSessions = async () => {
+				try {
+					const res = await scope.remote.designrail.listLoadedSessions();
+					if (res?.ok) patch({ sessionIds: res.value.sessionIds, error: null });
+					else patch({ error: errMsg(res) });
+				} catch (err) {
+					patch({ error: err instanceof Error ? err.message : String(err) });
+				}
+			};
+
+			const runRecordBinding = async (input) => {
+				if (!input.sessionId) {
+					patch({ error: "Select or enter a loaded DSH session ID." });
+					return;
+				}
+				try {
+					const res = await scope.remote.designrail.recordBinding(input);
+					if (res?.ok && res.value.ok) {
+						await runReadBindings(input.sessionId);
+					} else {
+						patch({ error: res?.value?.error || errMsg(res) });
+					}
+				} catch (err) {
+					patch({ error: err instanceof Error ? err.message : String(err) });
+				}
+			};
+
+			const runReadBindings = async (sid) => {
+				if (!sid) {
+					patch({ error: "Select or enter a loaded DSH session ID." });
+					return;
+				}
+				try {
+					const res = await scope.remote.designrail.readBindings(sid);
+					if (res?.ok && res.value.ok) {
+						patch({ bindings: res.value.records, error: null });
+					} else {
+						patch({ error: res?.value?.error || errMsg(res) });
+					}
+				} catch (err) {
+					patch({ error: err instanceof Error ? err.message : String(err) });
+				}
+			};
+
+			const disposeTab = scope.sidebarRightTabs.register({
+				id: INSPECTOR_ID,
+				kind: INSPECTOR_KIND,
+				priority: "builtin",
+				title: () => t("inspectorTitle"),
+			});
+
+			scope.uiConversation.events.register(bindingNodeDefinition);
+
+			const injected = {
+				hooks: { dr: store },
+				onPing: runPing,
+				onRecover: runRecover,
+				onCheckDelivery: runCheckDelivery,
+				onCheckOrdinaryExport: runCheckOrdinaryExport,
+				onInspectReviewEvidence: runInspectReviewEvidence,
+				onValidateWrite: runValidateWrite,
+				onRefreshSessions: runRefreshSessions,
+				onRecordBinding: runRecordBinding,
+				onReadBindings: runReadBindings,
+				onToggleContrast: () => patch({ highContrast: !store.getSnapshot().highContrast }),
+				onToggleCompact: () => patch({ compact: !store.getSnapshot().compact }),
+			};
+
+			const disposers = [
+				disposeTab,
+				scope.slots.inject("main", () =>
+					scope.slots.register(
+						{
+							name: "main",
+							key: PANEL_ID,
+							locale: NS,
+							inject: () => injected,
+						},
+						WorkbenchPage,
+					),
+				),
+				scope.slots.inject("sidebar.panellist", () =>
+					scope.slots.register(
+						{
+							name: "sidebar.panellist",
+							id: PANEL_ID,
+							order: 20,
+							locale: NS,
+							label: () => t("panel"),
+						},
+						WorkbenchIcon,
+					),
+				),
+				scope.slots.inject("sidebar.right.pane.tab", () =>
+					scope.slots.register(
+						{
+							name: "sidebar.right.pane.tab",
+							key: INSPECTOR_ID,
+							locale: NS,
+							inject: () => injected,
+						},
+						InspectorTab,
+					),
+				),
+				scope.slots.inject("conversation.chat.node", () =>
+					scope.slots.register(
+						{
+							name: "conversation.chat.node",
+							key: "designrail-binding",
+							locale: NS,
+						},
+						BindingNodeView,
+					),
+				),
+				scope.slots.inject("tool.call.toolview", () =>
+					scope.slots.register(
+						{
+							name: "tool.call.toolview",
+							key: "designrail_tool_summary",
+							locale: NS,
+						},
+						RedactedToolSummaryView,
+					),
+				),
+				scope.on("connection/reset", () => {
+					void runPing();
+				}),
+			];
+
+			void runPing();
+			void runRefreshSessions();
+
+			return () => {
+				for (const dispose of disposers) {
+					if (typeof dispose === "function") dispose();
+				}
+			};
+		},
+	);
+
+	try {
+		await ui;
+	} catch (err) {
+		await ui.dispose();
+		await unmountRemote();
+		throw err;
+	}
+
+	return async () => {
+		await ui.dispose();
+		await unmountRemote();
+	};
+}
+
+exports.inject = inject;
+exports.apply = apply;

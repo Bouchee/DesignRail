@@ -1,0 +1,35 @@
+{
+	"name": "dsh-designrail-frontend",
+	"description": "DesignRail engineering workbench UI plugin for DeepSeek Harness",
+	"version": "0.1.0",
+	"type": "module",
+	"main": "lib/index.js",
+	"exports": {
+		".": "./lib/index.js",
+		"./client": "./lib/client.js",
+		"./package.json": "./package.json",
+		"./cordis.patch.yml": "./cordis.patch.yml"
+	},
+	"files": [
+		"lib",
+		"cordis.patch.yml"
+	],
+	"engines": {
+		"dsh": "0.4.0-alpha.1"
+	},
+	"dsh": {
+		"bundle": {
+			"patch": "./cordis.patch.yml"
+		},
+		"client": {
+			"inject": [
+				"@deepseek-ai/dsh-api-remotes",
+				"@deepseek-ai/dsh-client-locale",
+				"@deepseek-ai/dsh-client-ui-theme",
+				"@deepseek-ai/dsh-client-ui-conversation",
+				"@deepseek-ai/dsh-client-ui-sidebar-right"
+			],
+			"platform": "web"
+		}
+	}
+}

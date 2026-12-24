@@ -1,0 +1,292 @@
+/* Layout & component rules consume --dr-* tokens declared in tokens.css */
+.root {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: var(--dr-gap);
+	height: 100%;
+	min-height: 0;
+	overflow: auto;
+	padding: var(--dr-pad);
+	background: var(--dr-bg);
+	color: var(--dr-text);
+	font-family: var(--dr-font-ui);
+	font-size: var(--dr-font-size-ui);
+	line-height: var(--dr-line-reading);
+}
+
+.header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--dr-space-12);
+	padding-bottom: var(--dr-space-12);
+	border-bottom: 1px solid var(--dr-border);
+}
+
+.titleGroup {
+	display: flex;
+	flex-direction: column;
+	gap: var(--dr-space-2);
+}
+
+.title {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 600;
+	color: var(--dr-text);
+	line-height: var(--dr-line-ui);
+}
+
+.subtitle {
+	margin: 0;
+	font-size: 12px;
+	color: var(--dr-text-muted);
+}
+
+.controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--dr-space-6);
+}
+
+.grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+	gap: var(--dr-gap);
+}
+
+.card {
+	background: var(--dr-surface);
+	border: 1px solid var(--dr-border);
+	border-radius: var(--dr-radius-lg);
+	padding: var(--dr-row-pad-y) var(--dr-row-pad-x);
+	display: flex;
+	flex-direction: column;
+	gap: var(--dr-space-8);
+}
+
+.cardHeader {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--dr-space-8);
+}
+
+.cardTitle {
+	margin: 0;
+	font-size: var(--dr-font-size-ui);
+	font-weight: 600;
+	color: var(--dr-text);
+}
+
+.row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--dr-space-8);
+}
+
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--dr-space-4);
+	flex: 1 1 160px;
+	min-width: 140px;
+}
+
+.fieldWide {
+	display: flex;
+	flex-direction: column;
+	gap: var(--dr-space-4);
+	flex: 2 1 220px;
+	min-width: 200px;
+}
+
+.list {
+	margin: 0;
+	padding-left: 18px;
+	font-size: 12px;
+	color: var(--dr-text);
+	display: flex;
+	flex-direction: column;
+	gap: var(--dr-space-4);
+}
+
+.label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--dr-text-muted);
+}
+
+.checkboxLabel {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--dr-space-6);
+	font-size: 12px;
+	color: var(--dr-text);
+	cursor: pointer;
+}
+
+.input,
+.select {
+	box-sizing: border-box;
+	width: 100%;
+	padding: 5px 9px;
+	border-radius: var(--dr-radius-md);
+	border: 1px solid var(--dr-border);
+	background: var(--dr-surface);
+	color: var(--dr-text);
+	font-family: var(--dr-font-mono);
+	font-size: 12px;
+}
+
+.button {
+	appearance: none;
+	border: 1px solid var(--dr-accent);
+	background: var(--dr-accent-solid);
+	color: var(--dr-accent-text);
+	border-radius: var(--dr-radius-md);
+	padding: 5px 11px;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background var(--dr-transition-fast);
+}
+
+.button:hover {
+	background: var(--dr-accent-hover);
+}
+
+.buttonSecondary {
+	appearance: none;
+	border: 1px solid var(--dr-border);
+	background: var(--dr-surface-muted);
+	color: var(--dr-text);
+	border-radius: var(--dr-radius-md);
+	padding: 5px 11px;
+	font-size: 12px;
+	font-weight: 500;
+	cursor: pointer;
+	transition: background var(--dr-transition-fast);
+}
+
+.buttonSecondary:hover {
+	background: var(--dr-hover);
+}
+
+.buttonToggleActive {
+	border-color: var(--dr-accent);
+	color: var(--dr-accent);
+}
+
+.button:focus-visible,
+.buttonSecondary:focus-visible,
+.input:focus-visible,
+.select:focus-visible {
+	outline: 2px solid var(--dr-focus-ring);
+	outline-offset: 2px;
+}
+
+.badgeOk,
+.badgeWarn,
+.badgeError,
+.badgeInfo {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	border: 1px solid var(--dr-border-muted);
+}
+
+.badgeOk {
+	background: var(--dr-ok-bg);
+	color: var(--dr-ok);
+}
+
+.badgeWarn {
+	background: var(--dr-warn-bg);
+	color: var(--dr-warn);
+}
+
+.badgeError {
+	background: var(--dr-error-bg);
+	color: var(--dr-error);
+}
+
+.badgeInfo {
+	background: var(--dr-info-bg);
+	color: var(--dr-info);
+}
+
+.metaText {
+	margin: 0;
+	font-size: 12px;
+	color: var(--dr-text-muted);
+}
+
+.mono {
+	margin: 0;
+	padding: var(--dr-space-8) var(--dr-space-12);
+	border-radius: var(--dr-radius-md);
+	background: var(--dr-surface-muted);
+	color: var(--dr-text);
+	border: 1px solid var(--dr-border-muted);
+	font-family: var(--dr-font-mono);
+	font-size: 11px;
+	line-height: var(--dr-line-compact);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 220px;
+	overflow: auto;
+}
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+
+.table th,
+.table td {
+	text-align: left;
+	padding: var(--dr-space-6) var(--dr-space-8);
+	border-bottom: 1px solid var(--dr-border-muted);
+}
+
+.table th {
+	color: var(--dr-text-muted);
+	font-weight: 600;
+}
+
+.bindingNode {
+	display: flex;
+	flex-direction: column;
+	gap: var(--dr-space-4);
+	padding: var(--dr-space-8) var(--dr-space-12);
+	border-radius: var(--dr-radius-lg);
+	border: 1px solid var(--dr-border);
+	background: var(--dr-surface-muted);
+	color: var(--dr-text);
+	font-family: var(--dr-font-ui);
+	font-size: 12px;
+}
+
+.inspectorPane {
+	padding: var(--dr-space-12);
+	display: flex;
+	flex-direction: column;
+	gap: var(--dr-space-8);
+	background: var(--dr-bg);
+	color: var(--dr-text);
+	font-family: var(--dr-font-ui);
+	font-size: 12px;
+	height: 100%;
+	box-sizing: border-box;
+	overflow: auto;
+}

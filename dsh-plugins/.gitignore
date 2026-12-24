@@ -1,0 +1,5 @@
+/packages/dsh-designrail-frontend/lib/client.js
+/.design-mcp-dist/
+/.dsh-home/
+/.venv-mcp/
+*.tgz

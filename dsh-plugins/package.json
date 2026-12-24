@@ -1,0 +1,10 @@
+{
+	"name": "designrail-dsh-plugins",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "node scripts/build.mjs",
+		"test": "node --test packages/*/tests/*.test.js",
+		"check": "node scripts/check-no-bun.mjs"
+	}
+}

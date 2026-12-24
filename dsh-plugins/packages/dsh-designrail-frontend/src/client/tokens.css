@@ -1,0 +1,120 @@
+/* DesignRail semantic tokens derived from apps/web/src/styles/{colors,typography,spacing}.json and themes/bundled/*.theme.json */
+.root {
+	--dr-radius-xs: 2px;
+	--dr-radius-sm: 4px;
+	--dr-radius-md: 6px;
+	--dr-radius-lg: 8px;
+
+	--dr-space-0: 0px;
+	--dr-space-2: 2px;
+	--dr-space-4: 4px;
+	--dr-space-6: 6px;
+	--dr-space-8: 8px;
+	--dr-space-12: 12px;
+	--dr-space-16: 16px;
+	--dr-space-24: 24px;
+	--dr-space-32: 32px;
+
+	--dr-font-ui:
+		"Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+	--dr-font-mono:
+		"JetBrains Mono Variable", "JetBrains Mono", "SF Mono", Menlo, Consolas, "PingFang SC",
+		"Noto Sans Mono CJK SC", monospace;
+	--dr-transition-fast: 120ms ease;
+	--dr-line-compact: 1.25;
+	--dr-line-ui: 1.3;
+	--dr-line-reading: 1.45;
+
+	/* Default density */
+	--dr-pad: var(--dr-space-16);
+	--dr-gap: var(--dr-space-12);
+	--dr-row-pad-y: 8px;
+	--dr-row-pad-x: 12px;
+	--dr-font-size-ui: 13px;
+
+	/* DesignRail Light theme palette */
+	--dr-bg: #ffffff;
+	--dr-sidebar-bg: #fafafa;
+	--dr-header-bg: #f4f4f5;
+	--dr-content-bg: #e4e4e7;
+	--dr-surface: #ffffff;
+	--dr-surface-muted: #f4f4f5;
+	--dr-hover: #d4d4d8;
+	--dr-border: #d4d4d8;
+	--dr-border-muted: #e4e4e7;
+	--dr-text: #27272a;
+	--dr-text-muted: #52525b;
+	--dr-text-subtle: #71717a;
+	--dr-accent: #2a7314;
+	--dr-accent-solid: #8dff4f;
+	--dr-accent-hover: #59d915;
+	--dr-accent-text: #000000;
+	--dr-info: #2265cf;
+	--dr-info-bg: rgba(34, 101, 207, 0.12);
+	--dr-ok: #167230;
+	--dr-ok-bg: rgba(22, 114, 48, 0.12);
+	--dr-warn: #946300;
+	--dr-warn-bg: rgba(148, 99, 0, 0.12);
+	--dr-error: #d02533;
+	--dr-error-bg: rgba(208, 37, 51, 0.12);
+	--dr-focus-ring: #2a7314;
+}
+
+.rootDark {
+	/* DesignRail Dark theme palette */
+	--dr-bg: #09090b;
+	--dr-sidebar-bg: #101013;
+	--dr-header-bg: #18181b;
+	--dr-content-bg: #18181b;
+	--dr-surface: #101013;
+	--dr-surface-muted: #18181b;
+	--dr-hover: #27272a;
+	--dr-border: #3f3f46;
+	--dr-border-muted: #27272a;
+	--dr-text: #f4f4f5;
+	--dr-text-muted: #babac1;
+	--dr-text-subtle: #8c8c96;
+	--dr-accent: #8dff4f;
+	--dr-accent-solid: #8dff4f;
+	--dr-accent-hover: #59d915;
+	--dr-accent-text: #0a0a0a;
+	--dr-info: #6ac8ff;
+	--dr-info-bg: rgba(106, 200, 255, 0.14);
+	--dr-ok: #41cb66;
+	--dr-ok-bg: rgba(65, 203, 102, 0.14);
+	--dr-warn: #ffd54b;
+	--dr-warn-bg: rgba(255, 213, 75, 0.14);
+	--dr-error: #ff4b75;
+	--dr-error-bg: rgba(255, 75, 117, 0.14);
+	--dr-focus-ring: rgba(141, 255, 79, 0.8);
+}
+
+.rootHighContrast {
+	--dr-accent: #125c19;
+	--dr-border: #a1a1aa;
+	--dr-text: #18181b;
+	--dr-text-muted: #3f3f46;
+	--dr-info: #006bbd;
+	--dr-ok: #116329;
+	--dr-warn: #855900;
+	--dr-error: #b5200d;
+}
+
+.rootDark.rootHighContrast {
+	--dr-bg: #000000;
+	--dr-surface: #000000;
+	--dr-surface-muted: #18181b;
+	--dr-border: #a1a1aa;
+	--dr-text: #fafafa;
+	--dr-text-muted: #e4e4e7;
+	--dr-accent: #8dff4f;
+	--dr-accent-text: #000000;
+}
+
+.rootCompact {
+	--dr-pad: var(--dr-space-12);
+	--dr-gap: var(--dr-space-8);
+	--dr-row-pad-y: 5px;
+	--dr-row-pad-x: 8px;
+	--dr-font-size-ui: 12px;
+}
