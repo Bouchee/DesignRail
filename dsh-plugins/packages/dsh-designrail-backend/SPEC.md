@@ -23,3 +23,11 @@ The second entry hides the agent-local computer-use tool in the DSH 0.4.0-alpha.
 Omit the setting for a mixed profile. Mixed profiles allow general tools under the DSH sandbox and offer no protection from their direct writes to project files.
 
 When enabled, only design_propose_directions and design_review_pending may execute via the DSH tool pipeline in this profile. The execution guard depends only on the tools service. Restrict inherited tools for existing and new agents once the interactive tools register. Local contributions can remain visible but still face the guard. Do not interpret shell text or model responses as permissions. This setting does not isolate the operating system, other hosts, direct filesystem access, or trusted plugin code.
+
+## Specialist evidence adoption
+
+Only an engineering-only profile may offer adoption for a formal frozen scheme. Group the cited scoped conclusions by candidate, requirement and conclusion, excluding targets already bound. Do not infer the domain verdict. No adoption data or approval flag comes from model arguments.
+
+Use a separate supervised MCP connection for the selected group. Enable form elicitation only on that connection. Require a single user-controlled Boolean decision on the complete server message. The title is display metadata. A rejected, aborted, timed out or obsolete form cannot grant approval. The service checks the original presentation and evidence when deciding.
+
+After acceptance, read back the next frozen presentation through the ordinary connection. Check its digest against the decision context and each new target binding before reporting adoption. Carry the candidate eligibility supplied by the service. Adoption does not commit the scheme or authorize selection.

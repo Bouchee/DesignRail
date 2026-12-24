@@ -345,6 +345,8 @@ const ZH = {
 	projectPath: "项目目录绝对路径",
 	ping: "检查后端连接",
 	recover: "只读恢复项目",
+	decision_adopt: "专项依据已采纳 · 不代表方案通过",
+	decision_presentationDigest: "查看新展示摘要",
 	decision_confirm: "需求基线已确认",
 	decision_review: "已提交方案评审 · 不代表通过",
 	decision_analysis: "已确认用于分析",
@@ -433,6 +435,8 @@ const EN = {
 	projectPath: "Absolute project path",
 	ping: "Ping Backend",
 	recover: "Recover Read-only",
+	decision_adopt: "Specialist evidence adopted · No scheme approval",
+	decision_presentationDigest: "View updated presentation digest",
 	decision_confirm: "Requirements baseline confirmed",
 	decision_review: "Submitted for review · Verdict pending",
 	decision_analysis: "Confirmed for analysis",
@@ -635,6 +639,20 @@ const decisionBase = z.object({
 });
 const candidateIds = z.array(z.string().trim().min(1)).min(1);
 const decisionReceipt = z.union([
+	decisionBase.omit({ receiptDigest: true }).extend({
+		code: z.literal("adopted"),
+		host: z.literal("scheme"),
+		action: z.literal("adopt"),
+		revision: z.number().int().positive(),
+		presentationDigest: decisionBase.shape.receiptDigest,
+		eligibility: z.enum(["eligible", "conditional", "blocked"]).catch("unknown"),
+		adoption: z.object({
+			candidate_id: z.string().trim().min(1),
+			requirement_ref: z.string().trim().min(1),
+			conclusion: z.string().trim().min(1),
+			targets: candidateIds.refine((ids) => new Set(ids).size === ids.length),
+		}),
+	}),
 	decisionBase.extend({ host: z.literal("requirements"), action: z.literal("confirm") }),
 	decisionBase.extend({
 		host: z.literal("scheme"),
@@ -695,11 +713,29 @@ function EngineeringReceiptView({ block, t }) {
 			return status("decision_declined");
 		const result = decisionReceipt.safeParse(value);
 		if (!result.success) return unavailable;
-		const { action, sessionId, scope, candidateIds, receiptDigest } = result.data;
+		const {
+			action,
+			sessionId,
+			scope,
+			candidateIds,
+			receiptDigest,
+			adoption,
+			revision,
+			presentationDigest,
+		} = result.data;
 		return h(
 			"section",
 			{ className: CSS.directionReceipt, "data-testid": "designrail-decision-receipt" },
 			h("strong", null, t("decision_" + action)),
+			adoption
+				? h(
+						"div",
+						null,
+						h("div", null, "v" + revision + " · " + adoption.candidate_id),
+						h("div", null, t("d52Elig_" + result.data.eligibility)),
+						h("div", null, adoption.requirement_ref + " → " + adoption.targets.join(" · ")),
+					)
+				: null,
 			scope ? h("div", null, t("decision_" + scope)) : null,
 			candidateIds?.length ? h("div", null, candidateIds.join(" · ")) : null,
 			h("code", null, sessionId),
@@ -709,9 +745,16 @@ function EngineeringReceiptView({ block, t }) {
 				h(
 					"summary",
 					null,
-					t(action === "policy" ? "decision_evaluationDigest" : "decision_receiptDigest"),
+					t(
+						adoption
+							? "decision_presentationDigest"
+							: action === "policy"
+								? "decision_evaluationDigest"
+								: "decision_receiptDigest",
+					),
 				),
-				h("code", null, receiptDigest),
+				adoption ? h("div", null, adoption.conclusion) : null,
+				h("code", null, presentationDigest ?? receiptDigest),
 			),
 		);
 	}

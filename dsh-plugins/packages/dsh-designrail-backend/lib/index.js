@@ -50,7 +50,7 @@ export class DesignRailBackend extends TypertRemoteService {
 		ctx.inject(
 			["tools", "userQuestions", "workingDirectory", "agents", "sandboxPolicy"],
 			(scope) => {
-				registerEngineeringTools(scope, this.activeControllers);
+				registerEngineeringTools(scope, this.activeControllers, config.engineeringOnly === true);
 				if (config.engineeringOnly === true) restrictEngineeringAgents(scope);
 			},
 		);

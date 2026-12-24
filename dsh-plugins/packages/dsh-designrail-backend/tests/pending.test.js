@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { formatPresentation, reviewPending } from "../lib/pending.js";
+import { adoptionGroups, formatPresentation, reviewPending } from "../lib/pending.js";
 
 // Stop the distribution's real protocol replay immediately before the requested decision.
 function fixture(t, host) {
@@ -128,4 +128,42 @@ test("frozen display preserves numeric tokens and punctuation inside strings", (
 	const detail = formatPresentation(text);
 	assert.deepEqual(JSON.parse(detail), JSON.parse(text));
 	assert.ok(detail.includes("\n    9007199254740993,\n    15.0,\n    9.5e-10"));
+});
+
+test("specialist targets stay with their candidate, requirement and conclusion", async () => {
+	const row = {
+		candidate_key: "part",
+		mechanical_scope: {},
+		conclusion: "source-A",
+		adopted_targets: [{ requirement_ref: "r1", target_ref: "x" }],
+	};
+	const check = (requirement_ref, target_ref) => ({
+		requirement_ref,
+		target_ref,
+		conclusions: [row, { ...row, mechanical_scope: null }, { ...row, candidate_key: "other" }],
+	});
+	const view = {
+		design: { schemes: [{ local_key: "part", concept_scheme_id: "c1" }] },
+		check_report: {
+			candidate_checks: [
+				{
+					local_key: "part",
+					requirement_results: [
+						check("r1", "x"),
+						check("r1", "y"),
+						check("r1", "z"),
+						check("r2", "x"),
+					],
+				},
+			],
+		},
+	};
+	const group = (requirement_ref, ...targets) => ({
+		candidate_id: "c1",
+		conclusion: "source-A",
+		requirement_ref,
+		targets,
+	});
+	assert.deepEqual(adoptionGroups(view), [group("r1", "y", "z"), group("r2", "x")]);
+	assert.deepEqual(adoptionGroups(view, true), [group("r1", "x")]);
 });

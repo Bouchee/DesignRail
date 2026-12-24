@@ -31,7 +31,34 @@ export function formatPresentation(text) {
 	});
 }
 
-async function decide(host, state, view, detail, choose) {
+// Group only references the frozen checks actually cite. The service decides applicability.
+export function adoptionGroups(view, adopted = false) {
+	const groups = new Map();
+	for (const check of view.check_report?.candidate_checks ?? []) {
+		const candidate = view.design.schemes.find((c) => c.local_key === check.local_key);
+		if (!candidate) continue;
+		for (const result of check.requirement_results) {
+			const { requirement_ref, target_ref } = result;
+			for (const row of result.conclusions ?? []) {
+				if (!row.mechanical_scope || row.candidate_key !== check.local_key) continue;
+				const bound = row.adopted_targets.some(
+					(t) => t.requirement_ref === requirement_ref && t.target_ref === target_ref,
+				);
+				if (bound !== adopted) continue;
+				const candidate_id = candidate.concept_scheme_id;
+				const { conclusion } = row;
+				const key = JSON.stringify([candidate_id, requirement_ref, conclusion]);
+				if (!groups.has(key))
+					groups.set(key, { candidate_id, requirement_ref, conclusion, targets: [] });
+				const { targets } = groups.get(key);
+				if (!targets.includes(target_ref)) targets.push(target_ref);
+			}
+		}
+	}
+	return [...groups.values()];
+}
+
+async function decide(host, state, view, detail, choose, engineeringOnly) {
 	const ask = async (name, question, labels, body = detail) => {
 		const selection = await choose(name, question, body, ["取消", ...labels]);
 		return Number.isInteger(selection) ? labels[selection - 1] : undefined;
@@ -68,6 +95,11 @@ async function decide(host, state, view, detail, choose) {
 	if (!validIds(ids)) return;
 	const labels = { review: "提交评审", analysis: "用于分析", selection: "授权优选" };
 	const purposes = view.purposes.filter((k) => Object.hasOwn(labels, k));
+	const groups = engineeringOnly && state.mode === "formal" ? adoptionGroups(view) : [];
+	if (groups.length) {
+		labels.adopt = "核对专项采纳";
+		purposes.push("adopt");
+	}
 	const purposeLabel = await ask(
 		"purpose",
 		"选择方案用途。此步不提交。",
@@ -75,6 +107,25 @@ async function decide(host, state, view, detail, choose) {
 	);
 	const purpose = purposes.find((k) => labels[k] === purposeLabel);
 	if (!purpose) return;
+	if (purpose === "adopt") {
+		const choices = groups.map((g, i) =>
+			[
+				String(i + 1),
+				view.design.schemes.find((c) => c.concept_scheme_id === g.candidate_id).name,
+				g.requirement_ref,
+				g.targets.join(" · "),
+			].join(" / "),
+		);
+		const choice = await ask(
+			"adoption",
+			"选择一组专项依据和目标，下一步核对原件",
+			choices,
+			JSON.stringify(groups, null, 2),
+		);
+		const adoption = groups[choices.indexOf(choice)];
+		if (!adoption) return;
+		return { action: "adopt", args: { ...args, purpose, adoption } };
+	}
 	const selected = [];
 	const confirm = "确认" + purposeLabel;
 	while (true) {
@@ -106,6 +157,7 @@ export async function reviewPending({
 	signal,
 	inScope,
 	choose,
+	engineeringOnly = false,
 }) {
 	if (
 		!["requirements", "scheme", "selection"].includes(host) ||
@@ -125,14 +177,22 @@ export async function reviewPending({
 			initial.ino === current.ino
 		);
 	};
-	async function run(fn) {
+	async function run(fn, confirmAdoption) {
 		if (!active()) return fail("session_changed");
-		const { value } = await runMcpSession({ projectPath: root, signal }, async ({ callTool }) => {
-			const caps = await callTool("design_capabilities");
-			if (caps.isError || !checkCapabilitiesVersion(caps.structuredContent).compatible)
-				return fail("capabilities_failed");
-			return fn(callTool);
-		});
+		const { value } = await runMcpSession(
+			{
+				projectPath: root,
+				signal,
+				confirmAdoption,
+				timeoutMs: confirmAdoption ? 120000 : undefined,
+			},
+			async ({ callTool }) => {
+				const caps = await callTool("design_capabilities");
+				if (caps.isError || !checkCapabilitiesVersion(caps.structuredContent).compatible)
+					return fail("capabilities_failed");
+				return fn(callTool);
+			},
+		);
 		return value;
 	}
 	async function status(callTool, id) {
@@ -166,23 +226,25 @@ export async function reviewPending({
 		sessionId = listed.ids[i - 1];
 		if (!sessionId) return fail("decision_declined");
 	}
-	const frozen = await run(async (callTool) => {
-		const state = await status(callTool, sessionId);
-		if (!state) return fail("no_pending_decision");
-		const ref = state.presentation_ref;
-		const page = await readViewPages(callTool, host, { sessionId, ...ref });
-		if (!page.ok || createHash("sha256").update(page.text).digest("hex") !== ref.sha256)
-			return fail("invalid_presentation");
-		const view = JSON.parse(page.text);
-		if (
-			host === "requirements"
-				? !state.presentation_id || view.presentation_id !== state.presentation_id
-				: !digest(state.presentation_digest) ||
-					view.presentation_digest !== state.presentation_digest
-		)
-			return fail("invalid_presentation");
-		return { ok: true, state, view, text: page.text };
-	});
+	const readFrozen = () =>
+		run(async (callTool) => {
+			const state = await status(callTool, sessionId);
+			if (!state) return fail("no_pending_decision");
+			const ref = state.presentation_ref;
+			const page = await readViewPages(callTool, host, { sessionId, ...ref });
+			if (!page.ok || createHash("sha256").update(page.text).digest("hex") !== ref.sha256)
+				return fail("invalid_presentation");
+			const view = JSON.parse(page.text);
+			if (
+				host === "requirements"
+					? !state.presentation_id || view.presentation_id !== state.presentation_id
+					: !digest(state.presentation_digest) ||
+						view.presentation_digest !== state.presentation_digest
+			)
+				return fail("invalid_presentation");
+			return { ok: true, state, view, text: page.text };
+		});
+	const frozen = await readFrozen();
 	if (!frozen.ok) return frozen;
 	const { state, view, text } = frozen;
 	const detail = [
@@ -192,9 +254,64 @@ export async function reviewPending({
 		state.presentation_ref.sha256,
 		formatPresentation(text),
 	].join("\n");
-	const decision = await decide(host, state, view, detail, choose);
+	const decision = await decide(host, state, view, detail, choose, engineeringOnly);
 	if (!decision) return fail("decision_declined");
 	const { action, args, candidateIds } = decision;
+	if (action === "adopt") {
+		const { adoption } = args;
+		let confirmed;
+		const confirm = async (message, formSignal) => {
+			if (!active() || formSignal.aborted) return false;
+			const answer = await choose(
+				"adopt",
+				"确认将专项原件用于列出的全部目标？不代表方案通过或授权优选。",
+				[root, sessionId, message].join("\n"),
+				["取消", "确认采纳全部所列目标"],
+				formSignal,
+			);
+			confirmed = answer === 1 && !formSignal.aborted && active();
+			return confirmed;
+		};
+		const posted = await run(
+			(call) => call("scheme_decide", { session_id: sessionId, message_text: prompt, ...args }),
+			confirm,
+		);
+		if (confirmed === false) return fail("decision_declined");
+		const data = posted.structuredContent;
+		if (posted.isError || data?.ok !== true)
+			return fail(data?.error?.code ?? posted.code ?? "decision_failed");
+		if (!confirmed || data.session_id !== sessionId || data.revision !== state.revision + 1)
+			return fail("unverified_decision");
+		const next = await readFrozen();
+		if (
+			!next.ok ||
+			next.state.revision !== data.revision ||
+			next.view.presentation_digest !== data.decision_context?.presentation_digest ||
+			next.view.presentation_digest === view.presentation_digest
+		)
+			return fail("unverified_decision");
+		const matched = adoptionGroups(next.view, true).some(
+			(row) =>
+				row.candidate_id === adoption.candidate_id &&
+				row.requirement_ref === adoption.requirement_ref &&
+				row.conclusion === adoption.conclusion &&
+				adoption.targets.every((t) => row.targets.includes(t)),
+		);
+		if (!matched) return fail("unverified_decision");
+		return {
+			ok: true,
+			code: "adopted",
+			host,
+			sessionId,
+			action,
+			revision: data.revision,
+			presentationDigest: next.view.presentation_digest,
+			eligibility: next.view.design.candidate_eligibility.find(
+				(c) => c.concept_scheme_id === adoption.candidate_id,
+			)?.status,
+			adoption,
+		};
+	}
 	return run(async (callTool) => {
 		const latest = await status(callTool, sessionId);
 		if (

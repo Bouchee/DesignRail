@@ -31,12 +31,13 @@ async function runInteractive(ctx, { agent, host, parent }, signal, execute) {
 		.join("\n");
 	if (!prompt?.trim()) return failure("user_text_required");
 
-	async function choose(id, question, detail, labels) {
+	async function choose(id, question, detail, labels, formSignal) {
+		const questionSignal = formSignal ? AbortSignal.any([signal, formSignal]) : signal;
 		signal.throwIfAborted();
 		if (!inScope()) return null;
 		const { answers } = await ctx.userQuestions.ask({
 			agent,
-			signal,
+			signal: questionSignal,
 			questions: [
 				{
 					id,
@@ -50,7 +51,7 @@ async function runInteractive(ctx, { agent, host, parent }, signal, execute) {
 				},
 			],
 		});
-		signal.throwIfAborted();
+		questionSignal.throwIfAborted();
 		const answer = answers[0];
 		if (
 			!inScope() ||
@@ -66,7 +67,7 @@ async function runInteractive(ctx, { agent, host, parent }, signal, execute) {
 	return JSON.stringify(await execute({ inScope, projectPath, prompt, signal, choose }));
 }
 
-export function registerEngineeringTools(ctx, controllers) {
+export function registerEngineeringTools(ctx, controllers, engineeringOnly = false) {
 	function register({ name, description, parameters }, run) {
 		ctx.tools.register(
 			defineTool({
@@ -153,6 +154,7 @@ export function registerEngineeringTools(ctx, controllers) {
 				},
 			},
 		},
-		({ host, session_id }, context) => reviewPending({ ...context, host, sessionId: session_id }),
+		({ host, session_id }, context) =>
+			reviewPending({ ...context, host, sessionId: session_id, engineeringOnly }),
 	);
 }

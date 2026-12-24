@@ -3,10 +3,22 @@ import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { isAbsolute, join, parse, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { isDeepStrictEqual } from "node:util";
 import { BoundedDiagnosticBuffer } from "./redact.js";
 
 const MAX_STDOUT_LINE_BYTES = 2 * 1024 * 1024;
 const SCRATCH_RE = /^\.mcp-[0-9a-f]{32}$/;
+
+// The field title is localized display metadata, not an approval signal.
+function isAdoptionSchema(schema) {
+	const title = schema?.properties?.adopt?.title;
+	if (title !== undefined && typeof title !== "string") return false;
+	return isDeepStrictEqual(schema, {
+		type: "object",
+		properties: { adopt: { type: "boolean", ...(title === undefined ? {} : { title }) } },
+		required: ["adopt"],
+	});
+}
 
 const EXEC_BOOTSTRAP = [
 	"import os, sys",
@@ -14,7 +26,7 @@ const EXEC_BOOTSTRAP = [
 	'  sys.executable, "-E", "-s", "-B", "-X", "utf8",',
 	'  sys.argv[1], "--project", sys.argv[2],',
 	'  "--supervised-pgid", str(os.getpgrp()),',
-	'  "--supervised-scratch", sys.argv[3],',
+	'  "--supervised-scratch", sys.argv[3], *sys.argv[4:],',
 	"])",
 ].join("\n");
 
@@ -116,6 +128,7 @@ export async function runMcpSession(options, fn) {
 		pythonPath = process.env.DESIGNRAIL_MCP_PYTHON,
 		serverPy = process.env.DESIGNRAIL_MCP_SERVER_PY,
 		timeoutMs = 30_000,
+		confirmAdoption,
 		signal,
 	} = options;
 	if (process.platform === "win32") {
@@ -128,6 +141,9 @@ export async function runMcpSession(options, fn) {
 	const scratch = createScratchDir(projectReal);
 	const stderrBuf = new BoundedDiagnosticBuffer();
 	const pending = new Map();
+	const trusted = typeof confirmAdoption === "function";
+	const form = new AbortController();
+	let asked = false;
 	let nextId = 1;
 	let child = null;
 	let pgid = 0;
@@ -135,6 +151,7 @@ export async function runMcpSession(options, fn) {
 	let exitInfo = null;
 
 	const rejectAll = (reason) => {
+		form.abort();
 		for (const { reject, timer } of pending.values()) {
 			clearTimeout(timer);
 			reject(reason);
@@ -151,7 +168,19 @@ export async function runMcpSession(options, fn) {
 	try {
 		child = spawn(
 			pythonPath,
-			["-E", "-s", "-B", "-X", "utf8", "-c", EXEC_BOOTSTRAP, serverPy, projectReal, scratch.name],
+			[
+				"-E",
+				"-s",
+				"-B",
+				"-X",
+				"utf8",
+				"-c",
+				EXEC_BOOTSTRAP,
+				serverPy,
+				projectReal,
+				scratch.name,
+				...(trusted ? ["--trusted-adoption"] : []),
+			],
 			{
 				cwd: projectReal,
 				detached: true,
@@ -163,6 +192,7 @@ export async function runMcpSession(options, fn) {
 			throw new Error("Failed to start supervised design-mcp process group");
 		}
 
+		child.stdin.on("error", rejectAll);
 		child.stderr.on("data", (chunk) => stderrBuf.push(chunk));
 		child.once("exit", (code, sig) => {
 			exitInfo = { code, signal: sig };
@@ -194,8 +224,41 @@ export async function runMcpSession(options, fn) {
 				rejectAll(new Error("design-mcp returned malformed JSON-RPC frame"));
 				return;
 			}
+			// Server requests use their own id space, even when an id matches an outstanding call.
+			if (message?.method !== undefined) {
+				if (message.id === undefined) return;
+				const { id, params } = message;
+				const [entry] = pending.values();
+				if (
+					!trusted ||
+					asked ||
+					pending.size !== 1 ||
+					!entry?.adoption ||
+					message.jsonrpc !== "2.0" ||
+					message.method !== "elicitation/create" ||
+					!(Number.isSafeInteger(id) || typeof id === "string") ||
+					"result" in message ||
+					"error" in message ||
+					params?.mode !== "form" ||
+					typeof params.message !== "string" ||
+					!params.message.trim() ||
+					!isAdoptionSchema(params.requestedSchema) ||
+					Object.keys(params).length !== 3
+				) {
+					rejectAll(new Error("Unexpected MCP server request"));
+					return;
+				}
+				asked = true;
+				void answerForm(id, params.message).catch(rejectAll);
+				return;
+			}
+			if (!message || typeof message !== "object") {
+				rejectAll(new Error("Malformed MCP response"));
+				return;
+			}
 			if (message.id !== undefined && pending.has(message.id)) {
 				const entry = pending.get(message.id);
+				if (entry.adoption) form.abort();
 				pending.delete(message.id);
 				clearTimeout(entry.timer);
 				if (message.error) {
@@ -220,6 +283,20 @@ export async function runMcpSession(options, fn) {
 				});
 			});
 
+		async function answerForm(id, message) {
+			if (form.signal.aborted) return;
+			const accepted = await confirmAdoption(message, form.signal);
+			if (form.signal.aborted) return;
+			await send({
+				jsonrpc: "2.0",
+				id,
+				result:
+					accepted === true
+						? { action: "accept", content: { adopt: true } }
+						: { action: "decline" },
+			});
+		}
+
 		const request = (method, params, callTimeoutMs = timeoutMs) => {
 			if (signal?.aborted) return Promise.reject(new Error("Operation aborted"));
 			const id = nextId++;
@@ -229,7 +306,11 @@ export async function runMcpSession(options, fn) {
 					rejectReq(new Error(`MCP call ${method} timed out after ${callTimeoutMs}ms`));
 				}, callTimeoutMs);
 				timer.unref?.();
-				pending.set(id, { resolve: resolveReq, reject: rejectReq, timer });
+				const adoption =
+					method === "tools/call" &&
+					params.name === "scheme_decide" &&
+					params.arguments.purpose === "adopt";
+				pending.set(id, { adoption, resolve: resolveReq, reject: rejectReq, timer });
 				send({ jsonrpc: "2.0", id, method, params }).catch((err) => {
 					pending.delete(id);
 					clearTimeout(timer);
@@ -265,8 +346,8 @@ export async function runMcpSession(options, fn) {
 
 		const init = await Promise.race([
 			request("initialize", {
-				protocolVersion: "2024-11-05",
-				capabilities: {},
+				protocolVersion: trusted ? "2025-11-25" : "2024-11-05",
+				capabilities: trusted ? { elicitation: { form: {} } } : {},
 				clientInfo: { name: "dsh-designrail-backend", version: "0.1.0" },
 			}),
 			abortPromise,
@@ -316,6 +397,7 @@ export async function runMcpSession(options, fn) {
 		return { value, pgid, scratchName: scratch.name };
 	} finally {
 		closed = true;
+		form.abort();
 		if (timeoutTimer) clearTimeout(timeoutTimer);
 		if (signal && abortListener) signal.removeEventListener("abort", abortListener);
 		lineReader?.close();
