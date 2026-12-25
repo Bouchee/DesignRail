@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { guardEngineeringProfile, restrictEngineeringAgents } from "../lib/engineering-profile.js";
 
-const expected = ["design_propose_directions", "design_review_pending"];
+const expected = ["design_propose_directions", "design_review_pending", "design_exploration"];
 
 test("the engineering profile guards dispatch without any interactive service", () => {
 	let guard;

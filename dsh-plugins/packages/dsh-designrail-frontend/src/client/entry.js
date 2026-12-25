@@ -39,9 +39,75 @@ const teardownSchema = z.object({
 	stderr: z.string(),
 });
 
+const reviewFindings = z.array(
+	z.object({
+		kind: z.string(),
+		location: z.string(),
+		basis: z.string(),
+		difference: z.string(),
+		action: z.string(),
+	}),
+);
+const reviewResult = z.object({
+	ok: z.boolean(),
+	status: z.enum([
+		"ready",
+		"running",
+		"pass",
+		"revise",
+		"incomplete",
+		"cancelled",
+		"failed",
+		"unavailable",
+		"stale",
+	]),
+	version: z.string().optional(),
+	reportDigest: z.string().optional(),
+	attemptId: z.string().optional(),
+	preview: z.string().optional(),
+	summary: z.string().optional(),
+	error: z.string().optional(),
+	findings: reviewFindings.optional(),
+	phase: z.enum(["review", "repair", "recheck"]).optional(),
+	repairAttempted: z.boolean().optional(),
+	initialReview: z
+		.object({ summary: z.string(), findings: reviewFindings, reportDigest: z.string() })
+		.optional(),
+	evidence: z
+		.array(z.object({ id: z.string(), source: z.string(), sha256: z.string() }))
+		.optional(),
+});
+
 const REMOTE_CONTRIBUTION = {
 	package: "dsh-designrail-backend",
 	descriptors: [
+		{
+			id: "dsh-designrail-backend#designrail/reviewReport",
+			service: "designrail",
+			namespace: "designrail",
+			method: "reviewReport",
+			description: "Inspect, submit or cancel independent report review.",
+			invocation: { kind: "direct" },
+			parameters: [
+				objParam(
+					"designrail/reviewReport",
+					"input",
+					"Current conversation and inspected version.",
+					() =>
+						z.object({
+							sessionId: z.string(),
+							action: z.enum(["inspect", "submit", "cancel"]),
+							version: z.string().optional(),
+						}),
+				),
+			],
+			result: {
+				mode: "strict",
+				typeSymbol: "dsh-designrail-backend#designrail/reviewReport:result",
+				create: () => reviewResult,
+				jsonSchema: { type: "object", additionalProperties: true },
+			},
+		},
 		{
 			id: "dsh-designrail-backend#designrail/ping",
 			service: "designrail",
@@ -335,6 +401,37 @@ const REMOTE_CONTRIBUTION = {
 };
 
 const ZH = {
+	review_repair: "设计智能体正在修改报告",
+	review_recheck: "正在复核修订稿",
+	review_initial: "初审意见与原稿摘要",
+	review_attempted: "已尝试自动修订一次",
+	review_unresolved: "仍需处理，请修改后重新提交新版本。",
+	review_repaired: "修订稿复核通过",
+
+	review_open: "独立复核",
+	review_submit: "提交报告复核",
+	review_cancel: "取消复核",
+	review_refresh: "重新检查",
+	review_ready: "等待提交",
+	review_running: "正在复核",
+	review_pass: "报告复核通过",
+	review_revise: "需要修改",
+	review_incomplete: "证据不足",
+	review_cancelled: "复核已取消",
+	review_failed: "复核失败",
+	review_unavailable: "暂不可复核",
+	review_stale: "报告或依据已变化",
+	review_notice:
+		"提交后，本会话中的用户原文、完整报告和任务证据将发送给已配置的独立复核模型。若退修，设计智能体将依据复核意见自动修改一次报告并重新送审。不会自动写入工程数据或批准方案。复核通过不代表工程放行。",
+	review_preview: "报告预览",
+	review_evidence: "复核依据",
+	review_location: "问题位置",
+	review_basis: "依据",
+	review_difference: "差异",
+	review_action: "建议",
+	review_error: "错误",
+	review_uncertain: "待核实",
+
 	panel: "DesignRail",
 	title: "DesignRail 工程工作台",
 	subtitle: "R 阶段双插件 · 独立设计 Token · 只读恢复与契约门禁",
@@ -387,6 +484,13 @@ const ZH = {
 	directionUnknown: "暂存结果未核实，请读取项目状态",
 	directionDetails: "查看暂存回执",
 	stagedDraft: "探索草稿已暂存",
+	savedDraft: "探索方案已保存 · 未正式确认",
+	change_prepare: "需求原文已记录 · 等待整理",
+	change_apply: "需求已录入 · 等待确认",
+	change_revise: "探索方案已修订 · 未正式确认",
+	change_impact: "影响分析完成 · 只读",
+	change_declined: "已取消本次操作",
+	change_failed: "操作未完成，请核对项目记录",
 	noTasks: "当前项目暂无任务记录。",
 	noPreviews: "当前项目暂无只读预览工件。",
 	persistenceReady: "持久化就绪",
@@ -407,7 +511,7 @@ const ZH = {
 	d52SelConditional: "条件排名 · 不可正式分解",
 	d52SelFormal: "正式排名 · 可正式分解",
 	d52SelUnknown: "选择门禁不可核实",
-	deliveryTitle: "受控报告交付与普通导出分离",
+	deliveryTitle: "交付文件与导出类型核验",
 	exportOrdinary: "普通 JSON 导出（非受控报告）",
 	exportData: "设计数据导出（非独立评审报告）",
 	exportReviewPair: "评审配对导出（非受控评审结论）",
@@ -420,14 +524,14 @@ const ZH = {
 	snapshotSha: "snapshot_sha256（64位小写十六进制）",
 	schemeSessionId: "方案会话 ID（session-...）",
 	queryReviewEvidence: "只读核验送审依据",
-	reviewUnverified: "评审不可核实（当前未接入可信评审执行器）",
+	reviewUnverified: "无法仅凭文件核实独立复核结果",
 	reviewRevise: "退修（受控评审要求修订）",
 	reviewInterrupted: "中断（受控评审未完成）",
 	reviewRejected: "拒认（路径或摘要校验失败）",
 	attemptId: "评审尝试 ID",
 	reportDigest: "delivery.md 摘要（sha256:...）",
 	receiptDigest: "receipt.json 摘要（sha256:...）",
-	checkDelivery: "校验受控交付",
+	checkDelivery: "核验交付文件",
 	guardTitle: "写入参数自检（不授权、不写入）",
 	operation: "操作类型",
 	explicitApproval: "模拟已确认",
@@ -447,6 +551,37 @@ const ZH = {
 };
 
 const EN = {
+	review_repair: "Design agent revising report",
+	review_recheck: "Reviewing revised report",
+	review_initial: "Initial findings and original report digest",
+	review_attempted: "One automatic revision attempted",
+	review_unresolved: "Unresolved. Address the findings and submit a new version.",
+	review_repaired: "Revised report passed review",
+
+	review_open: "Independent review",
+	review_submit: "Submit report for review",
+	review_cancel: "Cancel review",
+	review_refresh: "Refresh review",
+	review_ready: "Ready to submit",
+	review_running: "Review in progress",
+	review_pass: "Report review passed",
+	review_revise: "Revision required",
+	review_incomplete: "Evidence incomplete",
+	review_cancelled: "Review cancelled",
+	review_failed: "Review failed",
+	review_unavailable: "Review unavailable",
+	review_stale: "Report or evidence changed",
+	review_notice:
+		"Submitting sends original user messages from this conversation, the complete report and task evidence to the configured independent review model. If revision is required, the design agent revises the report once and resubmits it. No automatic changes to engineering data or approvals. Passing review does not authorize engineering release.",
+	review_preview: "Report preview",
+	review_evidence: "Review evidence",
+	review_location: "Location",
+	review_basis: "Basis",
+	review_difference: "Difference",
+	review_action: "Action",
+	review_error: "Error",
+	review_uncertain: "Uncertain",
+
 	panel: "DesignRail",
 	title: "DesignRail Workbench",
 	subtitle: "Phase R Dual-Plugin · Isolated Tokens · Read-only Recovery & Contract Gate",
@@ -500,6 +635,13 @@ const EN = {
 	directionUnknown: "Staging unverified. Check the project status.",
 	directionDetails: "View staging receipt",
 	stagedDraft: "Exploration draft staged",
+	savedDraft: "Exploratory design saved · Not approved",
+	change_prepare: "Requirement text recorded · Draft pending",
+	change_apply: "Requirement recorded · Confirmation pending",
+	change_revise: "Exploratory design revised · Not approved",
+	change_impact: "Impact checked · Read-only",
+	change_declined: "Change cancelled",
+	change_failed: "Operation incomplete · Check project records",
 	noTasks: "No tasks recorded in this project yet.",
 	noPreviews: "No read-only view artifacts found in this project yet.",
 	persistenceReady: "Persistence ready",
@@ -521,7 +663,7 @@ const EN = {
 	d52SelConditional: "Conditional ranking · No formal handoff",
 	d52SelFormal: "Formal ranking · Handoff allowed",
 	d52SelUnknown: "Selection gate unverified",
-	deliveryTitle: "Controlled Delivery vs. Ordinary JSON Export",
+	deliveryTitle: "Delivery files and export classification",
 	exportOrdinary: "Ordinary JSON export (not controlled report)",
 	exportData: "Design data export (not controlled review report)",
 	exportReviewPair: "Review-pair export (not controlled verdict)",
@@ -534,14 +676,14 @@ const EN = {
 	snapshotSha: "snapshot_sha256 (64 lowercase hex)",
 	schemeSessionId: "Scheme session ID (session-...)",
 	queryReviewEvidence: "Verify Review Evidence (Read-only)",
-	reviewUnverified: "Review unverified (no trusted review executor attached)",
+	reviewUnverified: "Files alone cannot verify independent review",
 	reviewRevise: "Needs revision (controlled review)",
 	reviewInterrupted: "Interrupted (controlled review incomplete)",
 	reviewRejected: "Rejected (path or digest mismatch)",
 	attemptId: "Review attempt ID",
 	reportDigest: "delivery.md digest (sha256:...)",
 	receiptDigest: "receipt.json digest (sha256:...)",
-	checkDelivery: "Verify Controlled Delivery",
+	checkDelivery: "Check delivery files",
 	guardTitle: "Write parameter check only · No approval or write",
 	operation: "Operation",
 	explicitApproval: "Simulate approval",
@@ -675,6 +817,28 @@ const stagedReceipt = z.object({
 		mechanism: z.string().trim().min(1),
 	}),
 });
+
+const changeBase = z.object({
+	ok: z.literal(true),
+	taskId: stagedReceipt.shape.taskId,
+	version: stagedReceipt.shape.version,
+});
+const changeReceipt = z.discriminatedUnion("action", [
+	changeBase.extend({
+		action: z.literal("save"),
+		code: z.literal("saved"),
+		candidateId: z.string().regex(/^candidate-[0-9a-f]{32}$/),
+		revision: z.number().int().positive(),
+		title: z.string().min(1),
+	}),
+	changeBase.extend({ action: z.literal("prepare"), sessionId: stagedReceipt.shape.sessionId }),
+	changeBase.extend({ action: z.literal("apply"), presentationId: z.string().min(1) }),
+	changeBase.extend({ action: z.literal("revise"), revision: z.number().int().positive() }),
+	changeBase.extend({
+		action: z.literal("impact"),
+		impact: z.object({ hypothetical: z.boolean() }),
+	}),
+]);
 
 const decisionBase = z.object({
 	ok: z.literal(true),
@@ -843,6 +1007,199 @@ function AdoptionCard({ record, t, useTheme }) {
 	);
 }
 
+function ReviewTail({ turn, seq, useChat, t, useTheme, reviewSession, reviewReport }) {
+	const latest = useChat(({ timeline }) => {
+		const last = timeline.turnOrder.at(-1);
+		if (last === turn.turn) return "current";
+		return timeline.turnOrder.at(-2) === turn.turn && timeline.turns.get(last)?.status === "open"
+			? "prior"
+			: null;
+	});
+	return latest && turn.status === "closed" && reviewSession
+		? h(ReviewCard, {
+				key: reviewSession + ":" + seq,
+				reviewReport,
+				t,
+				useTheme,
+				prior: latest === "prior",
+			})
+		: null;
+}
+
+function ReviewCard({ reviewReport, t, useTheme, prior }) {
+	const scheme = useTheme((s) => s.active.colorScheme);
+	const [record, setRecord] = React.useState(null);
+	const [expanded, setExpanded] = React.useState(false);
+	const [busy, setBusy] = React.useState(false);
+	const counter = React.useRef(0);
+	const request = React.useCallback(
+		async (action, version) => {
+			const ticket = ++counter.current;
+			if (action !== "inspect") setBusy(true);
+			try {
+				const result = await reviewReport(action, version);
+				if (ticket !== counter.current) return;
+				if (!result?.ok || (!result.value?.ok && result.value?.status === "pass"))
+					throw new Error("review_failed");
+				setRecord(result.value);
+			} catch {
+				if (ticket === counter.current) setRecord({ status: "failed" });
+			} finally {
+				if (ticket === counter.current) setBusy(false);
+			}
+		},
+		[reviewReport],
+	);
+	React.useEffect(() => {
+		void request("inspect");
+		return () => {
+			counter.current++;
+		};
+	}, [request]);
+	React.useEffect(() => {
+		if (record?.status !== "running" || busy) return;
+		const timer = setTimeout(() => void request("inspect"), 1500);
+		return () => clearTimeout(timer);
+	}, [record, busy, request]);
+	if (!record) return null;
+	const { status, version } = record;
+	const running = status === "running";
+	if (prior && !running) return null;
+	const attempted = record.repairAttempted === true || !!record.initialReview;
+	const label =
+		running && (record.phase === "repair" || record.phase === "recheck")
+			? record.phase
+			: status === "pass" && record.initialReview
+				? "repaired"
+				: status;
+	const submit =
+		(!attempted || status === "stale") &&
+		(record.ok || status === "stale") &&
+		version &&
+		record.preview &&
+		["ready", "cancelled", "failed", "incomplete", "revise", "stale"].includes(status);
+	const renderFindings = (findings, testId) =>
+		findings?.length
+			? h(
+					"ol",
+					{ "data-testid": testId },
+					findings.map((finding, i) =>
+						h(
+							"li",
+							{ key: i },
+							h("strong", null, t(finding.kind === "error" ? "review_error" : "review_uncertain")),
+							["location", "basis", "difference", "action"].map((k) =>
+								h("div", { key: k }, h("b", null, t("review_" + k) + " · "), finding[k]),
+							),
+						),
+					),
+				)
+			: null;
+	const button = (id, press) =>
+		h(
+			"button",
+			{
+				type: "button",
+				className: id === "submit" ? CSS.button : CSS.buttonSecondary,
+				disabled: busy,
+				onClick: press,
+				"data-testid": "designrail-review-" + id,
+			},
+			t("review_" + id),
+		);
+	return h(
+		"section",
+		{
+			className: rootClasses(scheme, false, false) + " " + CSS.reviewCard,
+			"data-testid": "designrail-review",
+		},
+		h(
+			"div",
+			{ className: CSS.cardHeader },
+			h(
+				"button",
+				{
+					type: "button",
+					className: CSS.buttonSecondary,
+					"aria-expanded": expanded,
+					"data-testid": "designrail-review-open",
+					onClick: () => setExpanded(!expanded),
+				},
+				t("review_open"),
+			),
+			h(
+				"strong",
+				{
+					role: "status",
+					"data-testid": "designrail-review-status",
+					"data-status": status,
+					"data-phase": running ? record.phase : undefined,
+				},
+				t("review_" + label),
+			),
+			running && version ? button("cancel", () => void request("cancel", version)) : null,
+		),
+		expanded
+			? h(
+					React.Fragment,
+					null,
+					record.preview
+						? h(
+								"details",
+								{ open: true },
+								h("summary", null, t("review_preview")),
+								h("p", null, record.preview),
+							)
+						: null,
+					record.summary ? h("p", null, record.summary) : null,
+					record.error ? h("code", null, record.error) : null,
+					renderFindings(record.findings, "designrail-review-findings"),
+					record.initialReview
+						? h(
+								"details",
+								{ "data-testid": "designrail-review-initial" },
+								h("summary", null, t("review_initial")),
+								h("p", null, record.initialReview.summary),
+								renderFindings(record.initialReview.findings, "designrail-review-initial-findings"),
+								h("code", null, record.initialReview.reportDigest),
+							)
+						: null,
+					attempted && !running && status !== "stale"
+						? h(
+								"p",
+								null,
+								t("review_attempted"),
+								status === "revise" || status === "incomplete"
+									? " · " + t("review_unresolved")
+									: null,
+							)
+						: null,
+					record.reportDigest
+						? h(
+								"details",
+								null,
+								h("summary", null, t("review_evidence")),
+								h("code", null, record.reportDigest),
+								record.attemptId ? h("div", null, record.attemptId) : null,
+								record.evidence?.map((item) =>
+									h("div", { key: item.id }, item.source, " · ", h("code", null, item.sha256)),
+								),
+							)
+						: null,
+					h("p", { className: CSS.subtitle }, t("review_notice")),
+					!running
+						? h(
+								"div",
+								{ className: CSS.controls },
+								submit ? button("submit", () => void request("submit", version)) : null,
+								button("refresh", () => void request("inspect")),
+							)
+						: null,
+				)
+			: null,
+	);
+}
+
 function EngineeringReceipts({ turn, useChat, t, useTheme }) {
 	const results = useChat(
 		(snapshot) =>
@@ -850,7 +1207,9 @@ function EngineeringReceipts({ turn, useChat, t, useTheme }) {
 				const node = snapshot.nodes.get(key);
 				const block = node?.kind === "tool-call" ? node.data.root : null;
 				return block?.kind === "tool-result" &&
-					["design_propose_directions", "design_review_pending"].includes(block.call?.name)
+					["design_propose_directions", "design_review_pending", "design_exploration"].includes(
+						block.call?.name,
+					)
 					? [block]
 					: [];
 			}),
@@ -872,6 +1231,20 @@ function EngineeringReceiptView({ block, t, useTheme }) {
 		value = JSON.parse(block.content[0].text);
 	} catch {
 		return unavailable;
+	}
+	if (block.call.name === "design_exploration") {
+		if (value?.ok === false && value.code === "change_declined") return status("change_declined");
+		if (value?.ok === true && value.action === "inspect") return null;
+		const valid = changeReceipt.safeParse(value);
+		if (!valid.success) return status("change_failed");
+		const record = valid.data;
+		return h(
+			"section",
+			{ className: CSS.directionReceipt, "data-testid": "designrail-change-receipt" },
+			h("strong", null, t(record.action === "save" ? "savedDraft" : "change_" + record.action)),
+			record.action === "save" ? h("div", null, record.title + " · " + record.candidateId) : null,
+			h("code", null, record.taskId + " · v" + record.version),
+		);
 	}
 	if (decision) {
 		if (value?.ok === false && value.code === "decision_declined")
@@ -1186,6 +1559,15 @@ function WorkbenchPage(props) {
 														"span",
 														{ className: CSS.badgeInfo, "data-testid": "designrail-staged" },
 														t("stagedDraft"),
+													)
+												: null,
+											row.workflows?.generation?.mode === "exploratory" &&
+												row.workflows.generation.design_ref &&
+												row.workflows.generation.revision > 0
+												? h(
+														"span",
+														{ className: CSS.badgeInfo, "data-testid": "designrail-saved" },
+														t("savedDraft"),
 													)
 												: null,
 										),
@@ -1884,6 +2266,25 @@ async function apply(ctx) {
 							locale: NS,
 						},
 						BindingNodeView,
+					),
+				),
+				scope.slots.inject("conversation.chat.turnTail", () =>
+					scope.slots.register(
+						{
+							name: "conversation.chat.turnTail",
+							id: "designrail.report-review",
+							locale: NS,
+							inject: (sessionId) => ({
+								reviewSession: sessionId,
+								reviewReport: (action, version) =>
+									scope.remote.designrail.reviewReport({
+										sessionId,
+										action,
+										...(version ? { version } : {}),
+									}),
+							}),
+						},
+						ReviewTail,
 					),
 				),
 				scope.slots.inject("conversation.chat.turnTail", () =>

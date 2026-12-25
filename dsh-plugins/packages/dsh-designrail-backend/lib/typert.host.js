@@ -313,6 +313,31 @@ export function createDesignRailRemoteInfo() {
 						jsonSchema: { type: "object", additionalProperties: true },
 					},
 				},
+				"designrail/reviewReport": {
+					service: "designrail",
+					description: "Inspect, submit or cancel independent report review.",
+					invocation: { kind: "direct" },
+					parameters: [
+						objParam(
+							"designrail/reviewReport",
+							"input",
+							"Current conversation and inspected version.",
+							() =>
+								z.strictObject({
+									sessionId: z.string().min(1),
+									action: z.enum(["inspect", "submit", "cancel"]),
+									version: z.string().optional(),
+								}),
+							{ type: "object", additionalProperties: true },
+						),
+					],
+					result: {
+						mode: "strict",
+						typeSymbol: "dsh-designrail-backend#designrail/reviewReport:result",
+						create: () => jsonRecord,
+						jsonSchema: { type: "object", additionalProperties: true },
+					},
+				},
 				"designrail/inspectDelivery": {
 					service: "designrail",
 					description:
@@ -391,6 +416,11 @@ export const TYPERT = {
 				description: "DesignRail private design-mcp supervisor and engineering contract service.",
 				tags: [],
 				members: [
+					{
+						kind: "method",
+						name: "reviewReport",
+						signature: "@Remote reviewReport(input: ReviewRequest): Promise<ReviewResult>",
+					},
 					{ kind: "method", name: "ping", signature: "@Remote ping(): Promise<PingResult>" },
 					{
 						kind: "method",

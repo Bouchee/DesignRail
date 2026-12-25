@@ -1,7 +1,8 @@
 export const proposalTool = "design_propose_directions";
 export const decisionTool = "design_review_pending";
 
-const allow = [proposalTool, decisionTool];
+export const explorationTool = "design_exploration";
+const allow = [proposalTool, decisionTool, explorationTool];
 
 // Guard dispatch even while the interactive tools are unavailable.
 export function guardEngineeringProfile(ctx) {

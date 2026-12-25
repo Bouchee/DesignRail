@@ -430,3 +430,31 @@
 		border-top: 1px solid var(--dr-border);
 	}
 }
+
+.reviewCard {
+	height: auto;
+	margin-block: var(--dr-space-8);
+	padding: var(--dr-space-12);
+	border: 1px solid var(--dr-border);
+	border-radius: var(--dr-radius-lg);
+	overflow-wrap: anywhere;
+	background: var(--dr-surface);
+}
+.reviewCard p {
+	margin: 0;
+	white-space: pre-wrap;
+}
+.reviewCard summary {
+	cursor: pointer;
+}
+.reviewCard ol {
+	margin: 0;
+	padding-inline-start: 1.4em;
+}
+.reviewCard li + li {
+	margin-top: var(--dr-space-12);
+}
+.reviewCard button:disabled {
+	opacity: 0.6;
+	cursor: wait;
+}

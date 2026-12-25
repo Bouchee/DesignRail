@@ -1,6 +1,7 @@
 import { defineTool } from "@deepseek-ai/dsh-tools";
 import { proposeDirections } from "./directions.js";
-import { decisionTool, proposalTool } from "./engineering-profile.js";
+import { decisionTool, explorationTool, proposalTool } from "./engineering-profile.js";
+import { explore } from "./exploration.js";
 import { reviewPending } from "./pending.js";
 
 const failure = (code) => JSON.stringify({ ok: false, code });
@@ -67,6 +68,12 @@ async function runInteractive(ctx, { agent, host, parent }, signal, execute) {
 	return JSON.stringify(await execute({ inScope, projectPath, prompt, signal, choose }));
 }
 
+const textField = { type: "string", required: true };
+const textList = { type: "array", items: { type: "string" } };
+function records(properties) {
+	return { type: "array", items: { type: "object", additionalProperties: false, properties } };
+}
+
 export function registerEngineeringTools(ctx, controllers, engineeringOnly = false) {
 	function register({ name, description, parameters }, run) {
 		ctx.tools.register(
@@ -100,36 +107,42 @@ export function registerEngineeringTools(ctx, controllers, engineeringOnly = fal
 		{
 			name: proposalTool,
 			description:
-				"Present engineering design directions for the current local project. The user decides whether to record the preview and which direction to stage. Do not repeat a submitted proposal.",
+				"Present engineering design directions for the current local project. The user decides whether to record the preview and which direction to stage. Offer distinct alternatives with assumptions and tradeoffs when feasible. Record available reasoning without inventing missing information. Reuse taskId and version when reconsidering the same task after conditions change.",
 			parameters: {
-				title: { type: "string", required: true },
+				taskId: {
+					type: "string",
+					description:
+						"When re-exploring, use the existing task ID together with its current version.",
+				},
+				version: { type: "number", description: "Required with taskId. Omit both for a new task." },
+				title: textField,
+				known_conditions: records({ statement: textField, source_ref: textField }),
+				assumptions: records({ statement: textField, impact: textField }),
+				open_items: records({ statement: textField, affects: { ...textList, required: true } }),
 				directions: {
-					type: "array",
+					...records({
+						title: textField,
+						mechanism: textField,
+						prerequisites: textList,
+						tradeoffs: textList,
+						limitations: textList,
+						change_conditions: textList,
+						missing_calculations: textList,
+					}),
 					required: true,
-					items: {
-						type: "object",
-						additionalProperties: false,
-						properties: {
-							title: { type: "string", required: true },
-							mechanism: { type: "string", required: true },
-						},
-					},
 				},
 			},
 		},
-		({ title, directions }, context) => {
-			const { projectPath, prompt, choose } = context;
+		(proposal, context) => {
+			const { projectPath, choose } = context;
 			return proposeDirections({
+				...proposal,
 				...context,
-				title,
-				directions,
-				confirmPreview: async () =>
-					(await choose(
-						"preview",
-						"是否在此项目记录探索预览？",
-						JSON.stringify({ projectPath, prompt, title, directions }, null, 2),
-						["取消", "记录预览"],
-					)) === 1,
+				confirmPreview: async (preview) =>
+					(await choose("preview", "是否在此项目记录探索预览？", JSON.stringify(preview, null, 2), [
+						"取消",
+						"记录预览",
+					])) === 1,
 				chooseDirection: ({ taskId, version, digest, summary, directions: rows }) =>
 					choose(
 						"stage",
@@ -157,4 +170,36 @@ export function registerEngineeringTools(ctx, controllers, engineeringOnly = fal
 		({ host, session_id }, context) =>
 			reviewPending({ ...context, host, sessionId: session_id, engineeringOnly }),
 	);
+
+	if (engineeringOnly)
+		register(
+			{
+				name: explorationTool,
+				description:
+					"Continue an existing design task. inspect lists taskId/version and the draft contract. Supply taskId to inspect the staged direction or saved design. Use only the contract structure, never example facts. save records progress on one staged direction. Provide only available fields. A staged receipt is progress, not a complete candidate. Discuss changes before editing. If conditions invalidate the current preview, retire asks the user whether to withdraw ALL its staged directions. Keep history. Use the returned version to update requirements and propose again on the same task. Without a baseline, use proposed functions and intermediate behaviors for design intentions. Do not invent source IDs. prepare records the current user requirement and returns its template. apply submits the filled requirement draft. impact is read-only. revise edits one saved candidate. Use the returned task version. Never invent design data or copy example facts.",
+				parameters: {
+					action: {
+						type: "string",
+						required: true,
+						enum: ["inspect", "save", "prepare", "apply", "impact", "revise", "retire"],
+					},
+					directionId: {
+						type: "string",
+						description:
+							"For save, use the staged direction_id from inspect. Required when multiple directions are staged.",
+					},
+					taskId: { type: "string", description: "Existing task ID. Required except for inspect." },
+					version: {
+						type: "number",
+						description: "Current task version. Required except for inspect.",
+					},
+					payload: {
+						type: "string",
+						description:
+							"JSON text. save or apply: draft object. revise: {candidate_id,expected_revision,revision_input:{kind,reason,edits}}. impact: optional {changes:[...]}. Omit for prepare, retire and inspect. Keep taskId and version outside payload.",
+					},
+				},
+			},
+			explore,
+		);
 }

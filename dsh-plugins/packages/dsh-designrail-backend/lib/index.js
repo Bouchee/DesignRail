@@ -9,6 +9,7 @@ import {
 import { guardEngineeringProfile, restrictEngineeringAgents } from "./engineering-profile.js";
 import { registerEngineeringTools } from "./engineering-tools.js";
 import { truncateUtf8 } from "./redact.js";
+import { ReportReviews } from "./review-service.js";
 import { runMcpWithAudit } from "./supervisor.js";
 import {
 	checkCapabilitiesVersion,
@@ -39,6 +40,49 @@ function extractViewRef(status) {
 	return null;
 }
 
+const reviewFindings = z.array(
+	z.object({
+		kind: z.enum(["error", "uncertain"]),
+		location: z.string(),
+		basis: z.string(),
+		difference: z.string(),
+		action: z.string(),
+	}),
+);
+const reviewRecord = z.strictObject({
+	ok: z.literal(true),
+	status: z.enum([
+		"running",
+		"pass",
+		"revise",
+		"incomplete",
+		"failed",
+		"stale",
+		"unavailable",
+		"cancelled",
+	]),
+	version: z.string().regex(/^[a-f0-9]{64}$/),
+	reportDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+	attemptId: z.string().uuid(),
+	summary: z.string().optional(),
+	findings: reviewFindings.optional(),
+	phase: z.enum(["review", "repair", "recheck"]).optional(),
+	repairAttempted: z.boolean().optional(),
+	initialReview: z
+		.object({
+			reportDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+			summary: z.string(),
+			findings: reviewFindings,
+		})
+		.optional(),
+	evidence: z
+		.array(
+			z.object({ id: z.string(), source: z.string(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }),
+		)
+		.optional(),
+	error: z.string().optional(),
+});
+
 export class DesignRailBackend extends TypertRemoteService {
 	static Config = z.object({ engineeringOnly: z.boolean().optional() });
 
@@ -47,6 +91,43 @@ export class DesignRailBackend extends TypertRemoteService {
 		if (config.engineeringOnly === true) guardEngineeringProfile(ctx);
 		this.host = ctx;
 		this.activeControllers = new Set();
+		if (config.engineeringOnly === true) {
+			let domain;
+			this.reviews = new ReportReviews({
+				resolve: (id) => {
+					const session = ctx.get("sessions")?.get(id);
+					const cwd = ctx.get("workingDirectory");
+					const sandbox = ctx.get("sandboxPolicy");
+					if (
+						!session?.header.cwd ||
+						!cwd ||
+						cwd.host(session) ||
+						!sandbox ||
+						!["workspace-write", "danger-full-access"].includes(sandbox.resolve({ session }).mode)
+					)
+						return null;
+					return { session, projectPath: cwd.get(session), agent: ctx.get("agents")?.get(id) };
+				},
+				records: async () => {
+					domain ??= ctx.get("storageDomain").open({
+						name: "designrail_reviews",
+						version: 1,
+						tables: { reviews: { valueSchema: reviewRecord } },
+					});
+					return (await domain).table("reviews");
+				},
+			});
+			ctx.effect(
+				() => () => {
+					this.reviews.close();
+					return domain?.then(
+						(d) => d.close(),
+						() => {},
+					);
+				},
+				"designrail: close report reviews",
+			);
+		}
 		ctx.inject(
 			["tools", "userQuestions", "workingDirectory", "agents", "sandboxPolicy"],
 			(scope) => {
@@ -171,6 +252,11 @@ export class DesignRailBackend extends TypertRemoteService {
 		} finally {
 			this.activeControllers.delete(controller);
 		}
+	}
+
+	async reviewReport(input) {
+		if (!this.reviews) return { ok: false, status: "unavailable" };
+		return this.reviews.request(input);
 	}
 
 	async inspectDelivery(input) {

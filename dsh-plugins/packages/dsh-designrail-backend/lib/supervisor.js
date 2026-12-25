@@ -183,6 +183,9 @@ export async function runMcpSession(options, fn) {
 			],
 			{
 				cwd: projectReal,
+				env: Object.fromEntries(
+					Object.entries(process.env).filter(([key]) => !key.startsWith("DESIGNRAIL_REVIEW_")),
+				),
 				detached: true,
 				stdio: ["pipe", "pipe", "pipe"],
 			},

@@ -205,3 +205,30 @@ export function validateGuardedWrite(request) {
 	}
 	return { ok: false, code: "invalid_request", message: "Unhandled write operation" };
 }
+
+// Preserve field diagnostics without forwarding raw messages or rejected values.
+export function validationIssues(error) {
+	const semantic = error?.code === "invalid_design";
+	if (!error) return {};
+	let rows = error.issues ?? [error];
+	if (semantic) {
+		try {
+			rows = JSON.parse(error.message);
+		} catch {
+			return {};
+		}
+	}
+	if (!Array.isArray(rows)) return {};
+	const field = semantic || error.reason === "blocked" ? "code" : "rule";
+	const issues = [];
+	for (const row of rows.slice(0, 12)) {
+		if (
+			typeof row?.path === "string" &&
+			/^\/[a-zA-Z0-9_~./-]{0,255}$/.test(row.path) &&
+			typeof row[field] === "string" &&
+			/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/.test(row[field])
+		)
+			issues.push({ path: row.path, [field]: row[field] });
+	}
+	return issues.length ? { issues } : {};
+}

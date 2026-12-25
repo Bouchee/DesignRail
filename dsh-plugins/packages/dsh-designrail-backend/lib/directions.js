@@ -1,4 +1,5 @@
 import { realpathSync, statSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { runMcpSession } from "./supervisor.js";
 import {
 	checkCapabilitiesVersion,
@@ -15,6 +16,11 @@ export async function proposeDirections({
 	projectPath,
 	prompt,
 	title,
+	taskId: existingId,
+	version: expectedVersion,
+	known_conditions = [],
+	assumptions = [],
+	open_items = [],
 	directions,
 	signal,
 	inScope,
@@ -29,24 +35,43 @@ export async function proposeDirections({
 		!directions.every((row) => nonempty(row?.title) && nonempty(row?.mechanism))
 	)
 		return fail("invalid_proposal");
+	const existing = existingId !== undefined || expectedVersion !== undefined;
+	if (
+		existing &&
+		(!TASK_ID_RE.test(existingId) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1)
+	)
+		return fail("invalid_task");
 	const root = realpathSync(projectPath);
 	const initial = statSync(root);
-	const choices = directions.map(({ title, mechanism }) => ({ title, mechanism }));
-	const input = {
+	const input = structuredClone({
 		prompt,
 		title,
-		known_conditions: [],
-		assumptions: [],
-		open_items: [],
-		directions: choices.map((row) => ({
-			...row,
-			prerequisites: [],
-			tradeoffs: [],
-			limitations: [],
-			change_conditions: [],
-			missing_calculations: [],
-		})),
-	};
+		known_conditions,
+		assumptions,
+		open_items,
+		directions: directions.map(
+			({
+				title,
+				mechanism,
+				prerequisites = [],
+				tradeoffs = [],
+				limitations = [],
+				change_conditions = [],
+				missing_calculations = [],
+			}) => ({
+				title,
+				mechanism,
+				prerequisites,
+				tradeoffs,
+				limitations,
+				change_conditions,
+				missing_calculations,
+			}),
+		),
+	});
+	const target = existing
+		? { design_task_id: existingId, expected_task_version: expectedVersion }
+		: {};
 	async function write(operation, args) {
 		signal.throwIfAborted();
 		const current = statSync(root);
@@ -77,13 +102,23 @@ export async function proposeDirections({
 		return value;
 	}
 	signal.throwIfAborted();
-	if ((await confirmPreview({ projectPath: root, prompt, title, directions: choices })) !== true)
+	if ((await confirmPreview(structuredClone({ projectPath: root, ...target, ...input }))) !== true)
 		return fail("preview_declined");
-	const created = await write("scheme_preview", { input });
+	const created = await write("scheme_preview", { input, ...target });
 	if (!created.ok) return created;
 	const { design_task_id: taskId, version, preview_digest: digest, preview } = created;
 	if (
 		!TASK_ID_RE.test(taskId) ||
+		(existing && (taskId !== existingId || version !== expectedVersion + 1)) ||
+		preview?.title !== input.title ||
+		!["known_conditions", "assumptions", "open_items"].every(
+			(key) =>
+				Array.isArray(preview[key]) &&
+				isDeepStrictEqual(
+					preview[key].map(({ item_id, assumption_id, ...content }) => content),
+					input[key],
+				),
+		) ||
 		!Number.isSafeInteger(version) ||
 		version < 1 ||
 		typeof digest !== "string" ||
@@ -96,8 +131,9 @@ export async function proposeDirections({
 			(row, i) =>
 				row.order === i + 1 &&
 				nonempty(row.direction_id) &&
-				row.title === input.directions[i].title &&
-				row.mechanism === input.directions[i].mechanism,
+				Object.entries(input.directions[i]).every(([key, value]) =>
+					isDeepStrictEqual(row[key], value),
+				),
 		)
 	)
 		return fail("invalid_preview");
@@ -110,7 +146,8 @@ export async function proposeDirections({
 		summary: preview.rendered_summary,
 		directions: preview.directions,
 	});
-	if (index === null) return { ...fail("preview_only"), taskId, version };
+	if (index === null)
+		return { ok: true, code: "preview_only", taskId, version, previewDigest: digest };
 	const gate = validateGuardedWrite({
 		operation: "scheme_save_direction",
 		explicitApproval: Number.isInteger(index),
