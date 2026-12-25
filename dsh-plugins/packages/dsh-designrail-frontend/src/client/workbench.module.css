@@ -309,3 +309,124 @@
 	white-space: normal;
 	font-size: 12px;
 }
+
+.adoptionCard {
+	container-type: inline-size;
+	--outcome: var(--dr-warn);
+	--tint: var(--dr-warn-bg);
+	gap: 0;
+	box-sizing: border-box;
+	min-width: 0;
+	width: 100%;
+	height: auto;
+	padding: 18px 20px 0;
+	margin-block: 12px;
+	border: 1px solid var(--dr-border);
+	border-radius: 14px;
+	overflow-wrap: anywhere;
+	line-height: 1.5;
+}
+.adoptionCard[data-verdict="pass"] {
+	--outcome: var(--dr-ok);
+	--tint: var(--dr-ok-bg);
+}
+.adoptionCard[data-verdict="fail"] {
+	--outcome: var(--dr-error);
+	--tint: var(--dr-error-bg);
+}
+.adoptionCard header {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 8px;
+}
+.adoptionCard header span,
+.adoptionCard dt,
+.adoptionCard footer {
+	color: var(--dr-text-muted);
+	font-size: 13px;
+}
+.adoptionCard header strong {
+	display: block;
+	font-size: 19px;
+	font-weight: 650;
+	margin-block-start: 2px;
+}
+.adoptionCard header b {
+	color: var(--outcome);
+	background: var(--tint);
+	border-radius: 8px;
+	padding: 5px 10px;
+	font-size: 14px;
+}
+.adoptionCard dl,
+.adoptionCard dd {
+	margin: 0;
+}
+.adoptionCard .checkValues {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 12px;
+	padding: 14px;
+	border-radius: 10px;
+	background: var(--dr-surface-muted);
+	margin-block: 16px;
+}
+.checkValues div + div {
+	padding-inline-start: 16px;
+	border-inline-start: 1px solid var(--dr-border);
+}
+.checkValues dd {
+	font-size: clamp(17px, 5cqi, 23px);
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+.adoptionCard details dd {
+	font: 12px / 1.6 var(--dr-font-mono);
+	min-width: 0;
+}
+.checkValues div:first-child dd {
+	color: var(--outcome);
+}
+.checkAction {
+	font-size: 15px;
+	font-weight: 500;
+}
+.adoptionCard footer {
+	margin-block: 5px 14px;
+}
+.adoptionCard details {
+	border-top: 1px solid var(--dr-border-muted);
+	padding-block: 12px;
+}
+.adoptionCard summary {
+	cursor: pointer;
+	font-size: 13px;
+	color: var(--dr-text-muted);
+}
+.adoptionCard details dl {
+	margin-top: 10px;
+}
+.adoptionCard details dl > div {
+	padding-block: 4px;
+	display: grid;
+	grid-template-columns: minmax(70px, 26%) 1fr;
+	gap: 10px;
+}
+
+.adoptionCard summary:focus-visible {
+	outline: 2px solid var(--dr-focus-ring);
+	outline-offset: 3px;
+	border-radius: 4px;
+}
+@container (width < 300px) {
+	.adoptionCard .checkValues {
+		grid-template-columns: 1fr;
+	}
+	.checkValues div + div {
+		padding: 10px 0 0;
+		border-inline-start: 0;
+		border-top: 1px solid var(--dr-border);
+	}
+}

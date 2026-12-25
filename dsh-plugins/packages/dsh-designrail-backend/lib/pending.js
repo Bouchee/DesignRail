@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { runMcpSession } from "./supervisor.js";
 import { checkCapabilitiesVersion, SESSION_ID_RE } from "./validation.js";
 import { readViewPages } from "./workflow.js";
@@ -32,8 +33,7 @@ export function formatPresentation(text) {
 }
 
 // Group only references the frozen checks actually cite. The service decides applicability.
-export function adoptionGroups(view, adopted = false) {
-	const groups = new Map();
+function* scopedRows(view, adopted) {
 	for (const check of view.check_report?.candidate_checks ?? []) {
 		const candidate = view.design.schemes.find((c) => c.local_key === check.local_key);
 		if (!candidate) continue;
@@ -45,17 +45,70 @@ export function adoptionGroups(view, adopted = false) {
 					(t) => t.requirement_ref === requirement_ref && t.target_ref === target_ref,
 				);
 				if (bound !== adopted) continue;
-				const candidate_id = candidate.concept_scheme_id;
-				const { conclusion } = row;
-				const key = JSON.stringify([candidate_id, requirement_ref, conclusion]);
-				if (!groups.has(key))
-					groups.set(key, { candidate_id, requirement_ref, conclusion, targets: [] });
-				const { targets } = groups.get(key);
-				if (!targets.includes(target_ref)) targets.push(target_ref);
+				yield { candidate, result, row };
 			}
 		}
 	}
+}
+
+export function adoptionGroups(view, adopted = false) {
+	const groups = new Map();
+	for (const { candidate, result, row } of scopedRows(view, adopted)) {
+		const candidate_id = candidate.concept_scheme_id;
+		const { requirement_ref, target_ref } = result;
+		const { conclusion } = row;
+		const key = JSON.stringify([candidate_id, requirement_ref, conclusion]);
+		if (!groups.has(key))
+			groups.set(key, { candidate_id, requirement_ref, conclusion, targets: [] });
+		const { targets } = groups.get(key);
+		if (!targets.includes(target_ref)) targets.push(target_ref);
+	}
 	return [...groups.values()];
+}
+
+// Only the post-decision projection needs the exact JSON spelling of measured values and limits.
+export function parseAdoptionView(text) {
+	return JSON.parse(text, (key, value, context) => {
+		if (key !== "value" && key !== "limit") return value;
+		return typeof value === "number" ? context.source : null;
+	});
+}
+
+export function adoptionFacts(view, adoption) {
+	const targets = new Map();
+	let facts;
+	for (const { candidate, result, row } of scopedRows(view, true)) {
+		const id = result.target_ref;
+		if (
+			candidate.concept_scheme_id !== adoption.candidate_id ||
+			result.requirement_ref !== adoption.requirement_ref ||
+			row.conclusion !== adoption.conclusion ||
+			!adoption.targets.includes(id)
+		)
+			continue;
+		const criterion = row.mechanical_scope.criterion;
+		const analysis = candidate.analyses.find((a) => a.analysis_id === row.analysis_id);
+		const current = {
+			candidateName: candidate.name,
+			subject: analysis?.subject ?? null,
+			value: row.value ?? null,
+			unit: row.unit ?? null,
+			limit:
+				criterion && Object.hasOwn(criterion, "limit")
+					? criterion.limit
+					: (criterion?.value ?? null),
+			limitUnit:
+				criterion && Object.hasOwn(criterion, "unit") ? criterion.unit : (row.unit ?? null),
+			direction: ["min", "max"].includes(criterion?.direction) ? criterion.direction : null,
+			verdict: ["pass", "fail"].includes(row.status) ? row.status : null,
+		};
+		if (facts && !isDeepStrictEqual(facts, current)) return null;
+		if (targets.has(id) && targets.get(id) !== result.status) return null;
+		facts = current;
+		targets.set(id, result.status);
+	}
+	if (!facts || targets.size !== adoption.targets.length) return null;
+	return { ...facts, targets: adoption.targets.map((id) => ({ id, status: targets.get(id) })) };
 }
 
 async function decide(host, state, view, detail, choose, engineeringOnly) {
@@ -226,7 +279,7 @@ export async function reviewPending({
 		sessionId = listed.ids[i - 1];
 		if (!sessionId) return fail("decision_declined");
 	}
-	const readFrozen = () =>
+	const readFrozen = (parse = JSON.parse) =>
 		run(async (callTool) => {
 			const state = await status(callTool, sessionId);
 			if (!state) return fail("no_pending_decision");
@@ -234,7 +287,7 @@ export async function reviewPending({
 			const page = await readViewPages(callTool, host, { sessionId, ...ref });
 			if (!page.ok || createHash("sha256").update(page.text).digest("hex") !== ref.sha256)
 				return fail("invalid_presentation");
-			const view = JSON.parse(page.text);
+			const view = parse(page.text);
 			if (
 				host === "requirements"
 					? !state.presentation_id || view.presentation_id !== state.presentation_id
@@ -282,7 +335,7 @@ export async function reviewPending({
 			return fail(data?.error?.code ?? posted.code ?? "decision_failed");
 		if (!confirmed || data.session_id !== sessionId || data.revision !== state.revision + 1)
 			return fail("unverified_decision");
-		const next = await readFrozen();
+		const next = await readFrozen(parseAdoptionView);
 		if (
 			!next.ok ||
 			next.state.revision !== data.revision ||
@@ -290,14 +343,8 @@ export async function reviewPending({
 			next.view.presentation_digest === view.presentation_digest
 		)
 			return fail("unverified_decision");
-		const matched = adoptionGroups(next.view, true).some(
-			(row) =>
-				row.candidate_id === adoption.candidate_id &&
-				row.requirement_ref === adoption.requirement_ref &&
-				row.conclusion === adoption.conclusion &&
-				adoption.targets.every((t) => row.targets.includes(t)),
-		);
-		if (!matched) return fail("unverified_decision");
+		const facts = adoptionFacts(next.view, adoption);
+		if (!facts) return fail("unverified_decision");
 		return {
 			ok: true,
 			code: "adopted",
@@ -306,6 +353,7 @@ export async function reviewPending({
 			action,
 			revision: data.revision,
 			presentationDigest: next.view.presentation_digest,
+			facts,
 			eligibility: next.view.design.candidate_eligibility.find(
 				(c) => c.concept_scheme_id === adoption.candidate_id,
 			)?.status,

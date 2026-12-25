@@ -9,3 +9,5 @@ The direction tool card reads only its own completed DSH tool result. A validate
 Render design_review_pending outcomes from the matching turn. Require the recorded action, host, session and digest. Distinguish submitting a review from receiving its verdict. Conditional choices do not authorize formal release. No trusted review executor is configured.
 
 For specialist adoption display the recorded candidate, requirement, targets, conclusion, revision, updated presentation digest and the service's candidate eligibility. Keep blocked and unknown states visible. The digest identifies a new presentation, not a signed delivery or a selection authorization.
+
+The adoption card summarizes only the recorded specialist facts and eligibility. Keep raw numbers and identifiers in expandable trace details. Do not derive a verdict from rounded values, map subject names to physical rules, or conflate a tool result with authorization. Keep missing facts visibly unknown.

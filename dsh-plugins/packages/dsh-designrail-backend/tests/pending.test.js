@@ -4,7 +4,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { adoptionGroups, formatPresentation, reviewPending } from "../lib/pending.js";
+import {
+	adoptionFacts,
+	adoptionGroups,
+	formatPresentation,
+	parseAdoptionView,
+	reviewPending,
+} from "../lib/pending.js";
 
 // Stop the distribution's real protocol replay immediately before the requested decision.
 function fixture(t, host) {
@@ -166,4 +172,68 @@ test("specialist targets stay with their candidate, requirement and conclusion",
 	});
 	assert.deepEqual(adoptionGroups(view), [group("r1", "y", "z"), group("r2", "x")]);
 	assert.deepEqual(adoptionGroups(view, true), [group("r1", "x")]);
+});
+
+test("adoption returns only bound source values and distinguishes verdict from target status", () => {
+	const adoption = {
+		candidate_id: "c",
+		requirement_ref: "r",
+		targets: ["a", "b"],
+		conclusion: "tool:1",
+	};
+	const candidate = {
+		local_key: "k",
+		concept_scheme_id: "c",
+		name: "Pump",
+		analyses: [{ analysis_id: "p", subject: "Pressure" }],
+	};
+	const source = {
+		candidate_key: "k",
+		analysis_id: "p",
+		conclusion: "tool:1",
+		status: "pass",
+		unit: "Pa",
+		mechanical_scope: { criterion: { direction: "min", unit: "kPa", value: 12 } },
+		adopted_targets: adoption.targets.map((target_ref) => ({ target_ref, requirement_ref: "r" })),
+	};
+	const rows = adoption.targets.map((target_ref) => ({
+		target_ref,
+		requirement_ref: "r",
+		status: "unknown",
+		conclusions: [{ ...source, conclusion: "other", status: "fail" }, source],
+	}));
+	const view = {
+		design: { schemes: [candidate] },
+		check_report: { candidate_checks: [{ local_key: "k", requirement_results: rows }] },
+	};
+	const data = parseAdoptionView(
+		JSON.stringify(view)
+			.replaceAll('"unit":"Pa"', '"value":9007199254740993,"unit":"Pa"')
+			.replaceAll('"value":12', '"limit":15.0,"value":12'),
+	);
+	const facts = adoptionFacts(data, adoption);
+	assert.deepEqual(facts, {
+		candidateName: "Pump",
+		subject: "Pressure",
+		value: "9007199254740993",
+		unit: "Pa",
+		limit: "15.0",
+		limitUnit: "kPa",
+		direction: "min",
+		verdict: "pass",
+		targets: [
+			{ id: "a", status: "unknown" },
+			{ id: "b", status: "unknown" },
+		],
+	});
+	const item = data.check_report.candidate_checks[0].requirement_results[1].conclusions[1];
+	item.value = "2";
+	assert.equal(adoptionFacts(data, adoption), null);
+	item.adopted_targets = [];
+	assert.equal(adoptionFacts(data, adoption), null);
+	delete source.mechanical_scope.criterion.unit;
+	const partial = adoptionFacts(parseAdoptionView(JSON.stringify(view)), adoption);
+	assert.equal(partial.limit, "12");
+	assert.equal(partial.limitUnit, "Pa");
+	assert.equal(partial.value, null);
 });

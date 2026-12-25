@@ -345,8 +345,30 @@ const ZH = {
 	projectPath: "项目目录绝对路径",
 	ping: "检查后端连接",
 	recover: "只读恢复项目",
-	decision_adopt: "专项依据已采纳 · 不代表方案通过",
-	decision_presentationDigest: "查看新展示摘要",
+	decision_adopt: "已采纳校核依据，方案尚未批准",
+	decision_presentationDigest: "新展示摘要",
+	checkTitle: "专项校核",
+	checkValue: "计算值",
+	checkLimit: "专项判据",
+	checkMax: "允许上限",
+	checkMin: "要求下限",
+	checkPass: "校核通过",
+	checkFail: "校核未通过",
+	checkUnknown: "校核结论待核实",
+	checkMissing: "未提供",
+	checkTrace: "查看原始数值与依据",
+	checkCandidate: "候选方案",
+	checkTargets: "需求与目标",
+	checkSource: "专项结论引用",
+	checkSession: "会话",
+	check_eligible: "具备优选资格，需另行授权。",
+	check_conditional: "仅可作条件性比较，仍需核实未确认的条件。",
+	check_blocked: "暂不能进入优选。请核对未满足的要求，调整方案后重新校核。",
+	check_unknown: "优选资格待核实，请查看最新方案。",
+	target_satisfied: "满足",
+	target_not_satisfied: "不满足",
+	target_conflict: "证据冲突",
+	target_unknown: "待核实",
 	decision_confirm: "需求基线已确认",
 	decision_review: "已提交方案评审 · 不代表通过",
 	decision_analysis: "已确认用于分析",
@@ -435,8 +457,31 @@ const EN = {
 	projectPath: "Absolute project path",
 	ping: "Ping Backend",
 	recover: "Recover Read-only",
-	decision_adopt: "Specialist evidence adopted · No scheme approval",
-	decision_presentationDigest: "View updated presentation digest",
+	decision_adopt: "Evidence adopted. Scheme not approved.",
+	decision_presentationDigest: "Updated presentation digest",
+	checkTitle: "Specialist check",
+	checkValue: "Calculated value",
+	checkLimit: "Specialist criterion",
+	checkMax: "Maximum allowed",
+	checkMin: "Minimum required",
+	checkPass: "Check passed",
+	checkFail: "Check failed",
+	checkUnknown: "Verdict unverified",
+	checkMissing: "Not provided",
+	checkTrace: "View original values and sources",
+	checkCandidate: "Candidate",
+	checkTargets: "Requirement and targets",
+	checkSource: "Specialist reference",
+	checkSession: "Session",
+	check_eligible: "Eligible for comparison. Separate authorization is required.",
+	check_conditional: "Conditional comparison only. Verify the outstanding conditions.",
+	check_blocked:
+		"Blocked from comparison. Review unmet requirements, revise the design and check again.",
+	check_unknown: "Eligibility unverified. Check the latest scheme.",
+	target_satisfied: "Satisfied",
+	target_not_satisfied: "Not satisfied",
+	target_conflict: "Conflicting evidence",
+	target_unknown: "Unverified",
 	decision_confirm: "Requirements baseline confirmed",
 	decision_review: "Submitted for review · Verdict pending",
 	decision_analysis: "Confirmed for analysis",
@@ -638,21 +683,53 @@ const decisionBase = z.object({
 	receiptDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
 });
 const candidateIds = z.array(z.string().trim().min(1)).min(1);
-const decisionReceipt = z.union([
-	decisionBase.omit({ receiptDigest: true }).extend({
-		code: z.literal("adopted"),
-		host: z.literal("scheme"),
-		action: z.literal("adopt"),
-		revision: z.number().int().positive(),
-		presentationDigest: decisionBase.shape.receiptDigest,
-		eligibility: z.enum(["eligible", "conditional", "blocked"]).catch("unknown"),
-		adoption: z.object({
-			candidate_id: z.string().trim().min(1),
-			requirement_ref: z.string().trim().min(1),
-			conclusion: z.string().trim().min(1),
-			targets: candidateIds.refine((ids) => new Set(ids).size === ids.length),
+const numericText = z
+	.string()
+	.regex(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/)
+	.nullable();
+const specialistFacts = z.object({
+	candidateName: z.string().trim().min(1),
+	subject: z.string().nullable(),
+	value: numericText,
+	unit: z.string().nullable(),
+	limit: numericText,
+	limitUnit: z.string().nullable().optional(),
+	direction: z.enum(["min", "max"]).nullable(),
+	verdict: z.enum(["pass", "fail"]).nullable(),
+	targets: z.array(
+		z.object({
+			id: z.string(),
+			status: z.enum(["satisfied", "not_satisfied", "conflict"]).catch("unknown"),
 		}),
-	}),
+	),
+});
+const decisionReceipt = z.union([
+	decisionBase
+		.omit({ receiptDigest: true })
+		.extend({
+			code: z.literal("adopted"),
+			facts: specialistFacts.nullish(),
+			host: z.literal("scheme"),
+			action: z.literal("adopt"),
+			revision: z.number().int().positive(),
+			presentationDigest: decisionBase.shape.receiptDigest,
+			eligibility: z.enum(["eligible", "conditional", "blocked"]).catch("unknown"),
+			adoption: z.object({
+				candidate_id: z.string().trim().min(1),
+				requirement_ref: z.string().trim().min(1),
+				conclusion: z.string().trim().min(1),
+				targets: candidateIds.refine((ids) => new Set(ids).size === ids.length),
+			}),
+		})
+		.refine(({ facts, adoption }) => {
+			if (!facts) return true;
+			const ids = new Set(facts.targets.map((t) => t.id));
+			return (
+				ids.size === facts.targets.length &&
+				ids.size === adoption.targets.length &&
+				adoption.targets.every((id) => ids.has(id))
+			);
+		}),
 	decisionBase.extend({ host: z.literal("requirements"), action: z.literal("confirm") }),
 	decisionBase.extend({
 		host: z.literal("scheme"),
@@ -678,7 +755,95 @@ const decisionReceipt = z.union([
 	}),
 ]);
 
-function EngineeringReceipts({ turn, useChat, t }) {
+// Never round the bound or obscure which side of it the original value is on.
+function displayValue(text, limit) {
+	if (text == null || text.length <= 7) return text;
+	const n = Number(text);
+	if (!Number.isFinite(n) || n === 0 || Math.abs(n) > Number.MAX_SAFE_INTEGER) return text;
+	const rounded = Number(Math.abs(n) < 0.01 ? n.toPrecision(3) : n.toFixed(3));
+	if (
+		limit != null &&
+		(Math.sign(n - Number(limit)) !== Math.sign(rounded - Number(limit)) || n === Number(limit))
+	)
+		return text;
+	if (rounded === n) return text;
+	return "≈ " + String(rounded);
+}
+
+function AdoptionCard({ record, t, useTheme }) {
+	const { adoption, eligibility, revision, sessionId, presentationDigest, facts } = record;
+	const scheme = useTheme((s) => s.active.colorScheme);
+	const limit = facts?.limit;
+	const value = displayValue(facts?.value, limit);
+	const label =
+		facts?.direction === "max"
+			? "checkMax"
+			: facts?.direction === "min"
+				? "checkMin"
+				: "checkLimit";
+	const measure = (n, unit) =>
+		n == null ? t("checkMissing") : [n, unit].filter(Boolean).join(" ");
+	const direction = facts?.direction === "max" ? "≤ " : facts?.direction === "min" ? "≥ " : "";
+	const verdict = facts?.verdict;
+	const metric = (title, n) => h("div", null, h("dt", null, t(title)), h("dd", null, n));
+	const trace = (key, v) => h("div", null, h("dt", null, t(key)), h("dd", null, v));
+	const targetRows = adoption.targets.map((id) => {
+		const status = facts?.targets.find((x) => x.id === id)?.status ?? "unknown";
+		return h("div", { key: id }, id, " · ", t("target_" + status));
+	});
+	return h(
+		"section",
+		{
+			className: rootClasses(scheme, false, false) + " " + CSS.adoptionCard,
+			"data-testid": "designrail-decision-receipt",
+			"data-verdict": verdict ?? "unknown",
+		},
+		h(
+			"header",
+			null,
+			h(
+				"div",
+				null,
+				h("span", null, facts?.subject || t("checkTitle")),
+				h("strong", null, facts?.candidateName || t("checkMissing")),
+			),
+			h(
+				"b",
+				null,
+				t(verdict === "pass" ? "checkPass" : verdict === "fail" ? "checkFail" : "checkUnknown"),
+			),
+		),
+		h(
+			"dl",
+			{ className: CSS.checkValues },
+			metric("checkValue", measure(value, facts?.unit)),
+			metric(label, (limit == null ? "" : direction) + measure(limit, facts?.limitUnit)),
+		),
+		h("div", { className: CSS.checkAction }, t("check_" + eligibility)),
+		h("footer", null, t("decision_adopt"), " · v", revision),
+		h(
+			"details",
+			null,
+			h("summary", null, t("checkTrace")),
+			h(
+				"dl",
+				null,
+				trace("checkValue", measure(facts?.value, facts?.unit)),
+				trace(
+					"checkLimit",
+					(facts?.limit == null ? "" : direction) + measure(facts?.limit, facts?.limitUnit),
+				),
+				trace("checkTargets", h(React.Fragment, null, adoption.requirement_ref, targetRows)),
+				trace("checkCandidate", adoption.candidate_id),
+				trace("checkSource", adoption.conclusion),
+				trace("checkSession", sessionId),
+				trace("decision_presentationDigest", presentationDigest),
+			),
+		),
+	);
+}
+
+function EngineeringReceipts({ turn, useChat, t, useTheme }) {
 	const results = useChat(
 		(snapshot) =>
 			snapshot.locations.getTurn(turn.turn).flatMap((key) => {
@@ -692,11 +857,11 @@ function EngineeringReceipts({ turn, useChat, t }) {
 		(a, b) => a.length === b.length && a.every((item, i) => item === b[i]),
 	);
 	return results.length
-		? results.map((block) => h(EngineeringReceiptView, { block, t, key: block.callId }))
+		? results.map((block) => h(EngineeringReceiptView, { block, t, useTheme, key: block.callId }))
 		: null;
 }
 
-function EngineeringReceiptView({ block, t }) {
+function EngineeringReceiptView({ block, t, useTheme }) {
 	const status = (key) => h("span", null, t(key));
 	const decision = block.call.name === "design_review_pending";
 	const unavailable = status(decision ? "decision_unknown" : "directionUnknown");
@@ -713,29 +878,13 @@ function EngineeringReceiptView({ block, t }) {
 			return status("decision_declined");
 		const result = decisionReceipt.safeParse(value);
 		if (!result.success) return unavailable;
-		const {
-			action,
-			sessionId,
-			scope,
-			candidateIds,
-			receiptDigest,
-			adoption,
-			revision,
-			presentationDigest,
-		} = result.data;
+		if (result.data.action === "adopt")
+			return h(AdoptionCard, { record: result.data, t, useTheme });
+		const { action, sessionId, scope, candidateIds, receiptDigest } = result.data;
 		return h(
 			"section",
 			{ className: CSS.directionReceipt, "data-testid": "designrail-decision-receipt" },
 			h("strong", null, t("decision_" + action)),
-			adoption
-				? h(
-						"div",
-						null,
-						h("div", null, "v" + revision + " · " + adoption.candidate_id),
-						h("div", null, t("d52Elig_" + result.data.eligibility)),
-						h("div", null, adoption.requirement_ref + " → " + adoption.targets.join(" · ")),
-					)
-				: null,
 			scope ? h("div", null, t("decision_" + scope)) : null,
 			candidateIds?.length ? h("div", null, candidateIds.join(" · ")) : null,
 			h("code", null, sessionId),
@@ -745,16 +894,9 @@ function EngineeringReceiptView({ block, t }) {
 				h(
 					"summary",
 					null,
-					t(
-						adoption
-							? "decision_presentationDigest"
-							: action === "policy"
-								? "decision_evaluationDigest"
-								: "decision_receiptDigest",
-					),
+					t(action === "policy" ? "decision_evaluationDigest" : "decision_receiptDigest"),
 				),
-				adoption ? h("div", null, adoption.conclusion) : null,
-				h("code", null, presentationDigest ?? receiptDigest),
+				h("code", null, receiptDigest),
 			),
 		);
 	}
