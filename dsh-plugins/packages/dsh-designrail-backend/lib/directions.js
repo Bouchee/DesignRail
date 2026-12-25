@@ -187,6 +187,7 @@ export async function proposeDirections({
 		taskId,
 		version: saved.version,
 		sessionId,
+		previewDigest: digest,
 		stagedDigest: saved.staged_digest,
 		selected: { index, directionId: row.direction_id, title: row.title, mechanism: row.mechanism },
 	};

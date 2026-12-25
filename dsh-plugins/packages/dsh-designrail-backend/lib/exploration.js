@@ -1,6 +1,6 @@
 import { realpathSync, statSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { requirementSummary, runChange } from "./changes.js";
+import { pendingBinding, requirementSummary, runChange } from "./changes.js";
 import { runMcpSession } from "./supervisor.js";
 import { checkCapabilitiesVersion, TASK_ID_RE, validationIssues } from "./validation.js";
 import { readViewPages } from "./workflow.js";
@@ -14,43 +14,46 @@ const labels = {
 	revise: "修订探索方案",
 };
 
-async function readGeneration(call, generation, includeDraft) {
-	if (generation?.mode !== "exploratory") return {};
-	const read = async (ref) => {
-		const view = await readViewPages(call, "scheme", {
-			sessionId: generation.session_id,
-			path: ref.path,
-			sha256: ref.sha256,
-		});
-		if (!view.ok) throw new Error("generation_read_failed");
-		return JSON.parse(view.text);
-	};
-	const state = await read(generation.snapshot_ref);
-	const staged = [];
-	if (state.staged_ref) {
-		const parts = await read(state.staged_ref);
-		for (const row of Object.values(parts.directions)) {
-			const { select_index, direction_id, title, mechanism, preview_digest, staged_digest } = row;
-			staged.push({
+function stagedSummary(task) {
+	if (task.workflows?.generation?.mode !== "exploratory") return [];
+	return (
+		task.staged_directions?.map(
+			({ select_index, direction_id, title, mechanism, preview_digest, staged_digest }) => ({
 				select_index,
 				direction_id,
 				title,
 				mechanism,
 				preview_digest,
 				staged_digest,
-				...(includeDraft ? { missing: row.missing, draft: await read(row.draft_ref) } : {}),
+			}),
+		) ?? []
+	);
+}
+
+async function requirements(call, sessionId, detail) {
+	if (sessionId) {
+		const response = await call("requirements_status", {
+			session_id: sessionId,
+		});
+		const status = response.structuredContent;
+		if (response.isError || !status?.ok || status.session_id !== sessionId)
+			return "requirements_status_failed";
+		const ref = status.presentation_ref;
+		if (ref) {
+			const view = await readViewPages(call, "requirements", {
+				sessionId,
+				path: ref.path,
+				sha256: ref.sha256,
 			});
+			if (!view.ok) return "requirements_read_failed";
+			Object.assign(detail, requirementSummary(JSON.parse(view.text)));
 		}
 	}
-	return {
-		staged,
-		...(includeDraft && state.design_ref ? { design: await read(state.design_ref) } : {}),
-	};
 }
 
 export async function explore(
 	{ action, taskId, version, payload, directionId },
-	{ projectPath, signal, inScope, prompt, choose },
+	{ projectPath, signal, inScope, prompt, choose, session: dshSession },
 ) {
 	const root = realpathSync(projectPath);
 	const before = statSync(root);
@@ -103,7 +106,8 @@ export async function explore(
 		});
 		return value;
 	}
-	const saveArgs = (direction) => ({
+	const saveArgs = (direction, binding) => ({
+		continuation_digest: binding.continuation_digest,
 		design_task_id: taskId,
 		expected_task_version: version,
 		preview_digest: direction.preview_digest,
@@ -113,8 +117,11 @@ export async function explore(
 		draft: input,
 	});
 	const info = await session(async (call) => {
-		const review = action === "inspect" && taskId !== undefined;
-		const list = await call("scheme_tasks", review ? { design_task_id: taskId } : {});
+		const review = taskId !== undefined;
+		const list = await call(
+			"scheme_tasks",
+			review ? { design_task_id: taskId, include_history: action === "inspect" } : {},
+		);
 		const body = list.structuredContent;
 		if (list.isError || !body?.ok || !Array.isArray(body.tasks)) return fail("tasks_unavailable");
 		const tasks = body.tasks.map((t) => ({
@@ -127,57 +134,77 @@ export async function explore(
 						preview_summary: t.preview_summary,
 						preview_digest: t.preview_digest,
 						preview_status: t.preview_status,
+						current_basis: t.current_basis,
 					}
 				: {}),
 		}));
-		const workflows = body.tasks.find((t) => t.design_task_id === taskId)?.workflows;
+		const task = body.tasks.find((t) => t.design_task_id === taskId);
+		const workflows = task?.workflows;
 		const generation = workflows?.generation;
+		if (task?.error || (task?.preview_digest && !Array.isArray(task.staged_directions)))
+			return fail("task_unavailable");
 		if (action === "inspect") {
 			if (taskId !== undefined && !tasks.some((t) => t.taskId === taskId))
 				return fail("unknown_task");
-			const detail = await readGeneration(call, generation, true);
-			const sessionId = workflows?.requirements?.session_id;
-			if (sessionId) {
-				const response = await call("requirements_status", { session_id: sessionId });
-				const status = response.structuredContent;
-				if (response.isError || !status?.ok || status.session_id !== sessionId)
-					return fail("requirements_status_failed");
-				const ref = status.presentation_ref;
-				if (ref) {
-					const view = await readViewPages(call, "requirements", {
-						sessionId,
-						path: ref.path,
-						sha256: ref.sha256,
+			const detail = {};
+			if (generation?.mode === "exploratory") {
+				detail.staged = task.staged_directions ?? [];
+				if (generation.design_ref) {
+					const view = await readViewPages(call, "scheme", {
+						sessionId: generation.session_id,
+						path: generation.design_ref.path,
+						sha256: generation.design_ref.sha256,
 					});
-					if (!view.ok) return fail("requirements_read_failed");
-					Object.assign(detail, requirementSummary(JSON.parse(view.text)));
+					if (!view.ok) return fail("generation_read_failed");
+					detail.design = JSON.parse(view.text);
 				}
 			}
-
-			const contract = await call("scheme_draft_contract", { mode: "exploratory" });
+			if (task) {
+				detail.preview_input = task.preview_input;
+				detail.preview_history = task.preview_history;
+				detail.decision = task.decision;
+				detail.retired_directions = task.retired_directions;
+				detail.user_inputs = task.user_inputs;
+				for (const entry of detail.staged ?? []) {
+					const link = task.direction_bases?.[entry.direction_id];
+					if (!link || link.staged_digest !== entry.staged_digest || !entry.draft)
+						return fail("stale_preview");
+					entry.basis = link.basis;
+					entry.basis_changed = link.changed;
+				}
+			}
+			const issue = await requirements(call, workflows?.requirements?.session_id, detail);
+			if (issue) return fail(issue);
+			const contract = await call("scheme_draft_contract", {
+				mode: "exploratory",
+			});
 			if (contract.isError || !contract.structuredContent?.ok) return fail("contract_unavailable");
-			return { ok: true, action, tasks, ...detail, contract: contract.structuredContent };
+			return {
+				ok: true,
+				action,
+				tasks,
+				...detail,
+				contract: contract.structuredContent,
+			};
 		}
 		const row = tasks.find((t) => t.taskId === taskId && t.version === version);
 		if (!row) return fail("stale_task");
+		if (task.pending_operation) return fail("operation_pending");
 		if (action !== "impact" && body.persistence_ready !== true)
 			return fail("persistence_unavailable");
-		// Binding or changing requirements invalidates the frozen source of a staged direction.
 		if (action === "prepare" || action === "apply") {
-			const { staged } = await readGeneration(call, generation, false);
-			if (staged?.length)
-				return {
-					...fail("complete_staged_direction_before_requirement_change"),
-					staged,
-					options: [
-						"Discuss without writing",
-						"Complete the staged directions",
-						"Use retire with explicit approval to withdraw all staged directions before changing requirements",
-					],
-				};
+			const staged = stagedSummary(task);
+			if (staged?.length) {
+				if (
+					!row.current_basis ||
+					staged.some((d) => !task.direction_bases?.[d.direction_id]?.continuation_digest)
+				)
+					return fail("continuation_unavailable");
+				row.staged = staged;
+			}
 		}
 		if (action === "save" || action === "retire") {
-			const { staged } = await readGeneration(call, generation, false);
+			const staged = stagedSummary(task);
 			if (!staged?.length) return fail("no_staged_direction");
 			if (action === "retire") {
 				if (
@@ -194,10 +221,23 @@ export async function explore(
 			row.direction =
 				directionId === undefined ? staged[0] : staged.find((d) => d.direction_id === directionId);
 			if (!row.direction) return fail("unknown_direction");
-			const checked = await call("scheme_check_direction", saveArgs(row.direction));
+			row.binding = task.direction_bases?.[row.direction.direction_id];
+			if (
+				!row.binding?.continuation_digest ||
+				row.binding.staged_digest !== row.direction.staged_digest
+			)
+				return fail("stale_preview");
+			if (row.binding.changed) {
+				const issue = await requirements(call, workflows?.requirements?.session_id, row);
+				if (issue) return fail(issue);
+			}
+			const checked = await call("scheme_check_direction", saveArgs(row.direction, row.binding));
 			const check = checked.structuredContent;
 			if (checked.isError || !check?.ok)
-				return { ...fail(check?.error?.code ?? "check_failed"), ...validationIssues(check?.error) };
+				return {
+					...fail(check?.error?.code ?? "check_failed"),
+					...validationIssues(check?.error),
+				};
 			if (
 				check.design_task_id !== taskId ||
 				check.version !== version ||
@@ -230,15 +270,31 @@ export async function explore(
 			row.partial = check.partial;
 			row.missing = check.missing;
 		}
-		return { ok: true, row };
+		const recovery =
+			action === "prepare" && !workflows?.requirements && dshSession
+				? pendingBinding(await dshSession.readEvents(), taskId, body.project_identity?.project_id)
+				: undefined;
+		if (recovery)
+			row.pending_binding = {
+				sessionId: recovery.sessionId,
+				segments: recovery.context.segments,
+			};
+		return { ok: true, row, recovery };
 	});
 	if (!info.ok || action === "inspect" || info.unchanged) return info;
 	if (action !== "impact") {
 		if (!Object.hasOwn(labels, action)) return fail("invalid_action");
-		const label = action === "save" && info.row.partial ? "暂存本次修改" : labels[action];
+		const label = info.recovery
+			? "仅补关联上次已记录的需求原文"
+			: action === "save" && info.row.partial
+				? "暂存本次修改"
+				: labels[action];
 		const detail = JSON.stringify({ project: root, ...info.row, prompt, input }, null, 2);
+		const question = info.row.binding?.changed
+			? `需求依据已变化。是否按显示的新条件继续这一方向并${label}？原预览保留，其他方向不变。`
+			: `${label}？`;
 		if (
-			(await choose("exploration", `${label}？仅限探索，不作正式确认。`, detail, [
+			(await choose("exploration", `${question}仅限探索，不作正式确认。`, detail, [
 				"取消",
 				label,
 			])) !== 1
@@ -257,15 +313,17 @@ export async function explore(
 			draft: input,
 			revision: input,
 			hypothesis: input,
+			recovery: info.recovery,
+			expectedBasis: info.row.current_basis,
 		});
 		return { ...result, action };
 	}
 	return session(async (call) => {
-		const snapshot = await call("scheme_tasks");
+		const snapshot = await call("scheme_tasks", { design_task_id: taskId });
 		const current = snapshot.structuredContent?.tasks?.find((t) => t.design_task_id === taskId);
 		if (snapshot.isError || !snapshot.structuredContent?.ok || current?.version !== version)
 			return fail("stale_task");
-		const { staged } = await readGeneration(call, current.workflows.generation, false);
+		const staged = stagedSummary(current);
 		if (!active()) return fail("session_changed");
 		if (action === "retire") {
 			if (!isDeepStrictEqual(staged, info.row.staged)) return fail("stale_preview");
@@ -298,10 +356,15 @@ export async function explore(
 		}
 		const row = info.row.direction;
 		if (!staged?.some((s) => isDeepStrictEqual(s, row))) return fail("stale_preview");
-		const reply = await call("scheme_save_direction", saveArgs(row));
+		if (!isDeepStrictEqual(current.direction_bases?.[row.direction_id], info.row.binding))
+			return fail("stale_preview_source");
+		const reply = await call("scheme_save_direction", saveArgs(row, info.row.binding));
 		const data = reply.structuredContent;
 		if (reply.isError || !data?.ok)
-			return { ...fail(data?.error?.code ?? "save_failed"), ...validationIssues(data?.error) };
+			return {
+				...fail(data?.error?.code ?? "save_failed"),
+				...validationIssues(data?.error),
+			};
 		if (data.staged) {
 			const part = data.staged_directions?.find((d) => d.direction_id === row.direction_id);
 			if (

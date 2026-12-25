@@ -47,7 +47,10 @@ test("declining the preview leaves no project files even with forged approval fi
 
 test("declining the frozen decision keeps only the already approved preview", async (t) => {
 	const input = project(t);
-	const result = await proposeDirections({ ...input, chooseDirection: async () => null });
+	const result = await proposeDirections({
+		...input,
+		chooseDirection: async () => null,
+	});
 	assert.equal(result.code, "preview_only");
 	const snapshot = await recover(input.projectPath);
 	assert.equal(snapshot.tasks.tasks[0].version, result.version);
@@ -132,11 +135,16 @@ test("a staged direction requires approval and a single candidate before it beco
 	assert.equal(info.tasks[0].taskId, taskId);
 	assert.equal(info.staged[0].title, "带轮");
 	for (const action of ["prepare", "apply"]) {
-		const blocked = await explore(
-			{ action, taskId, version, ...(action === "apply" ? { payload: "{}" } : {}) },
-			{ ...context, choose: async () => assert.fail() },
+		const declined = await explore(
+			{
+				action,
+				taskId,
+				version,
+				...(action === "apply" ? { payload: "{}" } : {}),
+			},
+			{ ...context, choose: async () => null },
 		);
-		assert.equal(blocked.code, "complete_staged_direction_before_requirement_change");
+		assert.equal(declined.code, "change_declined");
 	}
 	const request = {
 		taskId,
@@ -193,7 +201,10 @@ test("a staged direction requires approval and a single candidate before it beco
 
 test("field diagnostics drop raw messages, values and invalid paths", async () => {
 	const { validationIssues } = await import("../lib/validation.js");
-	const issue = { path: "/analyses/0/evidence/0/conditions", rule: "VAL_REQUIRED_FIELD_MISSING" };
+	const issue = {
+		path: "/analyses/0/evidence/0/conditions",
+		rule: "VAL_REQUIRED_FIELD_MISSING",
+	};
 	assert.deepEqual(
 		validationIssues({
 			code: "invalid_stage",

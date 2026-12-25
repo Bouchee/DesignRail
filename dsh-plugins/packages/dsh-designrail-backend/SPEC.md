@@ -42,7 +42,7 @@ For invalid_design, return only structured issue codes and field paths from a va
 
 An applied requirement is pending confirmation. When the task has no saved design, return its identifiers and mark impact unavailable. Read requirement statements from the current verified presentation on inspect.
 
-Discuss new conditions without changing records. While drafts are active, preparing or applying requirements would invalidate their frozen source. Complete the chosen work or offer retirement. The retire action lists all active drafts of the preview. It requires an explicit decision on the current project, version and complete list. Keep the historical drafts. After retirement, new user input can be recorded and a new preview can use the same task ID with the updated version. Never discard a staged choice automatically.
+Discuss new conditions without changing records. Approved changes to requirements preserve the original drafts. Read staged directions and their digests from the scoped scheme_tasks result. Recheck the selected draft against the current basis before continuing. The retire action lists all active drafts of the preview. It requires an explicit decision on the current project, version and complete list. Keep the historical drafts. After retirement, a replacement preview can use the same task ID with the updated version. Never discard a staged choice automatically.
 
 For invalid_arguments, expose only validated path and rule pairs. Handle both the single requirement diagnostic and the list returned for scheme drafts.
 
@@ -81,3 +81,10 @@ Disable tools during the correction and require a complete new public answer.
 Keep the original public task, project identity and evidence. Reject intervening changes.
 Review the replacement once. Keep the first findings and both report digests.
 Never auto-repair an incomplete, interrupted or failed review. Do not replay a consumed repair on reload.
+
+## 暂存、变更与报告复核
+
+- 记录新条件可与暂存并存。prepare 已完成但绑定失败时，核对同项目、同任务的工具回执，再获批准只补绑定。apply 成功后分析中断只重试 impact。没有可核验的回执时不得声称已恢复。
+- inspect 返回各方向依据与当前需求的差异。继续保存须绑定当前任务版本、原预览、选中方向的原稿和本次需求快照。一个方向的决定不延伸到其他方向。user_input 保留原对象、量、单位和限定语，只供探索使用。
+- impact 在预览和暂存阶段返回 discussion 和空 findings。对已保存候选，只有候选本地设计参数变动且原值可核对时才可将影响限定在该候选。共享工况、来源缺失和冲突需要复核。
+- 独立复核核对工具关联的原预览、其余备选、待确认项、暂存与已保存方向及当前依据。送审期间变化或历史缺失时拒绝沿用此前结果。复核无工程写权限。

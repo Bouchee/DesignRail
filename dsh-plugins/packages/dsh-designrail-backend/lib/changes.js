@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { runMcpSession } from "./supervisor.js";
 import {
 	checkCapabilitiesVersion,
@@ -27,6 +28,39 @@ export function requirementSummary(presentation) {
 	};
 }
 
+// Only DSH tool receipts can resume an interrupted prepare. Never accept a model-supplied session ID.
+export function pendingBinding(events, taskId, projectId) {
+	const calls = new Set();
+	let pending;
+	for (const { type, data } of events) {
+		if (type === "tool/call" && data.name === "design_exploration") calls.add(data.callId);
+		if (
+			type !== "tool/result" ||
+			!calls.delete(data.message.toolCallId) ||
+			data.error ||
+			data.message.isError
+		)
+			continue;
+		let r;
+		try {
+			r = JSON.parse(data.message.content[0].text);
+		} catch {
+			continue;
+		}
+		if (!projectId || r?.projectId !== projectId || r.taskId !== taskId || r.action !== "prepare")
+			continue;
+		if (r.ok) pending = undefined;
+		else if (
+			r.pending === "scheme_task_bind" &&
+			SESSION_ID_RE.test(r.sessionId) &&
+			r.context?.draft_template?.context_id &&
+			r.completed?.includes("requirements_prepare")
+		)
+			pending = { sessionId: r.sessionId, context: r.context };
+	}
+	return pending;
+}
+
 export async function runChange({
 	projectPath,
 	signal,
@@ -38,6 +72,8 @@ export async function runChange({
 	draft,
 	revision,
 	hypothesis,
+	recovery,
+	expectedBasis,
 }) {
 	const result = { ok: false, completed: [], taskId, version };
 	const fail = (code) => ({ ...result, code });
@@ -60,14 +96,17 @@ export async function runChange({
 			if (caps.isError || !checkCapabilitiesVersion(caps.structuredContent).compatible)
 				return fail("capabilities_failed");
 			async function current() {
-				const list = await callTool("scheme_tasks");
+				const list = await callTool("scheme_tasks", task);
 				const body = list.structuredContent;
 				if (list.isError || body?.ok !== true || !Array.isArray(body.tasks)) return;
 				if (action !== "impact" && body.persistence_ready !== true) return;
+				result.projectId = body.project_identity?.project_id;
 				return body.tasks.find((t) => t.design_task_id === taskId && t.version === result.version);
 			}
 			async function call(name, args) {
-				if (!(await current())) {
+				result.pending = name;
+				const latest = await current();
+				if (!latest || latest.pending_operation) {
 					result.code = "stale_task";
 					return;
 				}
@@ -76,7 +115,14 @@ export async function runChange({
 					result.code = "session_changed";
 					return;
 				}
-				result.pending = name;
+				if (
+					name !== "scheme_impact" &&
+					expectedBasis &&
+					!isDeepStrictEqual(expectedBasis, latest.current_basis)
+				) {
+					result.code = "stale_preview_source";
+					return;
+				}
 				const response = await callTool(name, args);
 				const body = response.structuredContent;
 				if (response.isError || !body || body.ok === false) {
@@ -97,53 +143,70 @@ export async function runChange({
 			if (!row) return fail("stale_task");
 			const sid = row.workflows?.requirements?.session_id;
 			if (action === "prepare") {
-				const data = await call("requirements_prepare", {
-					...(sid ? { session_id: sid } : { new_session: true }),
-					message_text: message,
-				});
-				if (!data) return result;
-				if (!SESSION_ID_RE.test(data.session_id) || (sid && sid !== data.session_id))
-					return fail("invalid_session");
-				result.sessionId = data.session_id;
+				if (recovery) {
+					if (
+						sid ||
+						!SESSION_ID_RE.test(recovery.sessionId) ||
+						!recovery.context.draft_template.context_id
+					)
+						return fail("invalid_recovery");
+					result.sessionId = recovery.sessionId;
+					result.context = recovery.context;
+					result.completed.push("requirements_prepare");
+				} else {
+					const data = await call("requirements_prepare", {
+						...(sid ? { session_id: sid } : { new_session: true }),
+						message_text: message,
+					});
+					if (!data) return result;
+					if (!SESSION_ID_RE.test(data.session_id) || (sid && sid !== data.session_id))
+						return fail("invalid_session");
+					result.sessionId = data.session_id;
+					if (!data.draft_template) return fail("missing_draft_context");
+					const {
+						draft_template,
+						operation_example,
+						segments,
+						unprocessed_segment_ids,
+						draft_contract,
+						value_contract,
+					} = data;
+					result.context = {
+						questions: questionSummary(data.questions),
+						draft_template,
+						operation_example,
+						segments,
+						unprocessed_segment_ids,
+						draft_contract,
+						value_contract,
+					};
+				}
 				if (!sid) {
 					const bound = await call("scheme_task_bind", {
 						...task,
-						requirements_session_id: data.session_id,
+						requirements_session_id: result.sessionId,
+						expected_task_version: version,
+						expected_requirements_context_id: result.context.draft_template.context_id,
 					});
 					if (!bound) return result;
 					if (
 						bound.design_task_id !== taskId ||
-						bound.workflows?.requirements?.session_id !== data.session_id ||
+						bound.workflows?.requirements?.session_id !== result.sessionId ||
 						bound.version !== version + 1
 					)
 						return fail("invalid_binding");
 					result.version = bound.version;
 				}
-				if (!data.draft_template) return fail("missing_draft_context");
-				const {
-					draft_template,
-					operation_example,
-					segments,
-					unprocessed_segment_ids,
-					draft_contract,
-					value_contract,
-				} = data;
-				result.context = {
-					questions: questionSummary(data.questions),
-					draft_template,
-					operation_example,
-					segments,
-					unprocessed_segment_ids,
-					draft_contract,
-					value_contract,
-				};
 				return { ...result, ok: true };
 			}
 			if (action === "apply") {
 				if (!SESSION_ID_RE.test(sid) || !draft?.context_id)
 					return fail("invalid_requirements_context");
 				result.sessionId = sid;
-				const applied = await call("requirements_apply", { session_id: sid, draft });
+				const applied = await call("requirements_apply", {
+					session_id: sid,
+					draft,
+				});
 				if (!applied) return result;
 				if (
 					applied.session_id !== sid ||
@@ -153,13 +216,6 @@ export async function runChange({
 					return fail("invalid_presentation");
 				result.presentationId = applied.presentation.presentation_id;
 				Object.assign(result, requirementSummary(applied.presentation));
-				// A staged direction has no scheme against which to evaluate this change.
-				if (!row.workflows?.generation?.design_ref)
-					return {
-						...result,
-						ok: true,
-						impact: { available: false, reason: "missing_generation" },
-					};
 			}
 			if (action === "revise") {
 				const { candidate_id, expected_revision, revision_input } = revision ?? {};
@@ -224,9 +280,53 @@ export async function runChange({
 				!Array.isArray(impact.findings)
 			)
 				return fail("invalid_impact");
+			if (!row.workflows?.generation?.design_ref && action !== "revise") {
+				if (
+					impact.impact !== "discussion" ||
+					!["preview", "staged"].includes(impact.scope) ||
+					impact.findings.length ||
+					!impact.preview_digest ||
+					impact.preview_digest !== row.preview_digest ||
+					!Array.isArray(impact.direction_ids) ||
+					!Array.isArray(impact.limitations)
+				)
+					return fail("invalid_impact");
+				const {
+					scope,
+					preview_digest,
+					direction_ids,
+					staged_direction_ids,
+					open_items,
+					known_conditions,
+					assumptions,
+					directions,
+					changes,
+					proposals,
+					limitations,
+				} = impact;
+				result.impact = {
+					status: impact.impact,
+					conflicts: impact.conflicts,
+					scope,
+					preview_digest,
+					direction_ids,
+					staged_direction_ids,
+					open_items,
+					known_conditions,
+					assumptions,
+					directions,
+					changes,
+					proposals,
+					limitations,
+					hypothetical,
+					findings: [],
+				};
+				return { ...result, ok: true };
+			}
 			result.impact = {
 				hypothetical,
 				confirmation: impact.confirmation,
+				conflicts: impact.conflicts,
 				findings: impact.findings,
 			};
 			return { ...result, ok: true };

@@ -62,7 +62,11 @@ test("only tasks with a verified engineering tool link are sent to review", asyn
 	const proposal = {
 		projectPath,
 		prompt: "比较方向",
-		directions: [{ title: "导板", mechanism: "分流" }],
+		directions: [
+			{ title: "导板", mechanism: "分流" },
+			{ title: "拨轮", mechanism: "间歇推送" },
+		],
+		open_items: [{ statement: "箱宽", affects: ["间隙"] }],
 		signal: new AbortController().signal,
 		inScope: () => true,
 		confirmPreview: async () => true,
@@ -92,11 +96,40 @@ test("only tasks with a verified engineering tool link are sent to review", asyn
 	assert.equal(project.tasks.length, 1);
 	assert.equal(project.tasks[0].taskId, linked.taskId);
 	assert.equal(project.tasks[0].generation.staged, true);
+	assert.equal(project.tasks[0].generation.directions.length, 1);
+	assert.ok(project.tasks[0].generation.directions[0].draft);
+	assert.equal(project.tasks[0].preview.directions[1].title, "拨轮");
+	assert.equal(project.tasks[0].preview.open_items[0].statement, "箱宽");
 	assert.equal(project.tasks[0].scheme_set, null);
 	assert.equal(project.tasks[0].generation.directions[0].title, "导板");
 	assert.equal(project.tasks[0].generation.directions[0].select_index, 1);
 	assert.doesNotMatch(JSON.stringify(result), /private detail|其他任务/);
 	assert.equal((await input(events, projectPath)).version, result.version);
+	events[4].data.message.content = [
+		text(JSON.stringify({ ...linked, previewDigest: other.previewDigest })),
+	];
+	await assert.rejects(input(events, projectPath));
+
+	const fresh = { ...proposal, title: "新任务", chooseDirection: async () => null };
+	const old = await proposeDirections(fresh);
+	assert(old.ok);
+	events[4].data.message.content = [text(JSON.stringify(old))];
+	const initial = await input(events, projectPath);
+	const next = await proposeDirections({
+		...fresh,
+		taskId: old.taskId,
+		version: old.version,
+		title: "改向",
+	});
+	assert(next.ok, next.code);
+	const updated = await input(events, projectPath);
+	assert.notEqual(updated.version, initial.version);
+	const [task] = JSON.parse(updated.evidence.find((e) => e.id === "project").text).tasks;
+	assert.equal(task.preview.title, "改向");
+	assert.deepEqual(
+		task.preview_history.map((p) => p.title),
+		["新任务"],
+	);
 });
 
 test("plugin feedback is never a user instruction or new evidence", async () => {
@@ -133,7 +166,7 @@ test("current impact binds task, snapshots, scheme and candidate revisions and a
 			generation: { revision: 2, snapshot_ref: generation },
 			requirements: {
 				session_id: "session-0123456789abcdef",
-				snapshot_ref: { path: "old", sha256: "old" },
+				snapshot_ref: requirements,
 			},
 		},
 	};
@@ -144,23 +177,36 @@ test("current impact binds task, snapshots, scheme and candidate revisions and a
 		analysis_id: "a",
 		status: "review_required",
 		reason: "需复核",
+		changed_refs: ["parameter:mass"],
+		missing_basis: ["核对范围"],
 	};
 	const impact = {
 		design_task_id: "t",
 		hypothetical: false,
 		scheme_revision: 2,
+		conflicts: [],
 		snapshots: { generation, requirements },
 		findings: [{ ...finding, debug: "private" }],
 	};
 	assert.deepEqual(currentImpact(row, schemes, impact), {
 		hypothetical: false,
 		scheme_revision: 2,
+		conflicts: [],
 		findings: [finding],
 	});
 	for (const patch of [
 		{ hypothetical: true },
 		{ design_task_id: "other" },
 		{ scheme_revision: 3 },
+		{
+			snapshots: {
+				generation,
+				requirements: {
+					path: requirements.path.replace("a".repeat(32), "b".repeat(32)),
+					sha256: "b".repeat(64),
+				},
+			},
+		},
 		{
 			snapshots: {
 				generation,

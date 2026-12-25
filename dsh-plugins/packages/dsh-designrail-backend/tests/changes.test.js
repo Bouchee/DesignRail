@@ -9,7 +9,10 @@ import { explore } from "../lib/exploration.js";
 import { validationIssues } from "../lib/validation.js";
 
 test("blocked diagnostics omit raw values, messages and unsafe fields", () => {
-	const issue = { path: "/operations/0/definition", code: "invalid_definition" };
+	const issue = {
+		path: "/operations/0/definition",
+		code: "invalid_definition",
+	};
 	assert.deepEqual(
 		validationIssues({
 			reason: "blocked",
@@ -27,7 +30,11 @@ test("blocked diagnostics omit raw values, messages and unsafe fields", () => {
 test("changes require the current task and session before preparing the tank requirement", async (t) => {
 	const projectPath = mkdtempSync(join(tmpdir(), "changes-"));
 	t.after(() => rmSync(projectPath, { recursive: true, force: true }));
-	const scope = { projectPath, signal: new AbortController().signal, inScope: () => true };
+	const scope = {
+		projectPath,
+		signal: new AbortController().signal,
+		inScope: () => true,
+	};
 	const { taskId, version } = await proposeDirections({
 		...scope,
 		prompt: "设计30 m³渣浆罐",
@@ -79,25 +86,44 @@ test("changes require the current task and session before preparing the tank req
 			code: "unexpected_transformation_basis",
 		},
 	]);
+	let approvals = 0;
 	const applied = await runChange({
 		...request,
 		version: prepared.version,
 		action: "apply",
+		inScope: () => ++approvals === 1,
 		draft: { ...draft_template, operations: [op] },
 	});
 	assert.ok(applied.presentationId, JSON.stringify(applied));
-	assert.equal(applied.ok, true, JSON.stringify(applied));
+	assert.equal(applied.ok, false, JSON.stringify(applied));
+	assert.equal(applied.pending, "scheme_impact");
 	assert.deepEqual(applied.completed, ["requirements_apply"]);
-	assert.deepEqual(applied.impact, { available: false, reason: "missing_generation" });
+	const retry = await explore({ action: "impact", taskId, version: applied.version }, scope);
+	assert.equal(retry.ok, true, JSON.stringify(retry));
+	assert.deepEqual(retry.completed, ["scheme_impact"]);
+	assert.equal(retry.impact.status, "discussion");
+	assert.equal(retry.impact.scope, "staged");
+	assert.deepEqual(retry.impact.findings, []);
 	const recovered = await explore({ action: "inspect", taskId }, scope);
 	assert.deepEqual(recovered.requirements, applied.requirements);
+	assert.equal(recovered.requirements.length, 1);
 	assert.equal(recovered.requirements[0].statement, message);
+	assert.equal(recovered.requirements[0].status, "provisional");
+	const [source] = recovered.user_inputs;
+	assert.equal(source.requirement_id, recovered.requirements[0].requirement_id);
+	assert.equal(source.raw_text, message);
+	assert.equal(source.parameter.role, "user_input");
+	assert.deepEqual(source.parameter.source_refs, [source.source_ref]);
 });
 
 test("a question without requirements survives reopening and binds only the correct short answer", async (t) => {
 	const projectPath = mkdtempSync(join(tmpdir(), "questions-"));
 	t.after(() => rmSync(projectPath, { recursive: true, force: true }));
-	const scope = { projectPath, signal: new AbortController().signal, inScope: () => true };
+	const scope = {
+		projectPath,
+		signal: new AbortController().signal,
+		inScope: () => true,
+	};
 	const message = "轴转速待定";
 	const { taskId, version } = await proposeDirections({
 		...scope,
@@ -159,9 +185,16 @@ test("a question without requirements survives reopening and binds only the corr
 		raw_requirement_refs: [segment_id],
 	});
 	op.definition.parameter.label = "转速";
-	Object.assign(op.definition.value, { raw_text: "100 rpm", normalized: 100, unit: "rpm" });
+	Object.assign(op.definition.value, {
+		raw_text: "100 rpm",
+		normalized: 100,
+		unit: "rpm",
+	});
 	const apply = () =>
-		change("apply", answer.version, "100", { ...answer.context.draft_template, operations: [op] });
+		change("apply", answer.version, "100", {
+			...answer.context.draft_template,
+			operations: [op],
+		});
 	const invalid = await apply();
 	assert.equal(invalid.ok, false);
 	assert.equal(invalid.code, "blocked");

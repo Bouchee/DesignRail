@@ -126,6 +126,9 @@ test("changing site conditions keeps one task and the original history across re
 	const view = await explore({ action: "inspect", taskId }, changed);
 	assert.equal(view.tasks[0].version, next.version);
 	assert.notEqual(view.tasks[0].preview_digest, old.preview_digest);
+	assert.equal(view.preview_history[0].decision.status, "rejected");
+	assert.equal(view.preview_history[0].retired_directions[0].preview_digest, old.preview_digest);
+	assert.ok(view.preview_history[0].retired_directions[0].draft);
 	assert.match(view.tasks[0].preview_summary, /前方无布置空间/);
 	assert.equal(view.staged.length, 1);
 	assert.equal(view.staged[0].title, "摆臂");

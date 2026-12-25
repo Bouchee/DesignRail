@@ -65,13 +65,16 @@ async function runInteractive(ctx, { agent, host, parent }, signal, execute) {
 		const index = labels.indexOf(answer.selected[0]);
 		return index > 0 ? index : null;
 	}
-	return JSON.stringify(await execute({ inScope, projectPath, prompt, signal, choose }));
+	return JSON.stringify(await execute({ inScope, projectPath, prompt, signal, choose, session }));
 }
 
 const textField = { type: "string", required: true };
 const textList = { type: "array", items: { type: "string" } };
 function records(properties) {
-	return { type: "array", items: { type: "object", additionalProperties: false, properties } };
+	return {
+		type: "array",
+		items: { type: "object", additionalProperties: false, properties },
+	};
 }
 
 export function registerEngineeringTools(ctx, controllers, engineeringOnly = false) {
@@ -114,11 +117,20 @@ export function registerEngineeringTools(ctx, controllers, engineeringOnly = fal
 					description:
 						"When re-exploring, use the existing task ID together with its current version.",
 				},
-				version: { type: "number", description: "Required with taskId. Omit both for a new task." },
+				version: {
+					type: "number",
+					description: "Required with taskId. Omit both for a new task.",
+				},
 				title: textField,
-				known_conditions: records({ statement: textField, source_ref: textField }),
+				known_conditions: records({
+					statement: textField,
+					source_ref: textField,
+				}),
 				assumptions: records({ statement: textField, impact: textField }),
-				open_items: records({ statement: textField, affects: { ...textList, required: true } }),
+				open_items: records({
+					statement: textField,
+					affects: { ...textList, required: true },
+				}),
 				directions: {
 					...records({
 						title: textField,
@@ -159,7 +171,11 @@ export function registerEngineeringTools(ctx, controllers, engineeringOnly = fal
 			description:
 				"Present an existing frozen requirements, scheme or selection record for the user to decide in the current local project. Only the user can choose the action and targets. Return the recorded outcome without asking the user to decide again.",
 			parameters: {
-				host: { type: "string", required: true, enum: ["requirements", "scheme", "selection"] },
+				host: {
+					type: "string",
+					required: true,
+					enum: ["requirements", "scheme", "selection"],
+				},
 				session_id: {
 					type: "string",
 					description:
@@ -168,7 +184,12 @@ export function registerEngineeringTools(ctx, controllers, engineeringOnly = fal
 			},
 		},
 		({ host, session_id }, context) =>
-			reviewPending({ ...context, host, sessionId: session_id, engineeringOnly }),
+			reviewPending({
+				...context,
+				host,
+				sessionId: session_id,
+				engineeringOnly,
+			}),
 	);
 
 	if (engineeringOnly)
@@ -176,7 +197,7 @@ export function registerEngineeringTools(ctx, controllers, engineeringOnly = fal
 			{
 				name: explorationTool,
 				description:
-					"Continue an existing design task. inspect lists taskId/version and the draft contract. Supply taskId to inspect the staged direction or saved design. Use only the contract structure, never example facts. save records progress on one staged direction. Provide only available fields. A staged receipt is progress, not a complete candidate. Discuss changes before editing. If conditions invalidate the current preview, retire asks the user whether to withdraw ALL its staged directions. Keep history. Use the returned version to update requirements and propose again on the same task. Without a baseline, use proposed functions and intermediate behaviors for design intentions. Do not invent source IDs. prepare records the current user requirement and returns its template. apply submits the filled requirement draft. impact is read-only. revise edits one saved candidate. Use the returned task version. Never invent design data or copy example facts.",
+					"Continue an existing design task. inspect lists taskId/version and the draft contract. Supply taskId to inspect the staged direction or saved design. Use only the contract structure, never example facts. save records progress on one staged direction. Provide only available fields. A staged receipt is progress, not a complete candidate. Discuss hypotheses without writing. New requirements can be recorded during staging. Inspect the changed basis before continuing only the chosen direction. For explicit known conditions copy user_inputs[].parameter and add parameter_id. Never promote user_input to fact. Only retire when the user chooses to withdraw ALL staged directions. Keep history. Without a baseline, use proposed functions and intermediate behaviors for design intentions. Do not invent source IDs. prepare records the current user requirement and returns its template. If binding failed, retry prepare to link only the prior recorded source. If apply succeeded and impact failed, retry impact only. apply submits the filled requirement draft. impact is read-only. Without a candidate, discuss preview implications without claiming a calculation. revise edits one saved candidate. Use the returned task version. Never invent design data or copy example facts.",
 				parameters: {
 					action: {
 						type: "string",
@@ -188,7 +209,10 @@ export function registerEngineeringTools(ctx, controllers, engineeringOnly = fal
 						description:
 							"For save, use the staged direction_id from inspect. Required when multiple directions are staged.",
 					},
-					taskId: { type: "string", description: "Existing task ID. Required except for inspect." },
+					taskId: {
+						type: "string",
+						description: "Existing task ID. Required except for inspect.",
+					},
 					version: {
 						type: "number",
 						description: "Current task version. Required except for inspect.",
@@ -196,7 +220,7 @@ export function registerEngineeringTools(ctx, controllers, engineeringOnly = fal
 					payload: {
 						type: "string",
 						description:
-							"JSON text. save or apply: draft object. revise: {candidate_id,expected_revision,revision_input:{kind,reason,edits}}. impact: optional {changes:[...]}. Omit for prepare, retire and inspect. Keep taskId and version outside payload.",
+							"JSON text. save or apply: draft object. revise: {candidate_id,expected_revision,revision_input:{kind,reason,edits}}. impact: optional {changes:[{ref,before,after,basis}]}. Only for a local design_choice parameter, include candidate_id and use parameter:<id> with its current value. Omit for prepare, retire and inspect. Keep taskId and version outside payload.",
 					},
 				},
 			},
