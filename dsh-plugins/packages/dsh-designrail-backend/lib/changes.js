@@ -235,34 +235,41 @@ export async function runChange({
 					message_text: message,
 				});
 				if (!updated) return result;
-				const refs = updated.operation?.candidate_refs;
+				const op = updated.operation;
+				const generation = updated.workflows?.generation;
+				const ref = op?.candidate_refs?.find((r) => r.concept_scheme_id === candidate_id);
 				if (
 					updated.design_task_id !== taskId ||
 					updated.saved !== true ||
 					updated.concept_scheme_id !== candidate_id ||
-					updated.operation?.kind !== "revise_direction" ||
-					updated.operation.generation_session_id !== row.workflows?.generation?.session_id ||
-					!updated.operation.scheme_set_ref ||
+					op?.kind !== "revise_direction" ||
+					op.concept_scheme_id !== candidate_id ||
+					op.generation_session_id !== row.workflows?.generation?.session_id ||
+					!generation ||
+					op.generation_session_id !== generation.session_id ||
+					op.generation_revision !== expected_revision + 1 ||
+					op.generation_revision !== generation.revision ||
+					!op.scheme_set_ref ||
+					!isDeepStrictEqual(op.scheme_set_ref, generation.design_ref) ||
 					!Number.isSafeInteger(updated.version) ||
 					updated.version < version ||
-					!refs?.some(
-						(r) => r.concept_scheme_id === candidate_id && r.revision === expected_revision + 1,
-					)
+					!Number.isSafeInteger(ref?.revision) ||
+					ref.revision < 1
 				)
 					return fail("invalid_revision_receipt");
 				result.version = updated.version;
 				const view = await readViewPages(callTool, "scheme", {
-					path: updated.operation.scheme_set_ref.path,
-					sha256: updated.operation.scheme_set_ref.sha256,
-					sessionId: updated.operation.generation_session_id,
+					path: op.scheme_set_ref.path,
+					sha256: op.scheme_set_ref.sha256,
+					sessionId: op.generation_session_id,
 				});
 				if (!view.ok) return fail("revision_read_failed");
 				const document = JSON.parse(view.text);
 				const candidate = document.schemes?.find((c) => c.concept_scheme_id === candidate_id);
 				if (
-					document.revision !== updated.operation.generation_revision ||
+					document.revision !== op.generation_revision ||
 					document.revision !== updated.generation_revision ||
-					candidate?.revision !== expected_revision + 1
+					candidate?.revision !== ref.revision
 				)
 					return fail("invalid_revision_receipt");
 				result.revision = candidate.revision;

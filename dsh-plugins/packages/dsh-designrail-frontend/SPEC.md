@@ -12,7 +12,7 @@ For specialist adoption display the recorded candidate, requirement, targets, co
 
 The adoption card summarizes only the recorded specialist facts and eligibility. Keep raw numbers and identifiers in expandable trace details. Do not derive a verdict from rounded values, map subject names to physical rules, or conflate a tool result with authorization. Keep missing facts visibly unknown.
 
-Display a completed exploratory save only for a verified design_exploration result with a task, version, candidate and revision. Separate pending requirement changes from confirmed baselines. Recovery uses the current generation reference.
+Display a partial save as progress with its missing fields. Display a completed exploratory save only for a verified design_exploration result with a task, version, candidate and revision. Separate pending requirement changes from confirmed baselines. Recovery uses the current generation reference.
 
 A task can contain a saved candidate and another staged direction. Display both recovery badges independently when both states are present.
 

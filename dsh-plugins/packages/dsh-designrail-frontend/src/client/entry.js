@@ -484,6 +484,7 @@ const ZH = {
 	directionUnknown: "暂存结果未核实，请读取项目状态",
 	directionDetails: "查看暂存回执",
 	stagedDraft: "探索草稿已暂存",
+	missingFields: "待补内容",
 	savedDraft: "探索方案已保存 · 未正式确认",
 	change_prepare: "需求原文已记录 · 等待整理",
 	change_apply: "需求已录入 · 等待确认",
@@ -635,6 +636,7 @@ const EN = {
 	directionUnknown: "Staging unverified. Check the project status.",
 	directionDetails: "View staging receipt",
 	stagedDraft: "Exploration draft staged",
+	missingFields: "Missing fields",
 	savedDraft: "Exploratory design saved · Not approved",
 	change_prepare: "Requirement text recorded · Draft pending",
 	change_apply: "Requirement recorded · Confirmation pending",
@@ -823,7 +825,15 @@ const changeBase = z.object({
 	taskId: stagedReceipt.shape.taskId,
 	version: stagedReceipt.shape.version,
 });
-const changeReceipt = z.discriminatedUnion("action", [
+const changeReceipt = z.union([
+	changeBase.extend({
+		action: z.literal("save"),
+		code: stagedReceipt.shape.code,
+		directionId: stagedReceipt.shape.selected.shape.directionId,
+		stagedDigest: stagedReceipt.shape.stagedDigest,
+		missing: z.array(z.string().min(1)).min(1),
+		title: z.string().min(1).optional(),
+	}),
 	changeBase.extend({
 		action: z.literal("save"),
 		code: z.literal("saved"),
@@ -1238,6 +1248,15 @@ function EngineeringReceiptView({ block, t, useTheme }) {
 		const valid = changeReceipt.safeParse(value);
 		if (!valid.success) return status("change_failed");
 		const record = valid.data;
+		if (record.code === "staged")
+			return h(
+				"section",
+				{ className: CSS.directionReceipt, "data-testid": "designrail-change-receipt" },
+				h("strong", null, t("stagedDraft")),
+				record.title ? h("div", null, record.title) : null,
+				h("details", null, h("summary", null, t("missingFields")), record.missing.join(", ")),
+				h("code", null, `${record.taskId} · v${record.version}`),
+			);
 		return h(
 			"section",
 			{ className: CSS.directionReceipt, "data-testid": "designrail-change-receipt" },

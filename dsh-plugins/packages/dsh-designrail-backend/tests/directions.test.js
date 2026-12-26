@@ -189,10 +189,11 @@ test("a staged direction requires approval and a single candidate before it beco
 	});
 	const saved = await explore(request, approved);
 	assert.equal(saved.code, "saved", JSON.stringify(saved));
-	assert.equal(saved.title, "带轮");
+	assert.equal(saved.title, info.contract.example.candidates[0].name);
 	assert.equal(saved.revision, 1);
 	const reopened = await explore({ action: "inspect", taskId }, context);
 	assert.equal(reopened.design.schemes[0].concept_scheme_id, saved.candidateId);
+	assert.equal(reopened.design.schemes[0].name, saved.title);
 	assert.equal((await explore(request, approved)).code, "stale_task");
 	const snapshot = await recover(context.projectPath);
 	assert.equal(snapshot.tasks.tasks[0].version, saved.version);
@@ -288,4 +289,31 @@ test("multiple staged directions require a unique target and preserve the remain
 		done.design.schemes.map((c) => c.concept_scheme_id),
 		[saved.candidateId, other.candidateId],
 	);
+
+	const allow = { ...context, choose: async () => 1 };
+	const bound = await explore({ action: "prepare", taskId, version: other.version }, allow);
+	assert.ok(bound.ok, JSON.stringify(bound));
+	const revised = await explore(
+		{
+			action: "revise",
+			taskId,
+			version: bound.version,
+			payload: JSON.stringify({
+				candidate_id: saved.candidateId,
+				expected_revision: done.design.revision,
+				revision_input: {
+					kind: "structure",
+					reason: "更正名称",
+					edits: [{ path: ["name"], value: "弹性导向梁" }],
+				},
+			}),
+		},
+		{ ...allow, prompt: "将第一个已保存方案更名为弹性导向梁" },
+	);
+	assert.ok(revised.ok, JSON.stringify(revised));
+	const { design } = await inspect();
+	assert.equal(design.revision, done.design.revision + 1);
+	assert.equal(revised.revision, design.schemes[0].revision);
+	assert.equal(design.schemes[0].name, "弹性导向梁");
+	assert.deepEqual(design.schemes[1], done.design.schemes[1]);
 });

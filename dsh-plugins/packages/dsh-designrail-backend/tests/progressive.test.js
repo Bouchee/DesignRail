@@ -177,7 +177,7 @@ test("recording conditions leaves the draft intact, stale continuation fails, an
 			version: first.version,
 			action: "save",
 			payload: JSON.stringify({
-				candidates: [{ design_intent: "工作台进给" }],
+				candidates: [{ name: "侧置滑台", design_intent: "工作台进给" }],
 			}),
 		},
 		approved,
@@ -200,7 +200,7 @@ test("recording conditions leaves the draft intact, stale continuation fails, an
 		version: newer.version,
 		action: "save",
 		payload: JSON.stringify({
-			candidates: [{ limitations: ["前方空间已占用"] }],
+			candidates: [{ operating_principle: "从侧面进给", limitations: ["前方空间已占用"] }],
 		}),
 	};
 	const untouched = files();
@@ -214,6 +214,7 @@ test("recording conditions leaves the draft intact, stale continuation fails, an
 		choose: async (_, _question, text) => {
 			const detail = JSON.parse(text);
 			assert.equal(detail.binding.changed, true);
+			assert.deepEqual(detail.candidate, { name: "侧置滑台", operating_principle: "从侧面进给" });
 			assert.equal(detail.current_basis.requirements_session_id, newer.sessionId);
 			const update = await explore(
 				{ taskId, version: newer.version, action: "prepare" },
@@ -228,6 +229,8 @@ test("recording conditions leaves the draft intact, stale continuation fails, an
 	assert.equal(accepted.code, "staged", JSON.stringify(accepted));
 	const view = await inspect();
 	assert.equal(view.staged[0].basis_changed, false);
+	assert.equal(accepted.title, "侧置滑台");
+	assert.equal(view.staged[0].title, before.staged[0].title);
 	assert.equal(view.staged[0].draft.candidates[0].design_intent, "工作台进给");
 	assert.deepEqual(view.staged[0].draft.candidates[0].limitations, ["前方空间已占用"]);
 });

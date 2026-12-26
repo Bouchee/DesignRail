@@ -247,6 +247,14 @@ export async function explore(
 				!Array.isArray(check.missing)
 			)
 				return fail("invalid_check");
+			const prior = task.staged_directions.find(
+				(d) => d.direction_id === row.direction.direction_id,
+			);
+			const { name, operating_principle } = {
+				...prior.draft.candidates[0],
+				...input.candidates[0],
+			};
+			row.candidate = { name, operating_principle };
 			if (check.unchanged === true) {
 				if (
 					!check.partial ||
@@ -263,7 +271,7 @@ export async function explore(
 					directionId: check.direction_id,
 					stagedDigest: check.staged_digest,
 					missing: check.missing,
-					title: row.direction.title,
+					title: name,
 					unchanged: true,
 				};
 			}
@@ -392,7 +400,7 @@ export async function explore(
 				directionId: part.direction_id,
 				stagedDigest: part.staged_digest,
 				missing: part.missing,
-				title: part.title,
+				title: part.draft.candidates[0].name,
 			};
 		}
 		const op = data.operation;
@@ -414,7 +422,7 @@ export async function explore(
 			data.workflows?.generation?.revision !== data.generation_revision ||
 			data.workflows.generation.mode !== "exploratory" ||
 			!op.scheme_set_ref ||
-			!data.workflows.generation.design_ref ||
+			!isDeepStrictEqual(op.scheme_set_ref, data.workflows.generation.design_ref) ||
 			op.generation_session_id !== data.workflows.generation.session_id
 		)
 			return fail("unverified_save");
@@ -425,12 +433,13 @@ export async function explore(
 		});
 		if (!view.ok) return fail("save_read_failed");
 		const doc = JSON.parse(view.text);
+		const saved = doc.schemes?.find((c) => c.concept_scheme_id === candidate.concept_scheme_id);
 		if (
 			doc.revision !== data.generation_revision ||
-			!doc.schemes?.some(
-				(c) =>
-					c.concept_scheme_id === candidate.concept_scheme_id && c.revision === candidate.revision,
-			)
+			!saved ||
+			saved.revision !== candidate.revision ||
+			saved.name !== info.row.candidate.name ||
+			saved.operating_principle !== info.row.candidate.operating_principle
 		)
 			return fail("unverified_save");
 		return {
@@ -441,7 +450,7 @@ export async function explore(
 			version: data.version,
 			candidateId: candidate.concept_scheme_id,
 			revision: data.generation_revision,
-			title: row.title,
+			title: saved.name,
 		};
 	});
 }
