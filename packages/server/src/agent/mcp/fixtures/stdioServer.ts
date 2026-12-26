@@ -45,6 +45,13 @@ const tools = [
 	},
 ];
 
+if (process.env.MCP_FIXTURE_DECISION) {
+	const inputSchema = { type: "object", properties: { text: { type: "string" } } };
+	tools.push({ inputSchema, name: "scheme_decide", description: "Decision fixture" });
+	if (process.env.MCP_FIXTURE_DECISION === "design")
+		tools.push({ inputSchema, name: "design_capabilities", description: "Design fixture" });
+}
+
 const PIXEL =
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 

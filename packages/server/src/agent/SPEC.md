@@ -8,14 +8,35 @@ depends-on: [module-contracts, submodule-server-artifacts]
 tags: [agents-sdk]
 ---
 
+## Native design workflows
+
+Only probe enabled application workflows on a resource-trusted project.
+Resolve the fixed release entry and inspect its tool list and design_capabilities once per catalog refresh.
+Close the connection after discovery. Do not invoke a business operation or a project-supplied script.
+Require matching readOnlyHint values and the selection_start expected_input_digest field.
+The release owns service startup. Never require a system interpreter for requirements or scheme generation.
+Keep version and sibling checks in workflowInstallation.ts where capability discovery cannot verify them.
+Only Sandbox selection needs the local Python supervisor. Check its runtime separately.
+Check reviewAvailable on the application generation entry using the independent distribution.
+Reject invalid review packages before scheduling and check them again before importing code.
+Test discovery with skills.test.ts and the displayed states with SkillsDialog.test.tsx.
+Persist the project task binding independently of formal scheme and selection receipts.
+A preview does not grant permission to save, revise, confirm or export.
+
+In a trusted root project outside Sandbox, expose the admitted application skills through
+agitator_calculate, pressure_vessel_design, catalog_query and handbook_query. These read-only
+calls use the private design connection and require neither a baseline nor an FBS candidate.
+Check the operation declaration and capability on use. Preserve domain status and units.
+Reject model-supplied catalog decisions. A returned report never changes workflow state, grants approval or verifies a formal constraint.
+Keep batch writes and generic design MCP registration outside this surface.
+
 ## Responsibility
 
 Own DesignRail sessions, application transcript projection and one active OpenAI Agents SDK Runner per session. The SDK owns the model loop and tool dispatch. The host owns identity, workspace grants, durable records, interaction ownership and completion. There is one execution path for every launcher.
 
-Root runs use the SDK's public `maxTurns: 50` bound so complete ordinary workflows can exceed the
-initial twenty-round implementation limit. Child runs retain their definition's explicit bound or
-default to twenty; foreground child and compaction bounds remain unchanged. Exhaustion stays a
-native length failure, never an automatic outer continuation or successful completion.
+Root runs allow 25 SDK turns to accommodate multi-candidate calculations and corrections. Explicit child bounds and compaction bounds remain unchanged.
+A length failure must never be reported as a successful completion. When a tool repeatedly fails,
+give the model actionable feedback and do not retry outside the SDK loop.
 
 The host records the start time with the active run ID at SDK admission. A resumed run retains this timestamp through approvals and reconnection. Settlement and recovery clear it on entering idle.
 
@@ -423,27 +444,69 @@ Its retained tests validate those rules; the current verified text-only model do
 ## Requirements understanding tools
 
 An ordinary chat in a resource-trusted worktree can call the requirements tools when
-`requirements-workflow-host` (3.0.3 or later) is admitted from the user's DesignRail application Skill directory.
-The tool launches the installed Python workflow and uses the admitted companion `json-exporter`.
+`requirements-workflow-host` (3.0.5 or later) is admitted from the user's DesignRail application Skill directory.
+Use the private engineering MCP connection for all six requirements tools. Check the
+installed capability list and each operation's readOnlyHint. Keep the write allowlist
+limited to prepare, apply, decide, export and explicit draft recovery. The service binds
+the exporter. Do not run the requirements CLI on service failure or replay an uncertain write.
+An interrupted new session without an ID cannot be attached by guessing.
 Project instructions and manual Skill aliases do not authorize execution of Python code.
 Sandbox, specialist and child agents do not receive the requirements host tools.
 
-The chat's atomic session record binds the Python session to its existing workspace ID and cwd. The
-tools pass caller-local paths and no model-supplied session IDs to the workflow. Python owns drafts,
+The chat's atomic session record binds the requirements session to its existing workspace ID and cwd. The
+tools pass caller-local paths and no model-supplied session IDs to the workflow. The service owns drafts,
 source records, the current presentation, and the final document/receipt and delivery. The host
 owns the source of current user text. A decision applies to the last assistant message with visible
 text in the immediately preceding turn. Trailing thinking or tool rows do not supersede a display.
-When apply, resume or a partial decision returns a pending review, end the main agent loop.
+The SDK continues after workflow tools. Preserve the frozen review independently of the model reply.
 The host renders the frozen requirements once and binds versioned short labels to internal targets.
+The prepare receipt distinguishes instructions for this reply from constraints on the product or deliverable.
+Keep explicit engineering prohibitions in the draft. A request to omit discussion from this reply does not constrain the product.
+Keep unspecified qualifiers out of requirement statements and parameter labels. Ask for clarification instead.
+The apply receipt tells the model to leave the full checklist and missing inputs to the frozen review.
+Let the model interpret scope in context. Organizing requirements may end with the frozen review.
+Keep comparisons within the requested scope and distinguish supported facts from assumptions.
+Do not prescribe reply wording, a direction count or a tool sequence based on example conversations.
+Converting a saved exploration into a formal draft requires approval for that tool call.
 Do not expose workflow IDs, character offsets or repeated additions in the review.
 Preserve meaningful source locators. A plain confirmation covers only pending ordinary requirements.
 Require explicit adoption for candidates and separate authorization for assumptions.
-Validate the preceding display and the runner's snapshot before recording any decision.
+A decision requires the preceding display and the current user message.
+Check the service session before accepting a result. Preserve exact JSON number literals.
+Use requirements_status for progress. Redisplay requires a verified presentation reference,
+UTF-8 byte pagination, a content digest check and a second status check.
+Only an explicit draft recovery may invoke requirements_resume. A committed baseline with
+failed delivery needs export only. Suppress private diagnostics and CLI retry commands.
+Generation and Sandbox selection still use their shared baseline reader pending their own migration.
 
-For an explicit comparison accompanying an accepted draft, append one read-only comparison.
-Use the current model without tools. Keep the comparison outside the frozen decision targets.
-A comparison failure must preserve the review. Count the extra model usage in the turn.
-Only publish the guarded response after validating ownership. Keep formal scheme admission unchanged.
+A progress query through requirements_resume or scheme_task_resume must not reissue a display
+or renew consent. Explicit redisplay uses redisplay=true. Keep impact findings separate from the
+preview in a combined turn. Only the preview binds a direction decision.
+For an identical retry in one turn, check task, requirements session, version and digest
+before returning the existing preview. Resume can reconcile a pending operation.
+For saved exploratory revisions, verify the service snapshot against the project pointer,
+check the design view digest and recheck the pointer before returning candidate parameters
+and analysis identifiers. Keep private generation references out of the model response.
+A pending requirements review allows read-only exploration. Formal generation still requires confirmed requirements.
+Report schema errors using validated field paths, failure rules and expected types only.
+For a failed requirements_apply, report invalid_arguments with an approved path and rule pair.
+Accept required errors for known operation fields and missing source arrays, enum errors for definition fields and minItems errors for source arrays.
+Keep other service diagnostics at code level. Distinguish malformed JSON from numeric precision errors locally. Correct the same draft without restarting preparation.
+Do not return input values,
+unknown property names or validator messages. Provide the draft contract's cross-field invariants.
+
+Use the same admitted tools and instructions on every ordinary turn. Never classify a user message
+to force a tool choice. The SDK can correct invalid inputs, inspect a workflow and explain impacts.
+The host appends verified frozen views in one message after settlement. Only displayed versions can
+be authorized on the next turn. Keep the model reply separate from the exact frozen content.
+Use a host-built SDK approval dialog for each decision. Include the action and target.
+Use the model for intent. Never authorize a call from a regex, keyword or fixed sentence.
+Bind approval to the run and tool call. Preserve the original message for the service.
+For requirements_decide, resolve labels against the preceding frozen display. Omitted or empty labels
+cover pending ordinary requirements. Only candidate confirmation can include ordinary requirements.
+Approve draft recovery with resume_draft and delivery with the destination. Reading status and
+redisplaying verified content grant no permission to decide.
+Only an existing saved revision supports impact. Protect native workflow state before shell or patch execution. On macOS, sandbox-exec restricts Bash and its descendants from accessing private state and installed skills. On other platforms unrestricted Bash requires explicit approval. Apply the same path exclusions to file reads, patches and sandbox deletion.
 
 Exclude the requirements CLI from the agent catalog even when native admission fails.
 Explain the admission reason without directing users to bypass it.
@@ -488,25 +551,65 @@ leave the user's submission available with the review findings. A failure or Sto
 the attempt interrupted. The user can request a new review of the same current submission.
 Opening the chat never starts a new review.
 
+## Project exploration
+
+Require generation Host 6.2.0 or later in the admitted application package.
+Use the private MCP connection for exploration and for the task binding before formal revision.
+Verify the bound requirements and generation sessions before starting the formal handoff.
+Only scheme_tasks, scheme_impact and scheme_draft_contract are read-only among exploration operations.
+Read one draft contract for the active mode. Forward only verified field diagnostics and task versions on rejected exploration writes. Do not resume or replay a rejected save.
+Send ordered directions and the actual user input. The service generates IDs, order and rendered_summary.
+Display the frozen service text. Store the ordered identity, title and mechanism from the same preview for approval.
+Approve the selected version and ordinal using that projection. Never parse the display or accept a draft identity override.
+On task resume, read large public drafts through verified direction-drafts pages for that generation session. Keep draft references private.
+An ordinal alone saves a staged direction. Show unresolved items separately from published candidates.
+Do not convert an incomplete exploration or promote it automatically. Complete it with the same frozen selection.
+Warn that rejecting this preview releases all its staged directions. Require approval and send the displayed task version.
+Keep committed candidates and historical records intact.
+A preview records the ordered display. Task recovery can reconcile a pending write.
+For a new chat, resolve the task ID through scheme_tasks and ask for approval.
+Show the listed title, ID and version. Recheck them before recovery.
+Use the existing binding for a bound chat. Never infer task ownership from the message.
+Present only structured findings from scheme_impact. Leave interpretation of conditions to the model.
+Never replay an uncertain write or use task recovery for a hypothetical change.
+Preserve numerical literals in drafts, revisions and recalculation inputs.
+Return only verified error codes and safe paths for draft repair. For scheme_apply invalid_design, keep up to eight distinct service issue codes. Omit raw messages and paths, including when the issue list is truncated. The service supplies the rules.
+Keep the displayed order,
+project task, preview digest and version together. A preview is not a requirement decision target.
+Require approval for binding requirements, saving a direction, rejecting the preview and revising a direction.
+Identify recalculation on the revision card. Keep the original user message. Bind a committed
+exploration to its generation session. Use task-resume to reconcile interruptions before repeating
+a save. Compare hypothetical changes through impact. Use explicit revision instructions for writes.
+An exploratory document may lack a baseline. A formal scheme set requires version 2.1, a committed
+baseline pair and null exploration authorization. Reassess it before asking for a fresh decision.
+MCP capability discovery and independent review both require catalog 2.8.0. Independent review also checks the four review resources before loading code.
+
 ## Formal concept scheme tools
 
-The same trusted worktree and application Skill admission used by requirements understanding
-govern formal scheme generation. One native workflow tool runs per chat, including the upstream
-requirements tools. The current requirements binding supplies the exact committed document and
-receipt. Only actual user messages authorize start, revision, review, candidate selection authorization or delivery. New baseline
-versions require explicit rebinding and same-identity validation by the scheme runner. The native
-tools preserve the full runner view and verify any paged reference before use.
+Use the private engineering MCP service for formal scheme generation.
+Keep one active workflow operation per chat. A message alone cannot authorize a change or delivery.
+Read requirements_status and scheme_status for progress. Read frozen pages with scheme_read_view for explicit redisplay.
+Check each page against its session, byte offset, length and hash.
+For operations requiring the full confirmed pair, verify requirements_resume against the current pointer and status.
+Preserve exact numbers from the text result. Use scheme_revise for a new version of the same baseline.
+For an independent baseline, start a fresh session and verify both producers with scheme_task_bind before switching chats' bindings.
+Before scheme_start, require scheme_tasks.persistence_ready from generation host 6.2.0 or later.
+A false or missing flag stops creation before any generation session exists. Never edit the project Git rules automatically.
+Never replay an uncertain start. An unbound session is absent from scheme_tasks.
+Map review and selection authorization to distinct scheme_decide purposes.
+Keep the connection available until independent review finishes its evidence checks.
 For first drafts, DesignRail asks the model to call `scheme_stage` immediately with only the
 functions supported by the confirmed baseline. Each receipt suggests one missing shared field,
-then one missing candidate field, and supplies guidance for that field. Explicitly requesting
-continuation can include a colon and drafting instructions. Review and delivery require
-their own exact authorization.
+then one missing candidate field, and supplies guidance for that field. The first edit on a later turn requires approval to continue the bound draft.
+Keep the start attempt and editing permission on the active run across SDK rebuilds.
+Check the requirements pointer and revision captured for approval before starting or revising.
+Review, retry, authorization of eligible candidates and delivery each require their own approval.
 The author can discard an unpublished candidate saved under a mistaken key. Each stage returns
 the current content digest and missing fields. DesignRail retains this progress with the bound
 session. `scheme_apply` takes the draft binding and exact staged digest to validate and publish the
 assembled design. After a validation error, the model can replace the affected fields and submit
 the new digest. With a current design, the runner supplies a revision template. The model sends only replacements against its bound revision, using stable
-candidate and item IDs. DesignRail forwards the submitted bytes. The shared runner applies the
+candidate and item IDs. DesignRail preserves submitted numerical literals. The shared runner applies the
 changes to the frozen design, records their impact and validates the complete result before publishing.
 The full draft view is accompanied by a read-only projection of confirmed hard constraints, with
 the exact statement for direct constraints, the distinct baseline target criterion (including null),
@@ -526,41 +629,87 @@ an open draft advances pointer, draft binding and staged progress together. A re
 can return its result against the unchanged binding. Evidence must still be incorporated by the
 author and checked by the generator on apply.
 
+Read generation snapshot format 6 and checker 3.1.0. Show the frozen numerical comparison separately from engineering evidence. Exclude blocked candidates. Show conditional limits before authorization. Selection snapshot 3 binds the policy source summary and ranking risks to approval. Compare the frozen top-level scope and risks across status, evaluation and choice. Never infer engineering grades in the workbench. Keep adoption outside workbench tool permissions.
+
 A finished apply freezes candidate versions, eligibility and reasons and publishes the same
-presentation through the guarded assistant transcript. Only the settled display and an explicit
-user message authorize review or an exact subset of at least two eligible candidates for selection.
+presentation through the guarded assistant transcript. Require the settled display and a matching approval
+for review or an exact subset of at least two eligible candidates for selection.
 Purpose-only commits keep the frozen presentation. Each purpose has its own verified immutable
 pair and snapshot. A review attempt, history and requested review export bind the original review
 revision and fingerprint across a selection-purpose change. Content revision or a changed baseline
 invalidates current display authority and selection input. Historical review delivery remains tied
 to its original receipt. Status is read-only and does not invoke scheme resume.
 
-Formal JSON delivery requires an explicit user request and generation Host 3.3.0 or later in
-major version 3 for `--review-pair-sha256`. The host stages the runner's export, verifies the
-bound review revision, fingerprint and read-back bytes, and publishes them atomically.
+A new review supersedes a current selection authorization. Warn the user before committing, including when selection has started. Refusal preserves the binding. Export and retry name the submitted review revision even when a later selection authorization shares its display. Check approval facts again after suspension and before acting. Distinguish runner availability, historical verdict and current report integrity.
+
+Only the private review runner requests scheme_review_evidence with the frozen review pair and snapshot hashes. The generation host resolves evidence lineage and returns a concise summary and references. Track every supplied file, including optional evidence. The workbench cannot promote an estimate or infer conflicts from text.
+
+JSON data export requires an explicit user request. Pass review_pair_sha256 and json_path to scheme_export.
+The service verifies the committed review, read-back bytes and digest. Check the returned path, data purpose, frozen identity and eligibility against that pair. Attach the local review status separately. The file contains only the frozen 2.2 document.
+Identical bytes allow retry. Reject a different file or a symbolic link. Test these cases in sdkScheme.test.ts.
 
 ## Scheme selection in Sandbox
 
-Trusted root chats with an active Unix-local SDK session can use the dedicated selection tools.
-The app reads the currently authorized generation pair and its baseline from the same chat,
-verifies both receipts and binds them to a reserved selection SID and startup key. Startup retries
-preserve the original user message and source receipts. Only a verified pre-commit rejection
-clears the intent. An active run is recovered by hash-verified reads at the bound SID and pointer.
-Selection status and recovery never invoke the Host's auto-applying resume command.
+Trusted root project chats use the private selection service inside a Unix-local SDK Sandbox.
+Approve selection startup, policy revision, policy confirmation and final choice separately.
+For selection_decide, pass null rank for policy approval or the chosen rank from the frozen recommendation.
+Show that rank for approval. Resolve it to a unique ID only after verifying the current display digest.
+Send the verified ID to MCP and compare the final receipt. Do not persist another ranking in the chat.
+The ordinary workbench MCP connection stays disabled in Sandbox.
+Persist the verified designTaskId on fresh formal starts and exploration conversions.
+Carry it through revision and purpose changes. Refuse selection when the verified task is missing.
+Check the current producer pointers and authorization before each operation and again before publication.
+Store the task, original message, reserved session, random startup key and approved receipts before sending selection_start.
+Pass expected_input_digest as the lowercase SHA-256 hex digest of the canonical array of message, baseline receipt and scheme receipt.
+Never send the four input files or infer a task from the project list. An unknown outcome retains the startup intent.
+Only a verified pre-commit rejection may clear it. Use selection_status and hash-checked selection_read_view pages for recovery.
+Never use selection_resume to query progress. It can apply a pending draft.
 
-Selection uses a fixed, admitted application runner from selection Host 1.1.0 or later in major
-version 1 and checks the required sibling layout. The SDK command carries only an app-issued
-operation ID. Private owner-only files carry the request and raw business bytes. A one-shot
-authenticated loopback control connection authorizes startup, tracks the child process group and
-confirms cleanup. Stop revokes launch permission and awaits process-group cleanup before SDK
-disposal. Business output uses the application 4 MiB budget, independently of SDK shell output.
-The host verifies the completion receipt and reaps any SDK process ID before accepting results.
-Public Sandbox shell command admission remains as specified above.
+Use one authenticated MCP connection per tool invocation. The SDK command carries only an operation ID.
+The private supervisor registers a dedicated process group before releasing the launcher.
+Pass --project and --supervised-pgid to the admitted executable. The release owns the service interpreter.
+For selection_start and selection_apply arguments, provide an exclusive project directory through --supervised-scratch.
+Use a random operation ID. Verify directory ownership before cleanup after process exit.
+Never sweep sibling directories. Progress queries and recovery reads create no project scratch directory.
+Separate authenticated loopback streams carry lifecycle control and MCP messages. SDK shell output can truncate large frames.
+Verify the tool list, read-only annotations, startup guard and design_capabilities before any business request.
+Limit arguments to 1 MiB and result text to 2 MiB. Verify text against structured content and preserve numeric literals.
+Only expose approved failure codes. Stop, timeout and control disconnect revoke the gate and reap the group.
+Revoking project trust interrupts active selection. Require cleanup acknowledgement and SDK exit before publishing.
+Exercise framing, cancellation and process cleanup in selectionExecution.test.ts.
+Use sdkScheme.test.ts for approval, startup recovery, frozen decisions and final authority.
 
 Policy and recommendation displays use the guarded assistant transcript and gain authority only
 after successful settlement. A decision checks the current run, phase, frozen digest, preceding
 visible message and actual user input. The recommendation and final human choice are distinct
 artifacts. The initial evaluation and selection verification run through the current SDK session.
+
+## Engineering service isolation
+
+The release supplies the executable at `<data>/design-mcp/design-mcp` on POSIX.
+Only a trusted root project turn outside Sandbox can request the draft contract.
+The workflow host opens one private stdio connection on demand and passes the canonical
+project as both cwd and the sole value of --project. The existing scheme_draft_contract
+tool first checks design_capabilities. Fail closed on missing capabilities or inconsistent
+text and structured results. Keep the original text for exact numerical comparisons.
+Close the connection at turn settlement, on cancellation and before rebuilding the agent graph.
+Never use this transport to run selection outside Sandbox.
+
+Keep engineering decisions behind the native approval flow. Exclude servers inside the
+application's design-mcp directory from generic tool exposure. Recheck resolved paths
+before grants and calls. Also exclude catalogs advertising both design_capabilities and
+scheme_decide, regardless of server name or transport. This check cannot identify a proxy
+that masks the service path and rewrites its catalog.
+
+Protect the service directory and .mcp- scratch paths alongside .workflow-input- paths.
+Use the same checks for attachments, file tools and sandbox deletion. Keep .mcp.json accessible.
+The workbench does not install or manage an engineering service interpreter.
+
+For installed integration tests, set DESIGN_MCP_TEST_DATA to an isolated MCP release root
+with a working launcher, distribution manifest and skills. Run designMcp.test.ts and the
+installed cases in sdkScheme.test.ts. Set DESIGNRAIL_SCHEME_TEST_DIST separately
+to the standard release for independent review resources.
+Neither package alone covers both paths.
 
 ## Preserved MCP management
 
@@ -714,9 +863,9 @@ default graph. Example:
 Each node names an existing agent definition and declares its outgoing edges and history policy.
 `$root` is the reserved chat agent (`DesignRail`); it is not a definition. The resolver rejects unknown
 keys/versions/policies, duplicate or reserved nodes, the chat agent's name, self or repeated edges,
-undeclared targets, missing definitions and nodes unreachable from root. Cycles are allowed and share
-the root run's `maxTurns`. Composition rejects generated transfer tool names that collide with
-another tool of the same agent before any model call.
+undeclared targets, missing definitions and nodes unreachable from root. Cycles are allowed. Root chats and their handoffs have no fixed SDK turn limit. Stop still aborts
+the run. Child runs retain their configured limit (20 by default). Composition rejects generated
+transfer tool names that collide with another tool of the same agent before any model call.
 
 `history` selects the model-visible view for the current agent; it is history selection, not redaction.
 `all` keeps the admitted input. `without_tools` (`withoutToolHistory`) removes function call/result pairs
@@ -915,7 +1064,7 @@ These SDK defaults stay unchanged:
 - `toolNameCollisionPolicy: warn`: MCP tools use namespaced names that are checked for uniqueness.
 - No tool `outputSchema`: no consumer needs typed tool output.
 
-Direct MCP tools reject non-object arguments before transport; the MCP server validates its own input schema. A disabled subagent or MCP tool refuses an approval or fails a restored run before its effect. Tests: `sdkSessionManager.test.ts`, `sdkExecution.test.ts`, `sdkCapabilities.test.ts` and `modelConfiguration.test.ts`.
+Direct MCP tools reject non-object arguments before transport; the MCP server validates its own input schema. A disabled subagent or MCP tool refuses an approval or fails a restored run before its effect. If recovery fails before publishing a valid interruption, attachment waits for settlement so a stale approval cannot reappear. Tests: `sdkSessionManager.test.ts`, `sdkExecution.test.ts`, `sdkCapabilities.test.ts` and `modelConfiguration.test.ts`.
 
 ## Retained workspace actions and host notifications
 

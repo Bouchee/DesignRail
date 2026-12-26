@@ -4,39 +4,39 @@ import { applyLocale, currentLocale, t } from "./react";
 afterEach(() => applyLocale("en", {}));
 
 test("renders English synchronously with no setup", () => {
-	expect(t("desktop.menu.edit")).toBe("Edit");
+	expect(t("common.edit")).toBe("Edit");
 	expect(currentLocale()).toBe("en");
 });
 
 test("a bundled language renders once its catalog has loaded", async () => {
 	await applyLocale("zh-CN", {});
-	expect(t("desktop.menu.edit")).toBe("编辑");
+	expect(t("common.edit")).toBe("编辑");
 	expect(currentLocale()).toBe("zh-CN");
 });
 
 test("a local overlay wins and missing strings fall back to English", async () => {
-	await applyLocale("de", { de: { "desktop.menu.edit": "Bearbeiten" } });
+	await applyLocale("de", { de: { "common.edit": "Bearbeiten" } });
 	expect(currentLocale()).toBe("de");
-	expect(t("desktop.menu.edit")).toBe("Bearbeiten");
-	expect(t("desktop.menu.window")).toBe("Window");
+	expect(t("common.edit")).toBe("Bearbeiten");
+	expect(t("common.close")).toBe("Close");
 });
 
 test("a regional tag falls back through its base language overlay", async () => {
-	await applyLocale("de-AT", { "de-AT": {}, de: { "desktop.menu.window": "Fenster" } });
-	expect(t("desktop.menu.window")).toBe("Fenster");
+	await applyLocale("de-AT", { "de-AT": {}, de: { "common.close": "Schließen" } });
+	expect(t("common.close")).toBe("Schließen");
 });
 
 test("re-applying without an overlay removes its strings", async () => {
-	await applyLocale("de", { de: { "desktop.menu.edit": "Bearbeiten" } });
+	await applyLocale("de", { de: { "common.edit": "Bearbeiten" } });
 	await applyLocale("de", {});
-	expect(t("desktop.menu.edit")).toBe("Edit");
+	expect(t("common.edit")).toBe("Edit");
 });
 
 test("an English overlay customizes the bundled catalog and can be removed", async () => {
-	await applyLocale("en", { en: { "desktop.menu.edit": "Editing" } });
-	expect(t("desktop.menu.edit")).toBe("Editing");
+	await applyLocale("en", { en: { "common.edit": "Editing" } });
+	expect(t("common.edit")).toBe("Editing");
 	await applyLocale("en", {});
-	expect(t("desktop.menu.edit")).toBe("Edit");
+	expect(t("common.edit")).toBe("Edit");
 });
 
 test("<T> renders interpolated values as literal text, never as markup", async () => {
@@ -61,7 +61,7 @@ test("<T> renders interpolated values as literal text, never as markup", async (
 test("prototype-named overlay keys never pollute objects", async () => {
 	await applyLocale("de", { de: JSON.parse('{"__proto__":{"polluted":"yes"},"constructor":"c"}') });
 	expect(({} as Record<string, unknown>).polluted).toBeUndefined();
-	expect(t("desktop.menu.edit")).toBe("Edit");
+	expect(t("common.edit")).toBe("Edit");
 });
 
 test("useT hands out a new translator on every language or catalog change", async () => {
@@ -72,13 +72,13 @@ test("useT hands out a new translator on every language or catalog change", asyn
 	const Probe = () => {
 		const translate = useT();
 		seen.push(translate);
-		return translate("desktop.menu.edit");
+		return translate("common.edit");
 	};
 	expect(renderToStaticMarkup(createElement(Probe))).toBe("Edit");
 	expect(renderToStaticMarkup(createElement(Probe))).toBe("Edit");
-	await applyLocale("de", { de: { "desktop.menu.edit": "Bearbeiten" } });
+	await applyLocale("de", { de: { "common.edit": "Bearbeiten" } });
 	expect(renderToStaticMarkup(createElement(Probe))).toBe("Bearbeiten");
-	await applyLocale("de", { de: { "desktop.menu.edit": "Ändern" } });
+	await applyLocale("de", { de: { "common.edit": "Ändern" } });
 	expect(renderToStaticMarkup(createElement(Probe))).toBe("Ändern");
 	expect(seen[0]).toBe(seen[1]);
 	expect(new Set(seen).size).toBe(3);
@@ -105,10 +105,10 @@ test("an attributed tag from a local file never reaches <T>: the code-owned href
 
 test("resolution walks exactly tag → base → English, never an unlisted script fallback", async () => {
 	await applyLocale("zh-Hant-TW", {
-		"zh-Hant": { "desktop.menu.edit": "編輯 (Hant)" },
-		zh: { "desktop.menu.edit": "编辑" },
+		"zh-Hant": { "common.edit": "編輯 (Hant)" },
+		zh: { "common.edit": "编辑" },
 	});
-	expect(t("desktop.menu.edit")).toBe("编辑");
+	expect(t("common.edit")).toBe("编辑");
 });
 
 test("localeOf names the language a translator was issued for", async () => {

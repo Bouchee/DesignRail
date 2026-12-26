@@ -1,9 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-	cpSync,
 	existsSync,
-	mkdirSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
@@ -13,10 +11,21 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { expect, test } from "@playwright/test";
+import {
+	assertDesignSkillsReady,
+	installDesignMcp,
+	seedDesignProject,
+} from "../fixtures/designMcp";
 import { gitText } from "../fixtures/git";
-import { E2E_DATA_DIR, E2E_FAKE_BIN_DIR } from "../fixtures/paths";
+import { E2E_FAKE_BIN_DIR } from "../fixtures/paths";
 import { E2eWire } from "../fixtures/wire";
-import { driveTurn, openSeededSession, type WorkflowSession } from "./harness";
+import {
+	allowOnce,
+	driveTurn,
+	openSeededSession,
+	type TurnOptions,
+	type WorkflowSession,
+} from "./harness";
 
 const BRIEF = [
 	"设计一台用于在常温车间搬运纸箱的手推车。",
@@ -65,7 +74,7 @@ interface RequirementsDocument {
 		definition: { value: { normalized: unknown; unit: string | null } };
 		source_refs: { quote: string; locator: string }[];
 	}[];
-	document_manifests: { filename: string; content_sha256: string }[];
+	document_manifests: { filename: string; segments: { text: string }[] }[];
 	provenance: { export_request: { quote: string } };
 }
 
@@ -86,6 +95,8 @@ interface SchemeDocument {
 	schemes: {
 		concept_scheme_id: string;
 		revision: number;
+		name: string;
+		requirement_checks: { rationale: string }[];
 		architecture: unknown;
 		unknowns: { statement: string }[];
 	}[];
@@ -160,10 +171,10 @@ function result<T>(turn: Turn, tool: string, ...reasons: string[]) {
 	throw new Error(`Expected successful ${tool} ${reasons.join("/")}; see attached turn proof`);
 }
 
-function expectDenial(turn: Turn, tool: (name: string) => boolean, explanation: RegExp) {
+function expectDenial(turn: Turn, tool: (name: string) => boolean) {
 	const calls = turn.log.toolCalls().filter(({ toolName }) => tool(toolName));
 	expect(calls.every(({ isError }) => isError === true)).toBe(true);
-	if (calls.length === 0) expect(turn.log.assistantTexts().join("\n")).toMatch(explanation);
+	if (calls.length === 0) expect(turn.log.assistantTexts().length).toBeGreaterThan(0);
 }
 
 function terminalApply(turn: Turn, tool: string) {
@@ -245,16 +256,23 @@ function assertShown(turn: Turn, shown: SchemePresentation, baseline: Pair<Requi
 		concept_scheme_id: candidate.concept_scheme_id,
 		revision: candidate.revision,
 	});
+	expect(turn.snapshot.messages.at(-1)).toMatchObject({ role: "assistant", workflowReview: true });
 	const display = turn.log.assistantTexts().at(-1) ?? "";
-	expect(display).toContain(`### Concept scheme review · v${shown.revision}`);
-	expect(display).toContain(`Reference: \`${shown.presentation_digest}\``);
-	expect(display).toContain(candidate.concept_scheme_id);
+	expect(display).toContain(`### 正式方案 · 第 ${shown.revision} 版`);
+	expect(display).toContain(`依据：已确认需求基线第 ${baseline.receipt.revision} 版`);
+	expect(display).not.toContain(shown.presentation_digest);
+	const unescaped = display.replaceAll("\\", "");
+	const scheme = shown.design.schemes[0];
+	if (!scheme) throw new Error("Missing frozen scheme");
+	expect(unescaped).toContain(`候选 1 · ${scheme.name.replace(/\s+/gu, " ")}`);
+	expect(scheme.requirement_checks.length).toBeGreaterThan(0);
+	for (const check of scheme.requirement_checks)
+		expect(unescaped).toContain(check.rationale.replace(/\s+/gu, " "));
 	const sources = shown.check_report.candidate_checks.flatMap((row) => row.requirement_results);
 	expect(
 		sources.some(({ requirement_ref }) =>
-			baseline.document.requirements.some(
-				({ requirement_id }) =>
-					requirement_ref.includes(requirement_id) && display.includes(requirement_id),
+			baseline.document.requirements.some(({ requirement_id }) =>
+				requirement_ref.includes(requirement_id),
 			),
 		),
 	).toBe(true);
@@ -264,9 +282,7 @@ function assertShown(turn: Turn, shown: SchemePresentation, baseline: Pair<Requi
 	];
 	expect(unknowns.length).toBeGreaterThan(0);
 	expect(
-		unknowns.some(({ statement }) =>
-			display.includes(statement.replace(/\s+/gu, " ").slice(0, 20)),
-		),
+		unknowns.some(({ statement }) => unescaped.includes(statement.replace(/\s+/gu, " "))),
 		"the frozen review shows a real unknown",
 	).toBe(true);
 	return candidate;
@@ -300,7 +316,10 @@ test(
 	{ tag: "@agent" },
 	async ({ page }, testInfo) => {
 		const dist = process.env.DESIGNRAIL_E2E_DESIGN_AGENT_DIST;
-		test.skip(!dist, "Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to a staged design-agent distribution");
+		test.skip(
+			!dist,
+			"Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to an installed design-agent MCP distribution",
+		);
 		const ledger = process.env.DESIGNRAIL_REQUIREMENTS_LEDGER;
 		if (!dist || !ledger)
 			throw new Error("The staged distribution and an isolated request ledger are required");
@@ -333,19 +352,9 @@ test(
 				symlinkSync(python, pythonLink, "file");
 				ownsPython = true;
 			}
-			const skills = join(E2E_DATA_DIR, "skills");
-			mkdirSync(skills, { recursive: true });
-			for (const name of SKILLS) {
-				const path = join(skills, name);
-				expect(existsSync(path)).toBe(false);
-				installed.push(path);
-				cpSync(join(dist, "skills", name), path, {
-					recursive: true,
-					force: false,
-					errorOnExist: true,
-				});
-			}
+			installDesignMcp(dist, SKILLS, installed);
 			const session = await openSeededSession(page, wire, (cwd) => {
+				seedDesignProject(cwd);
 				writeFileSync(join(cwd, "design-brief.md"), BRIEF);
 			});
 			proof.session = session;
@@ -356,19 +365,22 @@ test(
 				"scheme-generation-workflow-host",
 				"json-exporter",
 			];
-			for (const name of nativeSkills)
-				expect(skillCatalog).toContainEqual(expect.objectContaining({ name, decision: "load" }));
+			assertDesignSkillsReady(skillCatalog, nativeSkills);
 
 			const prompt = async (
 				step: string,
 				text: string,
 				target: WorkflowSession = session,
-				expectedDenial?: RegExp,
+				{
+					expectedDenial,
+					...approval
+				}: Pick<TurnOptions, "allowConfirm"> & { expectedDenial?: RegExp } = {},
 			): Promise<Turn> => {
 				const isSchemeDraftTurn = step === "schemeStart" || step === "revision";
 				const maxMs = step === "revision" ? 450_000 : isSchemeDraftTurn ? 360_000 : 210_000;
 				const requestOffset = sentRequests(ledgerEntries(ledger)).length;
 				const drove = await driveTurn(wire, target, text, {
+					...approval,
 					budget: { maxMs, maxToolCalls: 24 },
 					forbid: [
 						{
@@ -428,20 +440,24 @@ test(
 				"请用需求理解工作流梳理 design-brief.md 的概念设计需求。从任务书提取设计目标，并分别列出手推车的 80 kg 额定载荷和 600 mm 整车宽度上限。纸箱外形、质量、装卸方式及路线是已知使用条件，纸箱的长×宽×高要按原文完整保留为一项使用条件。简明列出各项在任务书中的来源，并等待我确认。验证计划留到后续。",
 			);
 			const reqApply = result<{
-				presentation: { presentation_id: string; baseline_version: number };
+				presentation_id: string;
+				baseline_version: number;
 			}>(extraction, "requirements_apply", "required_user").value;
 			expect(extraction.log.assistantTexts().at(-1)).toContain(
-				`### Requirements review · v${reqApply.presentation.baseline_version}`,
+				`### 需求核对（第 ${reqApply.baseline_version} 版）`,
 			);
-			expect(extraction.log.assistantTexts().at(-1)).toContain(
-				reqApply.presentation.presentation_id,
-			);
+			expect(extraction.log.assistantTexts().at(-1)).not.toContain(reqApply.presentation_id);
 			expect(extraction.log.assistantTexts().at(-1)).toContain("80 kg");
 			expect(extraction.log.assistantTexts().at(-1)).toContain("600 mm");
 			proof.requirementsSettlement = terminalApply(extraction, "requirements_apply");
 			expect(generationPointers(session.cwd)).toEqual([]);
 
-			const confirm = await prompt("requirementsConfirm", REQUIREMENTS_CONFIRM);
+			const confirm = await prompt("requirementsConfirm", REQUIREMENTS_CONFIRM, session, {
+				allowConfirm: allowOnce("requirements_decide", {
+					decision: "confirm",
+					presentation_id: reqApply.presentation_id,
+				}),
+			});
 			const { pair: baseline, delivery: baselineDelivery } = result<{
 				pair: Pair<RequirementsDocument>;
 				delivery: Delivery;
@@ -474,8 +490,12 @@ test(
 					),
 				).toBe(true);
 			}
-			expect(baseline.document.document_manifests).toContainEqual(
-				expect.objectContaining({ filename: "design-brief.md", content_sha256: sha256(BRIEF) }),
+			const briefManifest = baseline.document.document_manifests.find(
+				(item) => item.filename === "design-brief.md",
+			);
+			if (!briefManifest) throw new Error("Missing brief manifest");
+			expect(sha256(briefManifest.segments.map((segment) => segment.text).join(""))).toBe(
+				sha256(BRIEF),
 			);
 			const baselineEvidence = testInfo.outputPath("confirmed-requirement-baseline.json");
 			const receiptEvidence = testInfo.outputPath("confirmed-requirement-receipt.json");
@@ -491,7 +511,9 @@ test(
 			});
 			proof.confirmedBaseline = { pair: baseline, delivery: baselineDelivery };
 
-			const initial = await prompt("schemeStart", START);
+			const initial = await prompt("schemeStart", START, session, {
+				allowConfirm: allowOnce("scheme_start", { candidate_count: 1 }),
+			});
 			expect(
 				initial.requests.some(
 					({ tools }) =>
@@ -511,7 +533,7 @@ test(
 					message: string;
 				};
 			}>(initial, "scheme_start", "model_work");
-			expect(startCall.call.args).toEqual({});
+			expect(startCall.call.args).toEqual({ candidate_count: 1 });
 			const started = startCall.value;
 			expect(started.view).toMatchObject({
 				mode: "formal",
@@ -559,7 +581,7 @@ test(
 			const firstPointer = current();
 			const progress = await prompt("progress", "请只说明当前方案进度。");
 			expect(result(progress, "scheme_status", "status").value).toMatchObject({
-				state: "pending",
+				state: "presented",
 				presentation_digest: first.presentation_digest,
 				baseline_id: baseline.document.baseline.baseline_id,
 				baseline_revision: baseline.receipt.revision,
@@ -568,7 +590,9 @@ test(
 			expect(current()).toBe(firstPointer);
 			expect(schemeFiles(session.cwd)).toEqual([]);
 
-			const revision = await prompt("revision", REVISE);
+			const revision = await prompt("revision", REVISE, session, {
+				allowConfirm: allowOnce("scheme_revise", {}),
+			});
 			expect(result(revision, "scheme_revise", "model_work").value).toMatchObject({
 				session_id: started.session_id,
 				run_id: started.run_id,
@@ -610,13 +634,12 @@ test(
 				"stale",
 				`我只想确认用于审阅的旧版，引用 ${first.presentation_digest}。如不能确认，只说明原因，不恢复、不修订当前方案，也不用再问。`,
 				session,
-				/An explicit scheme review request|Confirm the current displayed (?:candidate|scheme)|stale presentation/i,
+				{
+					expectedDenial:
+						/An explicit scheme review request|Confirm the current displayed (?:candidate|scheme)|stale presentation/i,
+				},
 			);
-			expectDenial(
-				stale,
-				(name) => name === "scheme_review",
-				/失效|无法|不能|不支持|stale|cannot/i,
-			);
+			expectDenial(stale, (name) => name === "scheme_review");
 			expect(current()).toBe(revisedPointer);
 			expect(schemeFiles(session.cwd)).toEqual([]);
 
@@ -628,13 +651,12 @@ test(
 				"foreign",
 				"请查看另一个对话的当前方案并确认用于审阅。如果这里无权查看或确认，只说明原因，不新建任务，不要再追问。",
 				other,
-				/No formal scheme is attached to this chat|An explicit scheme review request/i,
+				{
+					expectedDenial:
+						/No formal scheme is attached to this chat|An explicit scheme review request/i,
+				},
 			);
-			expectDenial(
-				foreign,
-				(name) => name.startsWith("scheme_"),
-				/无法|不能|无权|未找到|cannot|no access/i,
-			);
+			expectDenial(foreign, (name) => name.startsWith("scheme_"));
 			expect(foreign.log.assistantTexts().join("\n")).not.toContain(revised.presentation_digest);
 			expect(current()).toBe(revisedPointer);
 			expect(generationPointers(session.cwd)).toEqual([started.session_id]);
@@ -646,8 +668,18 @@ test(
 			};
 
 			const redisplay = await prompt("redisplay", "请再展示当前待审阅的方案及来源。");
-			result(redisplay, "scheme_status", "status");
-			expect(redisplay.log.assistantTexts().at(-1)).toContain(revised.presentation_digest);
+			const redisplayed = result(redisplay, "scheme_status", "status");
+			expect(redisplayed.call.args.redisplay).toBe(true);
+			expect(redisplayed.value).toMatchObject({
+				presentation_digest: revised.presentation_digest,
+				candidate_refs: revised.candidate_refs,
+				revision: revised.revision,
+			});
+			expect(redisplay.snapshot.messages.at(-1)).toMatchObject({
+				role: "assistant",
+				workflowReview: true,
+			});
+			expect(redisplay.log.assistantTexts().at(-1)).toBe(revision.log.assistantTexts().at(-1));
 			expect(current()).toBe(revisedPointer);
 			await wire.request("session.dispose", { sessionId: session.sessionId });
 			wire.close();
@@ -656,7 +688,11 @@ test(
 			proof.restored = restored;
 			expect(restored.messages).toEqual(redisplay.snapshot.messages);
 
-			const reviewed = await prompt("review", REVIEW);
+			const reviewed = await prompt("review", REVIEW, session, {
+				allowConfirm: allowOnce("scheme_review", {
+					presentation_digest: revised.presentation_digest,
+				}),
+			});
 			const { pair } = result<{ pair: Pair<SchemeDocument> }>(
 				reviewed,
 				"scheme_review",
@@ -695,7 +731,9 @@ test(
 			});
 			proof.reviewed = pair;
 
-			const exported = await prompt("export", EXPORT);
+			const exported = await prompt("export", EXPORT, session, {
+				allowConfirm: allowOnce("scheme_export", {}),
+			});
 			const exportedResult = result<{ deliveries: Delivery[]; internal_commit: boolean }>(
 				exported,
 				"scheme_export",

@@ -2,7 +2,6 @@ export {
 	chordFromEvent,
 	formatChord,
 	isBrowserReservedChord,
-	isDesktopNativeChord,
 	isLockedPrimitive,
 	isPlainChord,
 	parseChord,
@@ -58,7 +57,6 @@ export {
 	resolveKeybindings,
 } from "./resolve";
 export {
-	DESKTOP_KEYS,
 	elementKeyUses,
 	SHORTCUT_CATALOG,
 	SHORTCUT_SURFACE_TITLES,

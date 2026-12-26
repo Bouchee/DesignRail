@@ -16,12 +16,11 @@ import {
 
 const MAC = "MacIntel";
 const LINUX = "Linux x86_64";
-const WINDOWS = "Win32";
 
 type ResolveInput = Omit<Parameters<typeof resolveKeybindings>[0], "platform">;
 
-const rowsFor = (desktop: boolean, platform: string, input: ResolveInput = {}) =>
-	shortcutRows({ desktop, keybindings: resolveKeybindings({ platform, ...input }) });
+const rowsFor = (platform: string, input: ResolveInput = {}) =>
+	shortcutRows({ keybindings: resolveKeybindings({ platform, ...input }) });
 
 const labels = (rows: readonly ShortcutRow[], id: string) =>
 	rows.find((row) => row.id === id)?.chords.map((chord) => chord.label);
@@ -46,7 +45,7 @@ describe("the shortcut catalog", () => {
 	});
 
 	test("lists the bottom rail's horizontal keys apart from the side rails' vertical ones", () => {
-		const rows = rowsFor(false, LINUX);
+		const rows = rowsFor(LINUX);
 		expect(labels(rows, "rails.up")).toEqual(["↑", "K"]);
 		expect(labels(rows, "rails.down")).toEqual(["↓", "J"]);
 		expect(labels(rows, "rails.left")).toEqual(["←", "H"]);
@@ -74,7 +73,7 @@ describe("the shortcut catalog", () => {
 	});
 
 	test("a rebound twin shows on every direction row; inside an element that took it over it shows lost", () => {
-		const rows = rowsFor(false, LINUX, {
+		const rows = rowsFor(LINUX, {
 			overrides: { "arrows.down": ["KeyU"], "trees.search": ["KeyU"] },
 		});
 		expect(labels(rows, "transcript.down")).toEqual(["↓", "U"]);
@@ -87,7 +86,7 @@ describe("the shortcut catalog", () => {
 	});
 
 	test("lists the trees' letters: hjkl beside the arrows and S for search", () => {
-		const rows = rowsFor(false, LINUX);
+		const rows = rowsFor(LINUX);
 		expect(labels(rows, "trees.up")).toEqual(["↑", "K"]);
 		expect(labels(rows, "trees.down")).toEqual(["↓", "J"]);
 		expect(labels(rows, "trees.expand")).toEqual(["→", "L"]);
@@ -125,11 +124,10 @@ describe("the shortcut catalog", () => {
 			},
 		] as const;
 		const mac = shortcutRows({
-			desktop: false,
 			keybindings: resolveKeybindings({ platform: MAC, extensions }),
 			extra,
 		});
-		const linux = rowsFor(false, LINUX, { extensions });
+		const linux = rowsFor(LINUX, { extensions });
 		expect(labels(mac, "hint-mode.show")).toEqual(["F", "⌘;"]);
 		expect(labels(linux, "hint-mode.show")).toEqual(["F", "Ctrl+;"]);
 		expect(
@@ -138,23 +136,23 @@ describe("the shortcut catalog", () => {
 				.slice(-2)
 				.map((row) => row.id),
 		).toEqual(["hint-mode.show", "hint-mode.exit"]);
-		expect(labels(rowsFor(false, LINUX), "hint-mode.show")).toBeUndefined();
-		const off = rowsFor(false, LINUX, { extensions: [{ ...extensions[0], enabled: false }] });
+		expect(labels(rowsFor(LINUX), "hint-mode.show")).toBeUndefined();
+		const off = rowsFor(LINUX, { extensions: [{ ...extensions[0], enabled: false }] });
 		expect(labels(off, "hint-mode.show")).toBeUndefined();
 	});
 
 	test("shows effective chords: an override at once, an unbound command not at all", () => {
-		const rows = rowsFor(false, LINUX, {
+		const rows = rowsFor(LINUX, {
 			overrides: { "search.open": ["Mod+Alt+KeyS"], "files.findInFiles": [] },
 		});
 		expect(labels(rows, "search.open")).toEqual(["Ctrl+Alt+S"]);
 		expect(labels(rows, "files.findInFiles")).toBeUndefined();
-		const group = rowsFor(false, LINUX, { overrides: { "focus.group2": ["Mod+Alt+Digit2"] } });
+		const group = rowsFor(LINUX, { overrides: { "focus.group2": ["Mod+Alt+Digit2"] } });
 		expect(labels(group, "focus.group")?.slice(0, 3)).toEqual(["Ctrl+1", "Ctrl+Alt+2", "Ctrl+3"]);
 	});
 
 	test("carries a losing chord as a conflict with its winner, not as an active chord", () => {
-		const rows = rowsFor(false, LINUX, {
+		const rows = rowsFor(LINUX, {
 			extensions: [
 				{
 					extension: "notes",
@@ -186,18 +184,13 @@ describe("the shortcut catalog", () => {
 		expect(rows.find((row) => row.id === "search.open")?.conflicts).toEqual([]);
 	});
 
-	test("marks an override onto a desktop chord inactive, taken by the desktop's row", () => {
-		const rows = rowsFor(true, LINUX, { overrides: { "search.open": ["Mod+KeyQ"] } });
-		const search = rows.find((row) => row.id === "search.open");
-		expect(search?.chords).toEqual([]);
-		expect(search?.conflicts).toEqual([
-			{ keys: ["Ctrl", "Q"], label: "Ctrl+Q", winner: "desktop.quit" },
-		]);
-		expect(labels(rows, "desktop.quit")).toEqual(["Ctrl+Q"]);
+	test("a custom settings chord appears without a host menu reservation", () => {
+		const rows = rowsFor(LINUX, { overrides: { "search.open": ["Mod+Comma"] } });
+		expect(labels(rows, "search.open")).toEqual(["Ctrl+,"]);
 	});
 
 	test("lists the transcript's and the strips' letters beside the arrows they repeat", () => {
-		const rows = rowsFor(false, LINUX);
+		const rows = rowsFor(LINUX);
 		expect(labels(rows, "transcript.up")).toEqual(["↑", "K"]);
 		expect(labels(rows, "transcript.expand")).toEqual(["→", "L"]);
 		expect(labels(rows, "transcript.page")).toEqual(["PgUp", "PgDn", "Space", "Shift+Space"]);
@@ -209,50 +202,20 @@ describe("the shortcut catalog", () => {
 		expect(labels(rows, "tabs.previous")).toEqual(["←", "H"]);
 		expect(labels(rows, "tabs.next")).toEqual(["→", "L"]);
 		expect(labels(rows, "composer.enterTranscript")).toEqual(["Ctrl+↑"]);
-		expect(labels(rowsFor(false, MAC), "composer.enterTranscript")).toEqual(["⌘↑"]);
+		expect(labels(rowsFor(MAC), "composer.enterTranscript")).toEqual(["⌘↑"]);
 	});
 
 	test("takes table chords from the table, never chords a browser does not deliver", () => {
-		const browser = rowsFor(false, LINUX);
+		const browser = rowsFor(LINUX);
 		expect(labels(browser, "workspace.new")).toEqual(["Ctrl+Alt+N"]);
 		expect(labels(browser, "tab.close")).toEqual(["Ctrl+Alt+W"]);
 		expect(labels(browser, "shortcuts.open")).toEqual(["Ctrl+?"]);
 		expect(labels(browser, "focus.group")).toEqual(["Ctrl+1–9"]);
-		const desktop = rowsFor(true, MAC);
-		expect(labels(desktop, "workspace.new")).toEqual(["⌘N"]);
-		expect(labels(desktop, "tab.close")).toEqual(["⌘W"]);
-		expect(labels(desktop, "shortcuts.open")).toEqual(["⌘?"]);
-	});
-
-	test("shows desktop-only chords only in the desktop app, for its platform", () => {
-		const ids = (rows: readonly ShortcutRow[]) =>
-			rows.filter((row) => row.surface === "desktop").map((row) => row.id);
-		expect(ids(rowsFor(false, MAC))).toEqual([]);
-		expect(ids(rowsFor(true, MAC))).toEqual([
-			"desktop.settings",
-			"desktop.quit",
-			"desktop.zoomIn",
-			"desktop.zoomOut",
-			"desktop.zoomReset",
-			"desktop.minimize",
-			"desktop.hide",
-			"desktop.hideOthers",
-		]);
-		const windows = rowsFor(true, WINDOWS);
-		expect(ids(windows)).toEqual([
-			"desktop.settings",
-			"desktop.closeItem",
-			"desktop.zoomIn",
-			"desktop.zoomOut",
-			"desktop.zoomReset",
-		]);
-		expect(labels(windows, "desktop.settings")).toEqual(["Ctrl+,"]);
-		expect(labels(rowsFor(true, LINUX), "desktop.quit")).toEqual(["Ctrl+Q"]);
 	});
 
 	test("lists the review surfaces' cursor, comment and composer keys", () => {
-		const mac = rowsFor(false, MAC);
-		const linux = rowsFor(false, LINUX);
+		const mac = rowsFor(MAC);
+		const linux = rowsFor(LINUX);
 		expect(labels(linux, "review.cursorUp")).toEqual(["↑", "K"]);
 		expect(labels(linux, "review.cursorLeft")).toEqual(["←", "H"]);
 		expect(labels(linux, "review.extendUp")).toEqual(["Shift+↑", "Shift+K"]);
@@ -274,8 +237,8 @@ describe("the shortcut catalog", () => {
 	});
 
 	test("spells feature keys per platform", () => {
-		const mac = rowsFor(false, MAC);
-		const linux = rowsFor(false, LINUX);
+		const mac = rowsFor(MAC);
+		const linux = rowsFor(LINUX);
 		expect(labels(mac, "review.nextFile")).toEqual(["⌥↓"]);
 		expect(labels(linux, "review.nextFile")).toEqual(["Alt+↓"]);
 		expect(labels(mac, "review.markViewed")).toEqual(["V"]);

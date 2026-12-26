@@ -10,6 +10,11 @@ tags: [chat]
 
 ## DesignRail SDK execution contract
 
+The Skills dialog lists native design capabilities independently of optional skill visibility.
+Only application installations can enable them. Show project trust, service and selection supervisor issues separately.
+Read review availability from the application scheme-generation-workflow-host entry. A missing review package affects only the independent review row.
+
+
 The composer Sandbox toggle reads the saved per-chat choice from host session state. It sends the
 change through `session.setSandbox` and disables the control during a run or a pending setting
 request. Runtime start failures use the existing persistent run error. The control explains that
@@ -487,10 +492,8 @@ paragraphs/code, a tool card body, review-package comments, and an Activity row'
 retain their semantic order. Virtuoso and DOM traversal consume the projected rows; Pi turns, persistence,
 stream status, and every non-presentation derivation remain chronological. `chatPreferences.ts` owns the
 closed preference and its oldest-first default, then hydrates the store before React mounts. Browser clients
-read/write a host-qualified localStorage key and synchronize that key across same-origin tabs; a native shell
-may inject the same narrow string-storage adapter under its stable backend-profile/window identity so a
-dynamic loopback port cannot erase the preference on restart. It never enters `AppConfig`, so choosing
-newest-first cannot change another browser, device, host, or native window.
+read/write a host-qualified localStorage key and synchronize that key across same-origin tabs. It never enters `AppConfig`, so choosing
+newest-first cannot change another browser, device or host.
 
 **Sticky activity breadcrumb.** While the transcript's top visible content remains inside expanded
 Activity → Thinking → tool disclosures whose original headers have scrolled above the viewport, one
@@ -977,8 +980,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     over itself.
   - A frame that cannot run scripts (`iframe[sandbox]` without `allow-scripts`) counts when the pointer is
     over it or it has focus. Then any transcript scroll no script made is reader movement, unless it lands
-    exactly on the latest edge (a clamp). The desktop window always shows mockups static, so there
-    this is the path that applies.
+    exactly on the latest edge (a clamp).
 
   A scripted frame's hover or focus is never provenance: its own `focus()` scrolls the transcript, and
   counting that detached a following reader with no input (review of #1600). A script-capable frame without
@@ -1148,8 +1150,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   Newest-first header deltas preserve a detached historical anchor; viewport resize re-evaluates the live
   pin without moving a response that has not reached the pin line. Initial/order placement is direct, and reduced motion
   makes every programmatic destination immediate while preserving identical state and final geometry.
-  A destination is also reached at the position the engine actually produced for it: WebKit (the macOS
-  desktop WKWebView) truncates fractional scroll writes where Chromium rounds, so a write can land almost a
+  A destination is also reached at the position the engine actually produced for it: WebKit truncates fractional scroll writes where Chromium rounds, so a write can land almost a
   pixel short of `GEOMETRY_EPSILON`. That evidence holds only while the requested destination, the achieved
   position, and the scroll range are all unchanged. The streaming pin uses the same evidence, so it does not
   rewrite a position the engine already truncated. An instant return to the pin does not re-evaluate
@@ -2032,7 +2033,7 @@ Unknown custom messages retain their existing behavior.
   `SubagentTranscriptDialog.tsx`, **`useModelPreferences.ts`** (pinned / recents / default pair:
   the store read plus the `settings.update` writes every picker mount shares), and **`modelVisibility.ts`**
   (the hidden-models persistence seam `main.tsx` starts once: hydrates `store.hiddenModels` and writes it
-  back through the stable client-preference adapter or host-qualified localStorage — the store itself
+  back through host-qualified localStorage — the store itself
   touches no storage). `promptImages.tsx` is not an integration file: its one `store` import is the pure
   prompt-image draft model. `useModelCatalog` is the shared
   models-catalog seam `panels/NewWorkspaceDialog` also imports per-file, so the two pickers cannot
@@ -2134,3 +2135,7 @@ File opening uses only read/apply_patch's explicit path and existing specToolPat
 workspaceFileTarget and the normal onOpenFile callback. It never derives a path from result text.
 Stop only refocuses the composer before the existing SDK abort Ack request; queue IDs/images and
 host-owned durable queue semantics stay unchanged.
+
+Only assistant messages with `workflowReview === true` carry the localized read-only workflow
+snapshot label. Keep the marker when deriving transcript rows from restored messages. Render and
+copy the original Markdown normally. Never infer this label from text or tool names.

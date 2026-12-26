@@ -23,7 +23,6 @@ import {
 } from "@thinkrail/ui/dropdown-menu";
 import { cn } from "@thinkrail/ui/utils";
 import { useState, useSyncExternalStore } from "react";
-import { readNativePageZoomBridge } from "@/lib";
 import { type MarkdownOutlineSide, toast, useAppStore } from "@/store";
 import {
 	deriveSystemThemePair,
@@ -41,7 +40,6 @@ import { errorText, getTransport, supportsFonts } from "@/transport";
 import { CustomFontsGroup } from "./CustomFontsSettings";
 import { CustomThemesGroup } from "./CustomThemesSettings";
 import { FontsGroup } from "./FontsSettings";
-import { InterfaceZoomGroup } from "./InterfaceZoomSettings";
 import { LineWidthControl } from "./LineWidthSettings";
 import { SegmentedControl, type SegmentedControlOption } from "./SegmentedControl";
 import { SettingsDisclosure } from "./SettingsDisclosure";
@@ -210,7 +208,6 @@ export function AppearanceSettings() {
 	const theme = useAppStore((state) => state.theme);
 	const themeMode = useAppStore((state) => state.themeMode);
 	const systemThemePair = useAppStore((state) => state.systemThemePair);
-	const [pageZoom] = useState(readNativePageZoomBridge);
 	const [pending, setPending] = useState(false);
 	const [expanded, setExpanded] = useState(false);
 	const systemAppearance = useSyncExternalStore(onSystemAppearanceChange, readSystemAppearance);
@@ -476,7 +473,6 @@ export function AppearanceSettings() {
 			</SettingsGroup>
 			{fontsSupported ? <FontsGroup /> : null}
 			{fontsSupported ? <CustomFontsGroup /> : null}
-			<InterfaceZoomGroup bridge={pageZoom} />
 			<CustomThemesGroup
 				snapshot={userThemes}
 				issues={userThemeIssues}

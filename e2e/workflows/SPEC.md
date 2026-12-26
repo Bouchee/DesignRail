@@ -37,7 +37,8 @@ budgets. A scenario may override individual budget fields; omitted fields retain
 The resolved wall-time bound governs both the prompt RPC timeout and the observation watchdog.
 Routing retains the default 180 seconds / 60 tools. The prompt RPC may delay its acknowledgement for the host's send window; dispatch it with the
 turn budget as its explicit timeout and observe/respond concurrently. Attach its rejection handler at
-dispatch, fail promptly on rejection, and await the request after abort before returning. An unchanged
+dispatch and fail promptly on rejection. Await the prompt before returning. After normal completion,
+leave the host running so it can finish its automatic summary. Abort only on failure or a stop signal. An unchanged
 idle snapshot from before admission is not completion of the new turn. After forbid/error/budget
 checks, a satisfied stop signal aborts before answering any further question or approval. Otherwise,
 denied confirmations fail and abort immediately. Stop signals succeed only when no prohibition was
@@ -55,6 +56,14 @@ callback or missing tool call still denies. External decisions use the existing 
 
 `openSeededSession` uses `project.open`'s host-resolved `project.path` as its cwd and compares the default
 workspace against that path. A fixture's temporary-folder spelling can differ through symlinks.
+
+Playwright setup creates a private project root outside the application data directory for each run.
+Workers seed projects under that root. Teardown removes only the root allocated by that run.
+The engineering service rejects projects inside its installation.
+
+Engineering fixtures refuse existing installation targets. Only successfully copied directories enter the cleanup list.
+Before the first prompt, check that each required host is loaded and has no `workflowIssue`.
+A missing service must stop the scenario before any provider request.
 
 ## Validation and errors
 
@@ -79,16 +88,16 @@ exercise a model, advanced tool registration or session recovery. It also checks
 forbid/stop precedence, denial/abort, question anchors, final snapshot and missing-stop failure.
 
 `requirements-agent.live.spec.ts` opens two product chats in the same disposable workspace.
-It installs the staged `requirements-workflow-host` and `json-exporter` in the isolated application's
-skills directory, then follows actual tool results and workspace bytes through a sourced display,
+It installs the MCP service, distribution manifest and required Skills in the isolated application, then follows actual tool results and workspace bytes through a sourced display,
 read-only progress, revision, stale and cross-chat confirmation, reattachment, baseline confirmation
 and export reuse. The brief and revision are fixed test inputs. The proof retains the visible
 transcript, artifact and receipt, source locators/hashes, and request accounting.
 
 Run with the existing protected `DESIGNRAIL_E2E_CONFIG`, an absolute
-`DESIGNRAIL_E2E_DESIGN_AGENT_DIST` created by design-agent's `distribution/stage.py`, and a new
+`DESIGNRAIL_E2E_DESIGN_AGENT_DIST` pointing to an installed design-agent MCP bundle with a working launcher, and a new
 disposable `DESIGNRAIL_REQUIREMENTS_LEDGER` path. Set `DESIGNRAIL_E2E_REQUIREMENTS_PYTHON`
-to an absolute Python 3.11+ executable when the hermetic test PATH does not already supply one.
+for the remaining scheme CLI checks only. Requirements use the installed service launcher.
+The Sandbox integration fixture receives its installed bundle through DESIGNRAIL_E2E_DESIGN_AGENT_DIST.
 
 ```sh
 bun run e2e:agent e2e/workflows/requirements-agent.live.spec.ts --retries=0
@@ -224,3 +233,7 @@ multi-round clarification followed by implementation and restored-conversation r
 The original Pi implementations remain in Git history. Routing, importing and clarification with
 restored-conversation recall have current SDK cases; source presence does not establish a live pass.
 No helper reads an old Pi session transcript.
+
+## Engineering approvals
+
+Use allowOnce for each expected decision in a live turn. Match the tool and the complete argument object, including the displayed version or candidate IDs when present. Treat omitted requirements labels and include_ordinary as their documented defaults of [] and false. Reject extra calls and mismatches. The harness unit suite checks this without sending model requests.

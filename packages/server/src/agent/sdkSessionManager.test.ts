@@ -165,7 +165,25 @@ function offlineWeb(reply: (request: Request) => Response | Promise<Response>) {
 	return webFetchMock;
 }
 
-test("a root SDK run passes the 50-turn limit to the runner and completes a tool call", async () => {
+test("the third consecutive failure gives the model a recovery hint and permits correction", async () => {
+	writeFileSync(join(worktree, "ok.txt"), "ok");
+	const model = new ScriptedModel([
+		...["missing", "missing", "missing", "ok.txt"].map((path, index) =>
+			modelResponse([functionCall("read", { path }, { callId: `retry-${String(index)}` })]),
+		),
+		done(),
+	]);
+	configureAgentModelFactory(() => model);
+	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
+	await promptSession(sessionId, "Read the fixture.");
+	const feedback = (index: number) => JSON.stringify(model.calls[index]?.request.input.at(-1));
+	expect(feedback(2)).not.toContain("同一工具连续失败");
+	expect(feedback(3)).toContain("同一工具连续失败");
+	expect(feedback(4)).not.toContain("同一工具连续失败");
+	model.assertComplete();
+});
+
+test("a root SDK run passes the unlimited turn policy to the runner and completes a tool call", async () => {
 	writeFileSync(join(worktree, "fixture.txt"), "fixture bytes");
 	const model = new ScriptedModel([
 		modelResponse([functionCall("read", { path: "fixture.txt" }, { callId: "read" })]),
@@ -176,7 +194,7 @@ test("a root SDK run passes the 50-turn limit to the runner and completes a tool
 	const run = spyOn(Runner.prototype, "run");
 	try {
 		await promptSession(sessionId, "Read fixture.txt, then finish.");
-		expect(run.mock.calls[0]?.[2]?.maxTurns).toBe(50);
+		expect(run.mock.calls[0]?.[2]?.maxTurns).toBe(null);
 	} finally {
 		run.mockRestore();
 	}
@@ -2667,7 +2685,7 @@ test("native scheme start and revision use the ordinary model output budget", as
 	]);
 	expect(requests[0]?.tools.map((candidate) => candidate.name)).not.toContain("scheme_start");
 	expect(requests[1]?.tools.map((candidate) => candidate.name)).toContain("scheme_start");
-	expect(requests[2]?.tools.map((candidate) => candidate.name)).toContain("scheme_revise");
+	expect(requests[2]?.tools.map((candidate) => candidate.name)).not.toContain("scheme_revise");
 });
 
 test("steering reaches the next model boundary once and remains separate from follow-ups", async () => {

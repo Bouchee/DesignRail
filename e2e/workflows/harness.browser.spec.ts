@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { dirname } from "node:path";
 import { expect, test } from "@playwright/test";
 import { E2eWire } from "../fixtures/wire";
 import { openSeededSession } from "./harness";
@@ -30,6 +31,7 @@ test("a seeded SDK session uses the host-resolved default workspace without a mo
 		const session = await openSeededSession(page, wire, "code-only");
 		sessionId = session.sessionId;
 		expect(session.cwd).toBe(realpathSync(session.cwd));
+		expect(dirname(session.cwd)).toBe(realpathSync(process.env.THINKRAIL_E2E_WORKSPACES ?? ""));
 		const projects = await wire.request("project.list", {});
 		const project = projects.find((item) => item.path === session.cwd);
 		if (!project) throw new Error("The seeded session has no host project");

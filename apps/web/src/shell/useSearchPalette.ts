@@ -2,7 +2,7 @@ import { t as globalT, useT } from "@thinkrail/locales/react";
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { openFindInFiles } from "../findInFiles";
-import { chatDisplayName, copyText, readNativePageZoomBridge, useNativePageZoom } from "../lib";
+import { chatDisplayName, copyText } from "../lib";
 import { canStartProjectlessChat, startProjectlessChat } from "../panels/chatActions";
 import { enterDefaultWorkspace } from "../panels/defaultWorkspace";
 import { startChatInTab } from "../panels/openChat";
@@ -77,7 +77,6 @@ import {
 } from "./paletteCatalog";
 import { paletteNavigator } from "./paletteNavigation";
 import { focusAdjacentRegion } from "./regions";
-import { hasNativeShortcuts } from "./useAppShortcuts";
 import { activeTabActions, runActiveTabAction } from "./workbenchCommands";
 import { paletteWorkItems, watchWorkspaceBackfill } from "./workItemsSource";
 
@@ -158,10 +157,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		[protocolVersion, options.hasUpdateSettings],
 	);
 	const editors = useEditors();
-	const [nativeShortcuts] = useState(hasNativeShortcuts);
 	const keybindings = useResolvedKeybindings();
-	const [pageZoom] = useState(readNativePageZoomBridge);
-	const pageZoomValue = useNativePageZoom(pageZoom);
 	const [tabActions] = useState(activeTabActions);
 
 	const online = useAppStore(selectHostReachable);
@@ -248,10 +244,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			editors,
 			historyAvailable: historySessionId !== null,
 			canCreateProject: selectSupportsOnboarding({ protocolVersion }),
-			nativeShortcuts,
 			keybindings,
-			pageZoom,
-			pageZoomValue,
 			findInFilesAvailable: supportsTextSearch(protocolVersion) && textSearchScoped,
 			changesAvailable: activeWorkspace !== null && !isChatWorkspace(activeWorkspace),
 			centerGroupCount: activeLayout ? collectCenterGroups(activeLayout.center).length : 0,
@@ -333,10 +326,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		protocolVersion,
 		settled,
 		settleBlocked,
-		nativeShortcuts,
 		keybindings,
-		pageZoom,
-		pageZoomValue,
 		tabActions,
 		options,
 		contextProject,

@@ -168,7 +168,7 @@ describe("spacing at a call site", () => {
 		expect(allowsSpacingSuffix("px", "chat-gutter")).toBe(true);
 		expect(allowsSpacingSuffix("p", "panel-row")).toBe(false);
 		expect(allowsSpacingSuffix("p", "panel-header-row")).toBe(false);
-		expect(allowsSpacingSuffix("pl", "window-chrome-inset-left")).toBe(false);
+		expect(allowsSpacingSuffix("pl", "topbar-row")).toBe(false);
 	});
 
 	it("names a canonical spacing step or a prefix-appropriate keyword", () => {

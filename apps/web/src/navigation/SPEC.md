@@ -14,14 +14,13 @@ references: [architecture]
 The client-local location layer: one backend-relative, serializable route for main/Project Home/workspace/chat, plus the browser fragment driver and the restore coordinator that validates an incoming route against host-owned state before changing the rendered store.
 
 This module makes location portable without making it shared state. Browser tabs own independent
-fragments; the Electrobun shell persists the observed fragment per backend profile/window, and later
-mobile shells persist it per profile/device. Cross-client continuation is an explicit link/bookmark
+fragments. Cross-client continuation is an explicit link/bookmark
 action, never an automatic backend-owned active location.
 
 ## Boundary
 
 - **Owns:** `NavigationLocation`; the versioned fragment codec; the `NavigationDriver` seam (`read`/`replace`/`push`/incoming-location subscription); the browser fragment driver; startup/direct-link restoration and canonical fallback; the push-vs-replace history decision; loop/idempotency guards between serialized intent and validated store state.
-- **Public surface (barrel):** route types + codec, `initNavigation(driver?)` and `supersedePendingRoute()`; the browser driver is the default. Native adapters may consume/produce the same backend-relative route without changing store or transport.
+- **Public surface (barrel):** route types + codec, `initNavigation(driver?)`. The browser driver is the default.
 - **External deps:** `contracts` (project/workspace/session DTO types, type-only); browser History/Location APIs.
 - **Forbidden:** server/shared/pi; owning project/workspace/session snapshots; persisting credentials or raw backend secrets; importing panels/chat/shell; writing a backend-owned “active location.”
 
@@ -59,7 +58,7 @@ Back/Forward must step through the user's in-app navigation. Entries are **locat
 - Back to a since-deleted chat/workspace/project lands on the canonical fallback via the existing authoritative-absence rules; transient failures leave the URL untouched.
 - Accepted coarseness (route contract unchanged): file/diff/doc tabs serialize as the workspace route, so Back cannot refocus an exact file tab; stepping back from a chat entry onto a same-workspace workspace-level entry may immediately canonicalize back to the selected chat (one "dead" Back press, self-healing via replace). A cross-workspace jump into a workspace whose layout attention is not yet hydrated may create two entries (workspace, then chat). A *passive* scope relocation (a remote project close, or workspace removal restoring this client's most-recent remaining workspace and falling back to Project Home only when none remains) reads as a scope move and records an entry — Back onto the dead location canonicalizes via the absence rules. Exact-file routes and a same-workspace fast path (skipping the authoritative `workspace.list` read on Back between sibling chats) are recorded follow-ups in the task-spec.
 
-The driver seam carries `push(fragment)` (`history.pushState` in the browser driver); native adapters map it onto their own history model.
+The driver seam carries `push(fragment)` (`history.pushState` in the browser driver).
 
 ## Restore contract
 
@@ -72,15 +71,4 @@ An incoming route is intent, never domain truth:
 5. let `shell/chatReconciliation` validate/hydrate that exact session; an exact-target install advances a dedicated generation so this also runs when the workspace was already active, while target consumption does not duplicate the pass. Ordinary domain hydration never auto-opens another frontend's chat, and while the exact target is unresolved no background work may activate a different chat or advance its navigation tick;
 6. apply every resolved level, including main itself, then canonicalize ids only after **successful authoritative absence**: completed session list lacks chat → workspace, completed workspace list lacks workspace → Project Home, completed welcome lacks project → main. Falling back from a missing chat does not erase an existing local placement or this window's attention; after the exact target is consumed, the derived location truthfully reflects whatever remains selected. A timeout, disconnect, unreadable response, or ordinary server error says nothing about existence: navigation leaves route/target unchanged and the data loader performs its standard retry/reconnect or error UI.
 
-Every incoming route advances one monotonic restore generation; every asynchronous continuation checks it. Any project/workspace scope move **or center-navigation tick** cancels a still-pending authoritative read, so a same-workspace file/chat click beats its late response too. `supersedePendingRoute()` cancels it the same way for an intent that has not navigated yet (a desktop deep link resolving its path, [[submodule-web-shell]]): its late read lands nothing and the fragment is rewritten (replace) from the store's current location. The exact-chat target may focus only while its workspace and stamped navigation tick are still current. Store→driver writes pause while an incoming exact route is unresolved, so temporary workspace/no-tab/error state cannot erase the chat fragment. Duplicate initialization/welcome delivery and React Strict Mode are idempotent; reconnect retries unresolved intent but does not replay a completed startup route.
-
-## Platform adapters
-
-Electrobun persists a bounded fragment outside webview storage per `{ backendProfileId, windowId }`, then
-appends it to the actual origin after starting the dynamic-port local host. Its preload observes the
-browser driver's `history.replaceState`/`pushState` plus initial/hash/pop changes before app code; the web
-codec remains authoritative and invalid restored intent canonicalizes through the ordinary restore path.
-The native bridge never exposes host/domain capabilities. Shared backend selection remains deferred.
-
-Mobile later persists the same route per backend profile/device and maps universal/custom links onto it.
-Those platform adapters do not move the route into backend-owned state.
+Every incoming route advances one monotonic restore generation; every asynchronous continuation checks it. Any project/workspace scope move **or center-navigation tick** cancels a still-pending authoritative read, so a same-workspace file/chat click beats its late response too. The exact-chat target may focus only while its workspace and stamped navigation tick are still current. Store→driver writes pause while an incoming exact route is unresolved, so temporary workspace/no-tab/error state cannot erase the chat fragment. Duplicate initialization/welcome delivery and React Strict Mode are idempotent; reconnect retries unresolved intent but does not replay a completed startup route.

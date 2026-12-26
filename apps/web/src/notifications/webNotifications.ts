@@ -1,4 +1,4 @@
-import type { NotificationChannel } from "./channel";
+import type { NotificationSpec } from "./formatNotification";
 
 /** Permission state, with an extra `unsupported` for environments without the Notifications API. */
 export type NotificationPermissionState = "default" | "granted" | "denied" | "unsupported";
@@ -36,21 +36,9 @@ export interface ShowNotificationInput {
 	onClick: () => void;
 }
 
-/**
- * The browser channel: the page Notifications API, folding the subtitle (worktree) into the body since
- * web notifications have no subtitle field, and using the browser permission flow.
- */
-export function createWebNotificationChannel(): NotificationChannel {
-	return {
-		kind: "browser",
-		permission: notificationPermission,
-		requestPermission: requestNotificationPermission,
-		isWindowFocused,
-		show: (spec, onClick) => {
-			const body = spec.subtitle ? `${spec.subtitle} · ${spec.body}` : spec.body;
-			showBrowserNotification({ title: spec.title, body, tag: spec.tag, onClick });
-		},
-	};
+export function showAttentionNotification(spec: NotificationSpec, onClick: () => void) {
+	const body = spec.subtitle ? `${spec.subtitle} · ${spec.body}` : spec.body;
+	showBrowserNotification({ title: spec.title, body, tag: spec.tag, onClick });
 }
 
 /**

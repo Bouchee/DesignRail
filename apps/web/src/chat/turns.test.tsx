@@ -187,3 +187,12 @@ describe("system and failure notices", () => {
 		).toContain('data-testid="agent-try-again"');
 	});
 });
+
+test("only a marked workflow snapshot is labelled, and its Markdown stays formatted", async () => {
+	await applyLocale("en", {});
+	const row = { kind: "markdown" as const, id: "frozen", text: "Workflow snapshot **30 m³**" };
+	expect(renderRow(row, true)).not.toContain('data-testid="workflow-review"');
+	const html = renderRow({ ...row, workflowReview: true }, true);
+	expect(html).toContain("Workflow snapshot · Read only");
+	expect(html).toContain("<strong>30 m³</strong>");
+});

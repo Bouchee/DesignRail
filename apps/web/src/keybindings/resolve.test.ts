@@ -232,23 +232,9 @@ describe("reserved chords", () => {
 		expect(resolved.conflicts).toEqual([]);
 	});
 
-	const owned = [
-		["Mod+KeyQ", "KeyQ", {}, "desktop.quit"],
-		["Mod+Comma", "Comma", {}, "desktop.settings"],
-		["Mod+F4", "F4", {}, "desktop.closeItem"],
-		["Mod+KeyH", "KeyH", {}, "desktop.hide"],
-		["Mod+Alt+KeyH", "KeyH", { altKey: true }, "desktop.hideOthers"],
-		["Mod+KeyM", "KeyM", {}, "desktop.minimize"],
-		["Mod+Equal", "Equal", {}, "desktop.zoomIn"],
-		["Mod+Shift+Equal", "Equal", { shiftKey: true }, "desktop.zoomIn"],
-		["Mod+NumpadAdd", "NumpadAdd", {}, "desktop.zoomIn"],
-		["Mod+Minus", "Minus", {}, "desktop.zoomOut"],
-		["Mod+NumpadSubtract", "NumpadSubtract", {}, "desktop.zoomOut"],
-		["Mod+Numpad0", "Numpad0", {}, "desktop.zoomReset"],
-		["Mod+Shift+Space", "Space", { shiftKey: true }, "dictation"],
-	] as const;
+	const owned = [["Mod+Shift+Space", "Space", { shiftKey: true }, "dictation"]] as const;
 
-	test("an override onto a chord the desktop or dictation owns, on either OS, loses to its catalog row", () => {
+	test("an override onto a chord dictation owns, on either OS, loses to its catalog row", () => {
 		for (const platform of [MAC, LINUX, WINDOWS]) {
 			for (const [chord, code, modifiers, owner] of owned) {
 				const resolved = resolveKeybindings({ platform, overrides: { "search.open": [chord] } });
@@ -263,22 +249,6 @@ describe("reserved chords", () => {
 				expect(SHORTCUT_CATALOG.some(({ id }) => id === owner)).toBe(true);
 			}
 		}
-	});
-
-	test("an extension default loses a reserved chord only on the OS that owns it", () => {
-		const hide = extension("notes", { "notes.hide": [{ code: "KeyH", key: "h", mod: true }] });
-		const quit = extension("notes", { "notes.quit": [{ code: "KeyQ", key: "q", mod: true }] });
-		const mac = resolveKeybindings({ platform: MAC, extensions: [hide] });
-		expect(mac.conflicts).toEqual([
-			{ loser: "notes.hide", chord: "Mod+KeyH", winner: "desktop.hide", scope: null },
-		]);
-		expect(matchKeybinding(mac, press("KeyH", { metaKey: true }))).toBeNull();
-		const linux = resolveKeybindings({ platform: LINUX, extensions: [hide, quit] });
-		expect(matchKeybinding(linux, ctrl("KeyH"))).toBe("notes.hide");
-		expect(matchKeybinding(linux, ctrl("KeyQ"))).toBeNull();
-		expect(linux.conflicts).toEqual([
-			{ loser: "notes.quit", chord: "Mod+KeyQ", winner: "desktop.quit", scope: null },
-		]);
 	});
 });
 
@@ -546,7 +516,7 @@ describe("local commands", () => {
 		expect(resolved.byId.get("ask-user-question.discuss")?.chords).toEqual([]);
 	});
 
-	test("desktop and dictation reservations take a local chord too", () => {
+	test("dictation reservations take a local chord too", () => {
 		const resolved = resolveKeybindings({
 			platform: LINUX,
 			overrides: { "trees.search": ["Mod+Shift+Space"] },

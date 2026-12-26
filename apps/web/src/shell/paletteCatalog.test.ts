@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { NativePageZoomAction, NativePageZoomBridge, Workspace } from "@thinkrail/contracts";
+import type { Workspace } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { type KeybindingId, keybindingShortcut, resolveKeybindings } from "../keybindings";
 import { commandItems } from "../search";
@@ -84,10 +84,7 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 		changesAvailable: true,
 		centerGroupCount: 1,
 		canCreateProject: true,
-		nativeShortcuts: false,
 		keybindings: resolveKeybindings({ platform: "" }),
-		pageZoom: null,
-		pageZoomValue: null,
 		readAction: null,
 		canSettle: true,
 		settled: false,
@@ -102,7 +99,6 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 			systemTheme: false,
 			themeFolder: false,
 			fontFolder: false,
-			desktopZoom: false,
 			localeFolder: false,
 			voiceFiles: false,
 		},
@@ -156,12 +152,8 @@ describe("palette project and Settings commands", () => {
 		expect(row("project.openPath", deps())?.title).toBe("Open project by path…");
 	});
 
-	test("Settings shows the native shortcut only where the native menu owns one", () => {
+	test("Settings has no browser shortcut", () => {
 		expect(row("settings.open", deps())?.shortcut).toBeUndefined();
-		expect(row("settings.open", deps({ nativeShortcuts: true }))?.shortcut).toEqual({
-			key: ",",
-			mod: true,
-		});
 	});
 
 	test("Keyboard shortcuts opens the cheatsheet and shows its Mod+? chord", () => {
@@ -194,12 +186,8 @@ describe("palette project and Settings commands", () => {
 		});
 	});
 
-	test("New workspace shows the chord the browser lets through, Mod+N only on desktop", () => {
+	test("New workspace shows the chord the browser lets through", () => {
 		expect(row("workspace.new", deps())?.shortcut).toEqual({ key: "N", mod: true, alt: true });
-		expect(row("workspace.new", deps({ nativeShortcuts: true }))?.shortcut).toEqual({
-			key: "N",
-			mod: true,
-		});
 	});
 
 	test("every chord-bound command shows its keybinding's shortcut", () => {
@@ -221,18 +209,15 @@ describe("palette project and Settings commands", () => {
 			"group.splitRight",
 			"tab.moveToNextGroup",
 		];
-		for (const nativeShortcuts of [false, true]) {
-			const catalog = deps({
-				historyAvailable: true,
-				findInFilesAvailable: true,
-				nativeShortcuts,
-				tabActions: readmeActions(),
-			});
-			for (const id of bound) {
-				expect(row(id, catalog)?.shortcut).toEqual(
-					keybindingShortcut(catalog.keybindings, id, { browser: !nativeShortcuts }),
-				);
-			}
+		const catalog = deps({
+			historyAvailable: true,
+			findInFilesAvailable: true,
+			tabActions: readmeActions(),
+		});
+		for (const id of bound) {
+			expect(row(id, catalog)?.shortcut).toEqual(
+				keybindingShortcut(catalog.keybindings, id, { browser: true }),
+			);
 		}
 	});
 });
@@ -289,47 +274,6 @@ describe("palette focus commands", () => {
 		row("view.changes", catalog)?.run?.();
 		expect(shown).toEqual(["all", "changed"]);
 		expect(row("view.changes", deps({ changesAvailable: false }))).toBeUndefined();
-	});
-});
-
-describe("palette page zoom commands", () => {
-	const zoomRows = ["view.zoomIn", "view.zoomOut", "view.zoomReset"] as const;
-
-	const bridge = (request: NativePageZoomBridge["request"]): NativePageZoomBridge => ({
-		request,
-		current: () => 1,
-		subscribe: () => noop,
-	});
-
-	test("are offered only where the desktop exposes the page zoom bridge", () => {
-		for (const id of zoomRows) expect(row(id, deps())).toBeUndefined();
-		const catalog = deps({ pageZoom: bridge(noop), pageZoomValue: 1.25, activeWorkspace: null });
-		expect(zoomRows.map((id) => row(id, catalog)?.title)).toEqual([
-			"Zoom in",
-			"Zoom out",
-			"Reset zoom",
-		]);
-		expect(row("view.zoomReset", catalog)?.badge).toBe("125%");
-	});
-
-	test("show the preload's chords and run the matching request as the palette", () => {
-		const requested: [NativePageZoomAction, string | undefined][] = [];
-		const catalog = deps({
-			pageZoom: bridge((action, source) => {
-				requested.push([action, source]);
-			}),
-		});
-		expect(zoomRows.map((id) => row(id, catalog)?.shortcut)).toEqual([
-			{ key: "=", mod: true },
-			{ key: "-", mod: true },
-			{ key: "Num 0", mod: true },
-		]);
-		for (const id of zoomRows) row(id, catalog)?.run?.();
-		expect(requested).toEqual([
-			["in", "palette"],
-			["out", "palette"],
-			["reset", "palette"],
-		]);
 	});
 });
 

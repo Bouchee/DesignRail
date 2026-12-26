@@ -38,17 +38,14 @@ const notesKeys = (enabled = true): ExtensionShortcutSet => ({
 
 function list({
 	platform = LINUX,
-	desktop = false,
 	overrides = {},
 	enabled = true,
 }: {
 	platform?: string;
-	desktop?: boolean;
 	overrides?: Record<string, string[]>;
 	enabled?: boolean;
 } = {}) {
 	return keybindingList({
-		desktop,
 		keybindings: resolveKeybindings({ platform, overrides, extensions: [notes(enabled)] }),
 		extensions: [notesKeys(enabled)],
 	});
@@ -88,22 +85,19 @@ describe("the keybinding list", () => {
 		);
 	});
 
-	test("element keys are locked rows with their display labels; desktop rows only on the desktop", () => {
+	test("element keys are locked rows with their display labels", () => {
 		const firstLast = entry(list(), "trees.firstLast");
 		expect([firstLast?.locked, firstLast?.scope]).toEqual([true, "trees"]);
 		expect(firstLast?.chords.map(({ label }) => label)).toEqual(["Home", "End"]);
-		expect(entry(list(), "desktop.settings")).toBeUndefined();
-		expect(entry(list({ desktop: true }), "desktop.settings")?.locked).toBe(true);
 	});
 
-	test("a browser hides the chords it never receives while another remains; the desktop shows them", () => {
-		const shown = (desktop: boolean, command: string) =>
-			entry(list({ desktop }), command)?.chords.flatMap(({ text, shown: visible, displayOnly }) =>
+	test("a browser hides the chords it never receives while another remains", () => {
+		const shown = (command: string) =>
+			entry(list(), command)?.chords.flatMap(({ text, shown: visible, displayOnly }) =>
 				visible ? [`${text}${displayOnly ? " (display)" : ""}`] : [],
 			);
-		expect(shown(false, "tab.close")).toEqual(["Mod+Alt+KeyW"]);
-		expect(shown(true, "tab.close")).toEqual(["Mod+KeyW (display)", "Mod+Alt+KeyW"]);
-		expect(shown(false, "workspace.new")).toEqual(["Mod+Alt+KeyN"]);
+		expect(shown("tab.close")).toEqual(["Mod+Alt+KeyW"]);
+		expect(shown("workspace.new")).toEqual(["Mod+Alt+KeyN"]);
 		expect(entry(list(), "workspace.new")?.chords.map(({ text }) => text)).toEqual([
 			"Mod+KeyN",
 			"Mod+Alt+KeyN",
@@ -124,8 +118,8 @@ describe("the keybinding list", () => {
 		]);
 	});
 
-	test("a hand-written override onto the desktop's Mod+W is marked lost to Close tab, which keeps it", () => {
-		const from = list({ desktop: true, overrides: { "search.open": ["Mod+KeyW"] } });
+	test("a hand-written override onto Mod+W is marked lost to Close tab, which keeps it", () => {
+		const from = list({ overrides: { "search.open": ["Mod+KeyW"] } });
 		expect(entry(from, "search.open")?.chords).toEqual([
 			expect.objectContaining({ text: "Mod+KeyW", label: "Ctrl+W", lostTo: "tab.close" }),
 		]);
@@ -292,7 +286,7 @@ describe("planImport", () => {
 		expect(planImport({}, list(), { ...file([]), bindings: {} })).toBeNull();
 	});
 
-	test("plans the changes and skips locked, unknown, invalid, plain and desktop-native entries", () => {
+	test("plans the changes and skips locked, unknown, invalid and plain entries", () => {
 		const plan = planImport(
 			{},
 			list(),
@@ -302,7 +296,6 @@ describe("planImport", () => {
 				{ command: "old-extension.run", chords: ["Mod+Shift+KeyR"] },
 				{ command: "view.files", chords: ["Mod+?"] },
 				{ command: "view.changes", chords: ["KeyG"] },
-				{ command: "view.toggleLeft", chords: ["Mod+KeyQ"] },
 				{ command: "view.toggleRight", chords: "Mod+KeyJ" },
 				{ chords: [] },
 			]),
@@ -315,7 +308,6 @@ describe("planImport", () => {
 			{ command: "old-extension.run", reason: "unknown" },
 			{ command: "view.files", reason: "invalid" },
 			{ command: "view.changes", reason: "plain" },
-			{ command: "view.toggleLeft", reason: "desktop" },
 			{ command: "view.toggleRight", reason: "invalid" },
 			{ command: "", reason: "invalid" },
 		]);

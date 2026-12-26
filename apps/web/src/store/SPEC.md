@@ -139,9 +139,7 @@ re-read while a server starts. The state vocabulary and the attention/active pre
   rail expansion, with **`togglePanelSection(section)`** (the section header), **`expandPanelSection(section)`**
   (idempotent reveal: a gesture that navigates into a section never leaves its destination hidden), and
   **`hydrateCollapsedPanelSections(sections)`** seeding at boot from the `panels/panelSectionCollapse`
-  persistence module. That module prefers the native stable-preference adapter under an unqualified key
-  and falls back to the host-qualified localStorage mirror: the desktop host binds port 0, so its
-  origin changes every launch and a raw localStorage mirror alone cannot survive a desktop restart.
+  persistence module. That module uses host-qualified localStorage.
   **Settled shelf.** `selectors.ts` owns **`selectWorkspacePartition(state, projectId, now)`** — the one
   derivation of a project's rows into `live` and `settled` (each settled row carrying its reason:
   `override`, `review merged|closed`, or `idle since`), consumed by the rail, the topbar's *Switch to*
@@ -587,9 +585,7 @@ re-read while a server starts. The state vocabulary and the attention/active pre
   chord, the rail icon and the palette row open the one instance; its filter and section order stay
   component state. The
   client-local **`doubleShiftSearch`** + **`setDoubleShiftSearch()`** mirror the double-Shift preference
-  `search` persists through the stable preference adapter (not host config: Sticky Keys and single-Shift
-  IME conflicts belong to the client — the desktop adapter keeps it per backend profile and window, a
-  browser per endpoint). The
+  `search` saves in browser storage for the current endpoint. The
   ephemeral **`notificationPromptOpen`** plus **`openNotificationPrompt()`** / **`closeNotificationPrompt()`**
   is the client-local render flag for the attention-notification permission preface (cadence/snooze and the
   trigger live in [[submodule-web-notifications]], never the store). The
@@ -640,8 +636,7 @@ cold-start-shaped store (capable host, not dismissed, no open or recent projects
 selector to hide its Projects rail and pane, so onboarding has the whole window. Persisted preference priming
   and final choice updates converge through `applyConfig`; the dialog's visual draft remains component-local.
   **`chatMessageOrder: ChatMessageOrder`** is instead a client-local presentation preference, hydrated by
-  the chat preference seam from host-qualified browser localStorage or the native shell's injected
-  backend-profile/window-scoped adapter. It defaults oldest-first. `setChatMessageOrder` changes it
+  the chat preference seam from host-qualified browser localStorage. It defaults oldest-first. `setChatMessageOrder` changes it
   without a server round trip, and `applyConfig` can never overwrite it. `ChatView` projects each
   runtime from order without rewriting canonical turns. **`markdownOutlineVisible: boolean | null`**
   (`null` until the reader shows or hides the Markdown outline) and **`markdownOutlineSide: "left" |

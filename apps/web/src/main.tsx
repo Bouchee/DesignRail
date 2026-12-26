@@ -16,7 +16,6 @@ import { initProjectExpansionPersistence } from "./panels/projectExpansion";
 import { initSearchPreferences } from "./search";
 import { AppResourceHost } from "./shell/AppResourceHost";
 import { initArtifactsPersistence } from "./shell/artifactsPreference";
-import { installDeepLinks } from "./shell/deepLink";
 import { initDiffWrapPersistence } from "./shell/diffWrapPreference";
 import { initMarkdownOutlinePersistence } from "./shell/markdownOutlinePreference";
 import { Shell } from "./shell/Shell";
@@ -49,7 +48,6 @@ initDiffWrapPersistence();
 initTerminalCopyOnSelectPersistence();
 initArtifactsPersistence();
 initNavigation();
-installDeepLinks();
 registerWebExtensions();
 
 function App() {

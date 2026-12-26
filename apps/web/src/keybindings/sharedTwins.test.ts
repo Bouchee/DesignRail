@@ -7,7 +7,7 @@ const resolved = (overrides: Overrides) =>
 	resolveKeybindings({ platform: "Linux x86_64", overrides });
 
 const list = (overrides: Overrides) =>
-	keybindingList({ desktop: false, keybindings: resolved(overrides), extensions: [] });
+	keybindingList({ keybindings: resolved(overrides), extensions: [] });
 
 const file = (bindings: unknown[]) => ({ format: "designrail-keybindings", version: 1, bindings });
 

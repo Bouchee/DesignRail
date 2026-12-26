@@ -33,7 +33,6 @@ import {
 	globalHolder,
 	type ImportPlan,
 	type ImportSkipReason,
-	isDesktopNativeChord,
 	isPlainChord,
 	type KeybindingEntry,
 	type KeybindingList,
@@ -53,8 +52,6 @@ import { toast, useAppStore } from "../store";
 import { errorText, supportsKeybindings, updateKeybindings } from "../transport";
 import { claimKeyboard } from "./extensionCommands";
 import { commandTitle, entryTitle, scopeText, useKeybindingList } from "./keybindingState";
-import { isDesktopShortcut } from "./shortcutCommands";
-import { hasNativeShortcuts } from "./useAppShortcuts";
 
 const CLAIM = "settings.keyboard";
 const FILE_NAME = "designrail-keybindings.json";
@@ -63,7 +60,6 @@ const PRIMARY = "[data-focus-row-primary]";
 type Pending =
 	| { readonly row: string; readonly kind: "plain" }
 	| { readonly row: string; readonly kind: "primitive"; readonly chord: string }
-	| { readonly row: string; readonly kind: "desktop"; readonly chord: string }
 	| {
 			readonly row: string;
 			readonly kind: "element";
@@ -110,7 +106,6 @@ const SKIP_REASONS = {
 	invalid: "settings.keyboard.import.skip.invalid",
 	plain: "settings.keyboard.import.skip.plain",
 	primitive: "settings.keyboard.import.skip.primitive",
-	desktop: "settings.keyboard.import.skip.desktop",
 } as const satisfies Record<ImportSkipReason, string>;
 
 function chordName(chord: string, platform: string): string {
@@ -472,11 +467,6 @@ function PendingNotice({
 				{cancel}
 			</>
 		);
-	} else if (pending.kind === "desktop") {
-		text = t("settings.keyboard.editor.desktopNative", {
-			chord: chordName(pending.chord, platform),
-		});
-		action = dismiss;
 	} else if (pending.kind === "element") {
 		text = t("settings.keyboard.editor.elementKey", {
 			key: chordName(pending.chord, platform),
@@ -514,7 +504,7 @@ function PendingNotice({
 		action = replace(pending.chord);
 	}
 	const variant =
-		pending.kind === "plain" || pending.kind === "desktop" || pending.kind === "primitive"
+		pending.kind === "plain" || pending.kind === "primitive"
 			? "error"
 			: pending.kind === "note"
 				? "info"
@@ -678,8 +668,7 @@ function scopeGroups(
 
 export function KeybindingEditor() {
 	const t = useT();
-	const [desktop] = useState(hasNativeShortcuts);
-	const list = useKeybindingList(desktop);
+	const list = useKeybindingList();
 	const { platform } = list.keybindings;
 	const overrides = useAppStore((state) => state.keybindingOverrides);
 	const disabled = useAppStore((state) => state.disabledExtensions);
@@ -792,10 +781,7 @@ export function KeybindingEditor() {
 			return;
 		}
 		const { chord } = recorded;
-		const reserved = recorded.browserReserved && !desktop;
-		if (isDesktopNativeChord(chord) || isDesktopShortcut(event.nativeEvent)) {
-			return settle({ row, kind: "desktop", chord });
-		}
+		const reserved = recorded.browserReserved;
 		if (entry.scope !== null) return recordLocal(entry, chord, reserved);
 		const [holder] = chordHolders(list, command, chord);
 		if (holder !== undefined) {

@@ -1151,3 +1151,16 @@ describe("background results follow how they reached the agent", () => {
 		expect(row.details.output.truncated).toBe(true);
 	});
 });
+
+test("restored workflow snapshots keep the original Markdown and explicit marker", () => {
+	const text = "## Workflow snapshot\n\n**30 m³**";
+	const turn = assistant("snapshot", [{ type: "text", text }]);
+	if (turn.kind !== "assistant") throw new Error("Missing assistant");
+	expect(deriveRows([turn], {}, false)[0]).not.toHaveProperty("workflowReview");
+	turn.message.workflowReview = true;
+	expect(deriveRows([structuredClone(turn)], {}, false)[0]).toMatchObject({
+		kind: "markdown",
+		workflowReview: true,
+		text,
+	});
+});

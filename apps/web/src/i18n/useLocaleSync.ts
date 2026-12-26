@@ -4,7 +4,6 @@ import { applyLocale, currentLocale, t } from "@thinkrail/locales/react";
 import { type RefObject, useEffect, useRef, useSyncExternalStore } from "react";
 import { useAppStore } from "../store";
 import { effectiveLocale, localOverlays } from "./languages";
-import { pushNativeMenuLabels } from "./nativeMenu";
 
 function subscribeLanguages(onChange: () => void): () => void {
 	window.addEventListener("languagechange", onChange);
@@ -50,7 +49,6 @@ function syncLocale(
 		})
 		.finally(() => {
 			document.documentElement.lang = currentLocale();
-			pushNativeMenuLabels();
 		});
 }
 

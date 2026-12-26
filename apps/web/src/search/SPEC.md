@@ -258,7 +258,7 @@ act in the input) and shown in the footer and on the preview toggle with their r
 Tab and Escape are locked. A matched local key acts before any of them, Escape included (the dialog's
 `onEscapeKeyDown` yields to it), and they act only without Alt/Ctrl/⌘ — Tab is still consumed then, but
 changes no scope. `Mod+K` here stays literal.
-Escape clears the query, then closes; an untrusted (synthetic) Escape — the desktop close-item command —
+Escape clears the query, then closes; an untrusted (synthetic) Escape
 closes outright. Closing without a pick returns focus to the element that held it when the palette
 opened (the composer an accidental double Shift interrupted, the topbar button); a pick leaves focus to
 its destination. An active IME owns every key ([[module-ui]]'s `isImeComposing`): composing
@@ -271,8 +271,7 @@ panel — a row is a destination or a command.
 
 The learning snapshot (≤ 500 frecency items, ≤ 500 `lastUsed` stamps, ≤ 500 queries of ≤ 32 picks,
 < 200 KB; a snapshot without `lastUsed` reads as none), the preview choice and the
-double-Shift choice are client-local: the stable native preference adapter when present (per backend
-profile and window), otherwise browser storage qualified by the backend endpoint, where concurrent
+double-Shift choice are client-local: browser storage qualified by the backend endpoint, where concurrent
 windows keep their own snapshot and the last writer wins. Only ids and query prefixes are stored, never
 row text.
 

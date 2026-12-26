@@ -1,11 +1,10 @@
-import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../clientPreferences";
 import { STORAGE_PREFIX } from "../constants/branding";
 import { isRecord } from "../lib";
 import { type FilesScrollView, type FilesTreeView, useAppStore } from "../store";
 import { getTransport } from "../transport";
 
 const DOCUMENT_VERSION = 1;
-const STABLE_KEY = "files-tree";
+
 const WRITE_DELAY_MS = 300;
 const MAX_PATHS = 5000;
 const SCROLL_VIEWS: readonly FilesScrollView[] = ["all", "changedList", "changedTree"];
@@ -66,13 +65,6 @@ export function serializeFilesTreeDocument(views: Record<string, FilesTreeView>)
 	return JSON.stringify({ version: DOCUMENT_VERSION, workspaces: views });
 }
 
-function stableStorage(adapter: StablePreferenceAdapter): FilesTreeStorage {
-	return {
-		read: () => adapter.getItem(STABLE_KEY),
-		write: (value) => adapter.setItem(STABLE_KEY, value),
-	};
-}
-
 function browserStorage(): FilesTreeStorage | null {
 	try {
 		const storage = window.localStorage;
@@ -86,10 +78,7 @@ function browserStorage(): FilesTreeStorage | null {
 	}
 }
 
-export function initFilesTreePersistence(
-	stablePreferences: StablePreferenceAdapter | null = getStablePreferenceAdapter(),
-): () => void {
-	const storage = stablePreferences ? stableStorage(stablePreferences) : browserStorage();
+export function initFilesTreePersistence(storage = browserStorage()): () => void {
 	if (!storage) return () => {};
 	let initial: Record<string, FilesTreeView> = {};
 	try {

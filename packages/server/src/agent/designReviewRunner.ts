@@ -1,9 +1,9 @@
-import { lstatSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import * as sdk from "@openai/agents";
 import { z } from "zod";
 import type { DesignReviewInput } from "./designReviewInput";
+import { reviewRoot } from "./workflowInstallation";
 
 const evidenceReference = z.object({ id: z.string(), source: z.string(), sha256: z.string() });
 const reviewResult = z.object({
@@ -32,20 +32,7 @@ type ReviewOptions = Pick<DesignReviewInput, "publicTask" | "report" | "evidence
 };
 
 export async function runDesignReview(distributionRoot: string, options: ReviewOptions) {
-	if (!lstatSync(distributionRoot).isDirectory())
-		throw new Error("Invalid installed design review root.");
-	const root = realpathSync(distributionRoot);
-	for (const relative of [
-		"design-review/agents-sdk.mjs",
-		"design-review/core.mjs",
-		"design-review/review.mjs",
-		"design-review/review-prompt.txt",
-		"distribution/active-skills.json",
-	]) {
-		const path = join(root, relative);
-		if (realpathSync(path) !== path || !statSync(path).isFile())
-			throw new Error("Invalid installed design review distribution.");
-	}
+	const root = reviewRoot(distributionRoot);
 	const entry = await import(pathToFileURL(join(root, "design-review/agents-sdk.mjs")).href);
 	const result = reviewResult.parse(await entry.reviewWithAgentsSdk({ ...options, sdk }));
 	if (result.report !== options.report || (result.findings.length > 0 && result.status === "pass"))

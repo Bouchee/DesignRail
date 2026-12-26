@@ -1,6 +1,6 @@
 import { useT } from "@thinkrail/locales/react";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { QuietScrollArea } from "../components/QuietScrollArea";
 import { ProjectTree } from "../panels/ProjectTree";
 import { WelcomePanel } from "../panels/WelcomePanel";
@@ -16,7 +16,6 @@ import {
 	resolveLayoutPreset,
 } from "./layout";
 import { renderShortcutsRailButton } from "./ShortcutsDialog";
-import { hasNativeShortcuts } from "./useAppShortcuts";
 import type { CollapsibleRegion } from "./useCollapsibleRegion";
 
 export const PROJECT_HOME_PROJECTS_REGION_ID = "welcome-left";
@@ -49,8 +48,7 @@ export function ProjectHome({
 	const t = useT();
 	const onboarding = useAppStore(selectOnboardingActive);
 	const toggleShortcut = useKeybindingKeys("view.toggleLeft");
-	const [nativeShortcuts] = useState(hasNativeShortcuts);
-	const newWorkspaceShortcut = useKeybindingKeys("workspace.new", { browser: !nativeShortcuts });
+	const newWorkspaceShortcut = useKeybindingKeys("workspace.new", { browser: true });
 	const entry: AuxiliaryRailToolEntry = {
 		key: PROJECTS_RAIL_ENTRY_KEY,
 		region: "left",

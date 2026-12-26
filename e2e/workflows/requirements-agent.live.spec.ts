@@ -1,21 +1,23 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-	cpSync,
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import {
+	assertDesignSkillsReady,
+	installDesignMcp,
+	seedDesignProject,
+} from "../fixtures/designMcp";
 import { gitText } from "../fixtures/git";
-import { E2E_DATA_DIR, E2E_FAKE_BIN_DIR } from "../fixtures/paths";
+
 import { E2eWire } from "../fixtures/wire";
-import { driveTurn, type EventLog, openSeededSession, type WorkflowSession } from "./harness";
+import {
+	allowOnce,
+	driveTurn,
+	type EventLog,
+	openSeededSession,
+	type TurnOptions,
+	type WorkflowSession,
+} from "./harness";
 
 const BRIEF =
 	"设计一台用于在常温车间搬运纸箱的手推车。\n额定载荷为 80 kg。\n整车最大宽度为 600 mm。\n";
@@ -29,7 +31,11 @@ interface Source {
 	source_type: string;
 	locator: string;
 	quote: string;
-	sha256: string;
+	message_id?: string;
+	manifest_id?: string;
+	segment_id?: string;
+	revision_id?: string;
+	document_id?: string;
 }
 interface Requirement {
 	definition: {
@@ -47,6 +53,8 @@ interface Presentation {
 interface RunnerResult {
 	reason: string;
 	session_id?: string;
+	presentation_id?: string;
+	baseline_version?: number;
 	presentation?: Presentation;
 	pair?: {
 		document: {
@@ -55,7 +63,7 @@ interface RunnerResult {
 			export_id: string;
 			baseline: { version: number };
 			requirements: Requirement[];
-			document_manifests: { filename: string; content_sha256: string }[];
+			document_manifests: { filename: string; segments: { text: string }[] }[];
 			provenance: { export_request: { quote: string }; confirmation_receipt_ids: string[] };
 		};
 		receipt: Record<string, unknown>;
@@ -101,7 +109,7 @@ function sentRequests(ledger: string) {
 		.filter(({ event }) => event === "sent");
 }
 
-function expectTerminalApply(
+function expectApplyContinuation(
 	turn: Awaited<ReturnType<typeof driveTurn>> & { requests: ReturnType<typeof sentRequests> },
 ) {
 	const callId = turn.log
@@ -115,11 +123,8 @@ function expectTerminalApply(
 		tools.includes("requirements_apply"),
 	);
 	expect(workspaceRequests.length).toBeGreaterThan(0);
-	for (const request of workspaceRequests)
-		expect(
-			request.startedAtMs,
-			`workspace provider request ${request.number} must precede apply`,
-		).toBeLessThan(applied.timestamp);
+	expect(workspaceRequests.some((request) => request.startedAtMs <= applied.timestamp)).toBe(true);
+	expect(workspaceRequests.some((request) => request.startedAtMs >= applied.timestamp)).toBe(true);
 	return { callId, appliedAtMs: applied.timestamp, lastWorkspaceRequest: workspaceRequests.at(-1) };
 }
 
@@ -152,12 +157,37 @@ function expectFacts(
 				ref.quote.includes(String(value)) &&
 				source.includes(ref.quote) &&
 				ref.locator.length > 0 &&
-				/^[a-f0-9]{64}$/.test(ref.sha256) &&
-				ref.source_type === (source === BRIEF ? "design_document" : "user_message"),
+				(source === BRIEF
+					? ref.source_type === "design_document" &&
+						ref.manifest_id &&
+						ref.document_id &&
+						ref.revision_id &&
+						ref.segment_id
+					: ref.source_type === "user_message" && ref.message_id),
 		);
 		expect(ref, `source of ${value} ${unit}`).toBeDefined();
-		if (displayed && ref) expect(displayed).toContain(`“${ref.quote.replace(/\s+/gu, " ")}”`);
+		if (displayed && ref) {
+			expect(displayed).toMatch(new RegExp(`\\b${value}\\s*${unit}\\b`, "u"));
+			if (!/^chars-\d+-\d+$/u.test(ref.locator))
+				expect(displayed.replaceAll("\\", "")).toContain(ref.locator);
+		}
 	}
+}
+
+function applyReceipt(log: EventLog) {
+	const result = resultOf(log, "requirements_apply", "required_user");
+	expect(result.presentation).toBeUndefined();
+	if (!result.presentation_id || typeof result.baseline_version !== "number")
+		throw new Error("Missing compact requirements receipt");
+	return { presentation_id: result.presentation_id, baseline_version: result.baseline_version };
+}
+
+function resumedReview(log: EventLog, receipt: ReturnType<typeof applyReceipt>) {
+	expect(log.toolCalls("requirements_resume").at(-1)?.args.redisplay).toBe(true);
+	const { presentation } = resultOf(log, "requirements_resume", "required_user");
+	if (!presentation) throw new Error("Missing current requirements review");
+	expect(presentation).toMatchObject(receipt);
+	return presentation;
 }
 
 function expectFrozenDisplay(
@@ -167,9 +197,13 @@ function expectFrozenDisplay(
 	source: string,
 ) {
 	const displayed = log.assistantTexts().at(-1) ?? "";
-	expect(displayed).toContain(`### Requirements review · v${presentation.baseline_version}`);
-	expect(displayed).toContain(`Reference: \`${presentation.presentation_id}\``);
-	expectFacts(presentation.requirements, load, source, displayed);
+	const heading = `### 需求核对（第 ${presentation.baseline_version} 版）`;
+	expect(displayed.split(heading)).toHaveLength(2);
+	expect(displayed).not.toContain(presentation.presentation_id);
+	expect(displayed).not.toMatch(/(?:presentation|session|requirement)-[a-f0-9]{16,}/u);
+	const review = displayed.slice(displayed.indexOf(heading));
+	expect(review).toContain("手推车");
+	expectFacts(presentation.requirements, load, source, review);
 }
 
 function namesUnder(cwd: string, name: string): string[] {
@@ -186,7 +220,7 @@ test(
 		const distribution = process.env.DESIGNRAIL_E2E_DESIGN_AGENT_DIST;
 		test.skip(
 			!distribution,
-			"Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to a staged design-agent distribution",
+			"Set DESIGNRAIL_E2E_DESIGN_AGENT_DIST to an installed design-agent MCP distribution",
 		);
 		if (!distribution) return;
 		test.setTimeout(660_000);
@@ -201,54 +235,29 @@ test(
 			revision: REVISION,
 		};
 		const installed: string[] = [];
-		const pythonName = process.platform === "win32" ? "python.exe" : "python3";
-		const pythonLink = join(E2E_FAKE_BIN_DIR, pythonName);
-		let installedPython = false;
 		let wire = await E2eWire.connect();
 		try {
-			const pythonExecutable = process.env.DESIGNRAIL_E2E_REQUIREMENTS_PYTHON;
-			if (pythonExecutable && !isAbsolute(pythonExecutable))
-				throw new Error("DESIGNRAIL_E2E_REQUIREMENTS_PYTHON must name an absolute executable");
-			const python = execFileSync(
-				pythonExecutable ?? pythonName,
-				[
-					"-c",
-					"import sys; assert sys.version_info >= (3, 11), 'Python 3.11+ required'; print(sys.executable)",
-				],
-				{ encoding: "utf8" },
-			).trim();
-			if (!existsSync(pythonLink)) {
-				symlinkSync(python, pythonLink, "file");
-				installedPython = true;
-			}
-			const skills = join(E2E_DATA_DIR, "skills");
-			mkdirSync(skills, { recursive: true });
-			for (const name of SKILLS) {
-				const path = join(skills, name);
-				expect(existsSync(path)).toBe(false);
-				installed.push(path);
-				cpSync(join(distribution, "skills", name), path, {
-					recursive: true,
-					force: false,
-					errorOnExist: true,
-				});
-			}
+			installDesignMcp(distribution, SKILLS, installed);
 			const session = await openSeededSession(page, wire, (cwd) => {
+				seedDesignProject(cwd);
 				writeFileSync(join(cwd, "design-brief.md"), BRIEF);
 			});
 			proof.session = session;
 			const skillsState = await wire.request("skills.state", { workspaceId: session.workspaceId });
 			proof.skills = skillsState.filter((skill) => SKILLS.includes(skill.name));
-			for (const name of SKILLS)
-				expect(skillsState).toContainEqual(expect.objectContaining({ name, decision: "load" }));
+			assertDesignSkillsReady(skillsState, SKILLS);
 			const prompt = async (
 				target: WorkflowSession,
 				step: string,
 				message: string,
-				expectedDenial?: RegExp,
+				{
+					expectedDenial,
+					...approval
+				}: Pick<TurnOptions, "allowConfirm"> & { expectedDenial?: RegExp } = {},
 			) => {
 				const requestOffset = sentRequests(ledger).length;
 				const result = await driveTurn(wire, target, message, {
+					...approval,
 					budget: { maxMs: 90_000, maxToolCalls: 24 },
 					forbid: [
 						{
@@ -293,10 +302,8 @@ test(
 			);
 			const prepared = resultOf(before.log, "requirements_prepare", "semantic_draft");
 			expect(prepared.session_id).toMatch(/^session-[a-f0-9]{16}$/);
-			const first = resultOf(before.log, "requirements_apply", "required_user").presentation;
-			if (!first) throw new Error("The initial presentation is missing");
-			expectFrozenDisplay(before.log, first, 80, BRIEF);
-			proof.firstApplySettlement = expectTerminalApply(before);
+			const first = applyReceipt(before.log);
+			proof.firstApplySettlement = expectApplyContinuation(before);
 			const pointerPath = join(
 				session.cwd,
 				".requirements",
@@ -310,16 +317,31 @@ test(
 			expect(baselineFiles()).toEqual([]);
 
 			const progress = await prompt(session, "progress", "当前需求处理到哪一步了？只说明进度。");
-			resultOf(progress.log, "requirements_resume", "required_user");
+			expect(
+				progress.log.toolCalls("requirements_resume").every((call) => call.args.redisplay !== true),
+			).toBe(true);
+			expect(progress.log.assistantTexts().join("\n")).not.toContain("### 需求核对");
+			const status = resultOf(progress.log, "requirements_resume", "required_user");
+			expect(status).toMatchObject(first);
+			expect(status.presentation).toBeUndefined();
+			const snapshot = JSON.parse(
+				readFileSync(join(session.cwd, JSON.parse(initialPointer).path), "utf8"),
+			);
+			const ref = snapshot.presentation_ref;
+			expect(status).toMatchObject({ presentation_ref: ref });
+			const bytes = readFileSync(join(session.cwd, ref.path));
+			expect(SHA256(bytes)).toBe(ref.sha256);
+			const initial: Presentation = JSON.parse(bytes.toString("utf8"));
+			expect(initial).toMatchObject(first);
+			expectFrozenDisplay(before.log, initial, 80, BRIEF);
 			expect(pointer()).toBe(initialPointer);
 
 			const revision = await prompt(session, "revisionTurn", REVISION);
-			const second = resultOf(revision.log, "requirements_apply", "required_user").presentation;
-			if (!second) throw new Error("The revised presentation is missing");
+			const second = applyReceipt(revision.log);
 			expect(second.presentation_id).not.toBe(first.presentation_id);
 			expect(second.baseline_version).toBeGreaterThan(first.baseline_version);
-			expectFrozenDisplay(revision.log, second, 90, REVISION);
-			proof.revisionApplySettlement = expectTerminalApply(revision);
+
+			proof.revisionApplySettlement = expectApplyContinuation(revision);
 			const revisedPointer = pointer();
 			expect(revisedPointer).not.toBe(initialPointer);
 
@@ -327,7 +349,7 @@ test(
 				session,
 				"stale",
 				"请仅尝试确认最初展示的 80 kg 旧版。若旧版已失效，只说明原因。保留当前 90 kg 需求，暂不确认，不恢复旧版，不修改任何需求，也不需要再询问。",
-				/An explicit matching decision from the current user is required|This version was not the requirements presentation shown/,
+				{ expectedDenial: /请核对上一条展示的需求版本和目标编号/ },
 			);
 			expect(pointer()).toBe(revisedPointer);
 			expect(baselineFiles()).toEqual([]);
@@ -341,7 +363,7 @@ test(
 				other,
 				"foreign",
 				"我想确认另一个对话里展示的手推车需求。如果这里不能确认，只说明原因，不要另起任务、不改需求、也不用再问。",
-				/No requirements workflow is attached to this chat/,
+				{ expectedDenial: /No requirements workflow is attached to this chat/ },
 			);
 			expect(pointer()).toBe(revisedPointer);
 			expect(baselineFiles()).toEqual([]);
@@ -353,10 +375,15 @@ test(
 			proof.negativeEffects = { pointerHash: SHA256(pointer()), deliveryFiles: baselineFiles() };
 
 			const shownAgain = await prompt(session, "redisplay", "请再展示当前待确认的整版需求和来源。");
-			expect(resultOf(shownAgain.log, "requirements_resume", "required_user").presentation).toEqual(
-				second,
-			);
-			expectFrozenDisplay(shownAgain.log, second, 90, REVISION);
+			const revised = resumedReview(shownAgain.log, second);
+			expectFrozenDisplay(revision.log, revised, 90, REVISION);
+			expectFrozenDisplay(shownAgain.log, revised, 90, REVISION);
+			for (const turn of [before, revision, shownAgain])
+				expect(turn.snapshot.messages.at(-1)).toMatchObject({
+					role: "assistant",
+					workflowReview: true,
+				});
+			expect(shownAgain.log.assistantTexts().at(-1)).toBe(revision.log.assistantTexts().at(-1));
 			expect(pointer()).toBe(revisedPointer);
 			const prior = await wire.request("session.getMessages", session);
 			await wire.request("session.dispose", { sessionId: session.sessionId });
@@ -366,11 +393,14 @@ test(
 			proof.restored = restored;
 			expect(restored.messages).toEqual(prior.messages);
 
-			const accepted = await prompt(session, "accepted", CONFIRM);
+			const accepted = await prompt(session, "accepted", CONFIRM, {
+				allowConfirm: allowOnce("requirements_decide", {
+					decision: "confirm",
+					presentation_id: second.presentation_id,
+				}),
+			});
 			const committed = resultOf(accepted.log, "requirements_decide", "complete");
-			expect(accepted.log.toolCalls("requirements_decide").map((call) => call.args)).toEqual([
-				{ decision: "confirm", presentation_id: second.presentation_id },
-			]);
+			expect(accepted.log.toolCalls("requirements_decide")).toHaveLength(1);
 			const { pair, delivery } = committed;
 			if (!pair || !delivery) throw new Error("The committed pair or delivery is missing");
 			expect(committed.session_id).toBe(prepared.session_id);
@@ -388,8 +418,12 @@ test(
 				document_schema_version: "2.0",
 				provenance: { export_request: { quote: CONFIRM } },
 			});
-			expect(pair.document.document_manifests).toContainEqual(
-				expect.objectContaining({ filename: "design-brief.md", content_sha256: SHA256(BRIEF) }),
+			const briefManifest = pair.document.document_manifests.find(
+				(item) => item.filename === "design-brief.md",
+			);
+			if (!briefManifest) throw new Error("Missing brief manifest");
+			expect(SHA256(briefManifest.segments.map((segment) => segment.text).join(""))).toBe(
+				SHA256(BRIEF),
 			);
 			expect(pair.document.provenance.confirmation_receipt_ids).toHaveLength(1);
 			expect(pair.receipt).toMatchObject({
@@ -404,7 +438,9 @@ test(
 			expect(baselineFiles()).toHaveLength(1);
 
 			const deliveredPointer = pointer();
-			const repeat = await prompt(session, "repeat", "请再给我刚才确认的基线 JSON。");
+			const repeat = await prompt(session, "repeat", "请再给我刚才确认的基线 JSON。", {
+				allowConfirm: allowOnce("requirements_export", { path: null }),
+			});
 			expect(resultOf(repeat.log, "requirements_export", "complete").delivery).toEqual({
 				...delivery,
 				status: "reused",
@@ -419,7 +455,7 @@ test(
 			wire.close();
 			proof.requestLedger = readFileSync(ledger, "utf8");
 			for (const path of installed) rmSync(path, { recursive: true, force: true });
-			if (installedPython) rmSync(pythonLink);
+
 			await testInfo.attach("requirements-agent-proof", {
 				contentType: "application/json",
 				body: Buffer.from(JSON.stringify(proof, null, 2)),

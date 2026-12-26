@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { NotificationSpec } from "./formatNotification";
 import {
-	createWebNotificationChannel,
 	isWindowFocused,
 	notificationPermission,
 	notificationsSupported,
 	requestNotificationPermission,
+	showAttentionNotification,
 	showBrowserNotification,
 } from "./webNotifications";
 
@@ -162,8 +162,7 @@ describe("web notification channel", () => {
 	}
 
 	test("folds the subtitle into the body (web has no subtitle field)", () => {
-		const channel = createWebNotificationChannel();
-		channel.show(spec(), () => {});
+		showAttentionNotification(spec(), () => {});
 		expect(MockNotification.instances[0]?.title).toBe("DesignRail");
 		expect(MockNotification.instances[0]?.options.body).toBe(
 			"feature-branch \u00b7 Waiting for your input",
@@ -171,8 +170,7 @@ describe("web notification channel", () => {
 	});
 
 	test("uses the body alone when there is no subtitle", () => {
-		const channel = createWebNotificationChannel();
-		channel.show(
+		showAttentionNotification(
 			{
 				title: "DesignRail",
 				body: "2 worktrees need your attention",
@@ -182,11 +180,5 @@ describe("web notification channel", () => {
 			() => {},
 		);
 		expect(MockNotification.instances[0]?.options.body).toBe("2 worktrees need your attention");
-	});
-
-	test("permission delegates to the browser", () => {
-		MockNotification.permission = "granted";
-		expect(createWebNotificationChannel().kind).toBe("browser");
-		expect(createWebNotificationChannel().permission()).toBe("granted");
 	});
 });

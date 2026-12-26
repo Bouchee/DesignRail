@@ -383,12 +383,8 @@ remains a focused handler test.
 Chat tab attention uses the owning session's blocker or unread completion. Check the target tab and
 a neighbouring tab independently so a workspace-level signal cannot pass the per-chat assertions.
 
-**Topbar chrome** (`topbar-chrome.spec.ts`) proves the web side of the desktop title-bar contract without a
-desktop: it injects the host-published inset properties (`--window-chrome-inset-left|right`) and the
-`data-window-chrome-drag-region` attribute from the test and asserts spacer widths, logo/action-cluster offsets, an
-unchanged 40px workbench origin, the header's resolved `-webkit-app-region`, and that quota Retry
-and Settings all live inside the `no-drag` action cluster. In a plain browser the properties are unset, so
-the first scenario pins the zero-inset, `no-drag` baseline and the theme-token header colour.
+**Topbar chrome** (`topbar-chrome.spec.ts`) checks the 40px header, theme changes, logo placement
+and visible actions at browser and phone widths.
 
 Workbench scenarios exercise the normalized frontend-local frame rather than only the pure model: frame
 geometry/tool placement survives workspace switches while resource tabs and attention differ; closing a final
@@ -469,8 +465,7 @@ pending language changes and one wire save for a draft committed by Enter. It ru
 WebKit. `keyboard-rebinding.spec.ts` pins Settings → Keyboard's editor against the host: a recorded `Mod+Alt+S`
 splits the group (the old chord no longer does) and shows in the palette and the cheatsheet, and Reset
 restores `Mod+\`; Replace moves `Mod+K` to Focus chat input, which it then focuses, leaving the palette
-unbound until Reset all; a plain key, `Mod+T` and `Mod+,` show the modifier message, the browser warning
-and the desktop refusal, Esc and Tab cancel, ↑/↓ walk rows and a locked row ignores Enter; a second page
+unbound until Reset all; a plain key requires a modifier and `Mod+T` shows the browser warning, Esc and Tab cancel, ↑/↓ walk rows and a locked row ignores Enter; a second page
 sees an override after the broadcast and after a reload; Export writes one entry per row, locked ones
 included, and Import's summary of a crafted file (one change, a locked and an unknown skip, one unchanged)
 applies it; and with hint mode switched off `Mod+;` goes to the palette without a warning, so switching it
@@ -696,15 +691,14 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
   (`holdPierreWorkers`) until the reveal is requested: a loaded runner lays the rows out only after the
   reveal, so the line must still come into view then. `e2e/phone-review.spec.ts` is the phone-class gate for the review
   surface — Pierre file rendering, unified-only diffs, tap-to-comment and inline placement at
-  `PHONE_VIEWPORT` — reached the way the desktop shell reaches a phone today: open at desktop width, then
+  `PHONE_VIEWPORT` — open at full width, then
   resize and hide the auxiliary stacks.
   `e2e/no-webassembly.spec.ts` launches Chromium with `--js-flags=--jitless`, which removes
   `WebAssembly` from the page and its workers alike, and pins that a diff, a phone-class code file, Monaco
   and a chat fence still show their source as plain text.
 - **Consumes:** the built web artifact, the host's public boot/wire behavior, sanctioned server test-fixture
   exports, CLI binary, the locator, ready-document poller and `within` deadline from [[module-artifact-tests]], shared
-  retrying teardown helper, git, Chromium, and Playwright. Standalone native/installer smoke and shared
-  artifact probes are owned by that test workspace, outside Playwright discovery.
+  retrying teardown helper, git, Chromium, and Playwright. CLI artifact probes are owned by that test workspace, outside Playwright discovery.
 - **Forbidden:** fake application backends, provider fakes in production boot paths, browser imports into
   product modules, default/no-agent tests depending on developer state, agent tests reading anything beyond
   the explicitly authorized protected SDK configuration, or parallel workers sharing one mutable host.
@@ -876,6 +870,6 @@ worktree is opened from its chat link and verified at the requested path. The Co
 checked for duplicate copies. Files, Specs, and Artifacts browser tests capture the `fs.reveal` request
 and its workspace identity without starting an OS file manager.
 
-HTML mockup browser cases verify interactive previews and diff frames, local paths, sandbox network denial, and static desktop fallback through native-bridge detection.
+HTML mockup browser cases verify interactive previews and diff frames, local paths, sandbox network denial, and static previews in webviews exposing message bridges.
 
 `panel-sections.spec.ts` exercises Chats and Projects section disclosure, keyboard access, persistence, activity counts and navigation on Chromium and WebKit.

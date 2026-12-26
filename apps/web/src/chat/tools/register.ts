@@ -2,6 +2,7 @@ import { strArg } from "@thinkrail/extension-api/web";
 import { projectRelativePath } from "@/lib";
 import { DefaultToolRenderer, registerToolRenderer } from "../toolRegistry";
 import { BashCard } from "./BashCard";
+import { DesignReceipt, designOperations } from "./DesignReceipt";
 import { EditCard } from "./EditCard";
 import { PresentedFiles } from "./PresentedFiles";
 import { ReadCard } from "./ReadCard";
@@ -61,3 +62,6 @@ registerToolRenderer("start_workspace", StartWorkspaceCard, {
 	prominence: "primary",
 	defaultExpanded: true,
 });
+
+for (const operation of designOperations)
+	registerToolRenderer(operation, DesignReceipt, { chrome: "bare" });

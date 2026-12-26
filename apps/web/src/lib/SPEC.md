@@ -52,10 +52,6 @@ not this module; the theme-aware highlighter remains app-local.
   browser-reported platform but accept an explicit platform string so non-browser callers and
   tests never inherit a host runtime's synthetic `navigator` accidentally; the label optionally renders the
   Alt variant — `⌥⌘N` / `Ctrl+Alt+N` — so shortcut chrome never composes modifier glyphs itself), and
-  **`readNativePageZoomBridge()`** / **`getNativePageZoomBridge()`** (the optional desktop
-  `NativePageZoomBridge` global, accepted only with its `request`, `current` and `subscribe` functions —
-  `shell`'s palette and zoom toast and `panels`' Appearance row and settings catalog all need it, and
-  `panels` may not import `shell`), and
   **`copyText()`**
   (clipboard write reporting whether it landed — one place for the *degradation*: an insecure context
   (plain-http remote access) or a denied permission has no clipboard, and every caller's answer is the same
@@ -68,7 +64,7 @@ not this module; the theme-aware highlighter remains app-local.
   preview tab, so a double click is not read as two keeps, the Changes review-tab preview, and the Review
   reveal through `doubleClickPendingMs()`),
   **`whenIdle(task, { timeout, fallbackDelay })`** (runs a task on `requestIdleCallback` with a timeout, or
-  after `fallbackDelay` where the API is missing — Safari and the macOS WKWebView — and returns a cancel),
+  after `fallbackDelay` where the API is missing — Safari — and returns a cancel),
   **`whenPageActive(schedule, task)`** (schedules `task` through `schedule` once the page is visible and
   online, and checks again when the scheduled run fires: a page that went hidden or offline meanwhile waits
   for `visibilitychange`/`online` and schedules anew; the page reader is injectable for tests),
@@ -143,7 +139,7 @@ not this module; the theme-aware highlighter remains app-local.
   boundary at 48 UTF-16 units with `…` — never inside a surrogate pair — as `source: "prompt"` with the full
   head as `tooltip`; else `chatName`'s generic label as `source: "default"`; every surface that shows a chat
   title renders one `chatLabel`, so trimming, the `data-title-source` marker and the tooltip agree and the
-  agent's or user's title replaces the label everywhere at once), `platformShortcutLabel`, `hasPlatformModifier`, `platformFamily`, `readNativePageZoomBridge`, `getNativePageZoomBridge`, `copyText`, `randomId`, `randomUuid`,
+  agent's or user's title replaces the label everywhere at once), `platformShortcutLabel`, `hasPlatformModifier`, `platformFamily`, `copyText`, `randomId`, `randomUuid`,
   `MCP_STATE_KEY`, `mcpStateLabel`, `mcpStateTone`, `mcpStatusLabel`, `mcpToolCountLabel`, `isMcpAttentionState`,
   `isMcpActiveState`, the `McpStateTone` type,
   `DOUBLE_CLICK_SETTLE_MS`, `firstClickOnly`, `doubleClickPendingMs`, `tupleKey`, `parseTupleKey`, `layoutResourceIdentity`,

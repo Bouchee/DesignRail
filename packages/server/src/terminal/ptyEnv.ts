@@ -36,7 +36,6 @@ const INHERITED_NAMES: ReadonlySet<string> = new Set([
 
 const INHERITED_PREFIXES = [
 	"THINKRAIL_",
-	"ELECTROBUN_",
 	"JITI_",
 	"ITERM_",
 	"VSCODE_",

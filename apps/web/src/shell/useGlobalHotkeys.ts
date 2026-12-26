@@ -15,10 +15,8 @@ import { openChatHistory } from "./chordActions";
 import { deliverExtensionCommand, extensionHotkey, keyboardClaimed } from "./extensionCommands";
 import { currentKeybindings } from "./keybindingState";
 import { cancelPendingRegionFocus } from "./regions";
-import { matchShortcut, type ShortcutPlatform } from "./shortcutCommands";
 import { hasLayer, isInEditorFind, isInTerminal, MODAL_LAYER_SELECTOR } from "./shortcutLayers";
 import { localScopesOf } from "./shortcutSurface";
-import { nativeShortcutPlatform } from "./useAppShortcuts";
 
 type ChordHandler = (binding: KeybindingId, event: KeyboardEvent) => void;
 
@@ -134,7 +132,6 @@ export function globalHotkeyCommand(
 
 interface HotkeyContext {
 	readonly keybindings: ResolvedKeybindings;
-	readonly desktop: ShortcutPlatform;
 	readonly modalOpen: boolean;
 	readonly textEntry: boolean;
 	readonly localScopes: readonly string[];
@@ -153,7 +150,6 @@ export function routeHotkey(
 	context: HotkeyContext,
 ): HotkeyRoute | null {
 	const { keybindings, inTerminal, inEditorFind } = context;
-	if (matchShortcut(event, context.desktop, () => inTerminal) !== null) return null;
 	const { textEntry } = context;
 	if (matchLocal(keybindings, context.localScopes, event, { textEntry }) !== null) return null;
 	const extension = extensionHotkey(event, keybindings, textEntry);
@@ -198,14 +194,12 @@ export function useGlobalHotkeys(actions: GlobalHotkeyActions): void {
 }
 
 export function installGlobalHotkeys(readActions: () => GlobalHotkeyActions): () => void {
-	const desktop = nativeShortcutPlatform();
 	const onKeyDown = (event: KeyboardEvent) => {
 		if (keyboardClaimed()) return;
 		const target = event.composedPath()[0] ?? event.target;
 		const current = readActions();
 		const route = routeHotkey(event, current, {
 			keybindings: currentKeybindings(),
-			desktop,
 			modalOpen: hasOpenModal(),
 			textEntry: isTextEntryTarget(target),
 			localScopes: localScopesOf(target instanceof Element ? target : null),

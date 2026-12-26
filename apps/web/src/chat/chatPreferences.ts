@@ -1,14 +1,9 @@
-import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../clientPreferences";
 import { STORAGE_PREFIX } from "../constants/branding";
 import { useAppStore } from "../store";
 import { getTransport } from "../transport";
-
-export type { StablePreferenceAdapter } from "../clientPreferences";
-
 export const CHAT_MESSAGE_ORDERS = ["oldest-first", "newest-first"] as const;
 export type ChatMessageOrder = (typeof CHAT_MESSAGE_ORDERS)[number];
 export const DEFAULT_CHAT_MESSAGE_ORDER: ChatMessageOrder = "oldest-first";
-export const CHAT_MESSAGE_ORDER_PREFERENCE_KEY = "chat-message-order";
 
 export function isChatMessageOrder(value: unknown): value is ChatMessageOrder {
 	return CHAT_MESSAGE_ORDERS.some((order) => order === value);
@@ -31,14 +26,6 @@ function readBrowserMessageOrder(storage: Storage | null, key: string): ChatMess
 	}
 }
 
-function readStableMessageOrder(adapter: StablePreferenceAdapter): ChatMessageOrder {
-	try {
-		return parseChatMessageOrder(adapter.getItem(CHAT_MESSAGE_ORDER_PREFERENCE_KEY));
-	} catch {
-		return DEFAULT_CHAT_MESSAGE_ORDER;
-	}
-}
-
 function writeBrowserMessageOrder(
 	storage: Storage | null,
 	key: string,
@@ -47,16 +34,6 @@ function writeBrowserMessageOrder(
 	if (!storage) return;
 	try {
 		storage.setItem(key, order);
-	} catch {}
-}
-
-function writeStableMessageOrder(adapter: StablePreferenceAdapter, order: ChatMessageOrder): void {
-	try {
-		if (order === DEFAULT_CHAT_MESSAGE_ORDER) {
-			adapter.removeItem(CHAT_MESSAGE_ORDER_PREFERENCE_KEY);
-		} else {
-			adapter.setItem(CHAT_MESSAGE_ORDER_PREFERENCE_KEY, order);
-		}
 	} catch {}
 }
 
@@ -75,27 +52,21 @@ export function chatMessageOrderFromStorageEvent(
 }
 
 export function initChatPreferencesPersistence(
-	stablePreferences: StablePreferenceAdapter | null = getStablePreferenceAdapter(),
+	target: Window = window,
+	httpBase = getTransport().httpBase(),
 ): () => void {
-	const httpBase = stablePreferences ? "" : getTransport().httpBase();
-	const messageOrderKey = stablePreferences ? "" : chatMessageOrderStorageKey(httpBase);
+	const messageOrderKey = chatMessageOrderStorageKey(httpBase);
 	let storage: Storage | null = null;
-	if (!stablePreferences) {
-		try {
-			storage = window.localStorage;
-		} catch {}
-	}
-
-	const initialOrder = stablePreferences
-		? readStableMessageOrder(stablePreferences)
-		: readBrowserMessageOrder(storage, messageOrderKey);
+	try {
+		storage = target.localStorage;
+	} catch {}
+	const initialOrder = readBrowserMessageOrder(storage, messageOrderKey);
 	useAppStore.getState().setChatMessageOrder(initialOrder);
 	let previousOrder = initialOrder;
 	const unsubscribe = useAppStore.subscribe((state) => {
 		if (state.chatMessageOrder !== previousOrder) {
 			previousOrder = state.chatMessageOrder;
-			if (stablePreferences) writeStableMessageOrder(stablePreferences, previousOrder);
-			else writeBrowserMessageOrder(storage, messageOrderKey, previousOrder);
+			writeBrowserMessageOrder(storage, messageOrderKey, previousOrder);
 		}
 	});
 	const onStorage = (event: StorageEvent) => {
@@ -104,9 +75,9 @@ export function initChatPreferencesPersistence(
 		previousOrder = order;
 		useAppStore.getState().setChatMessageOrder(order);
 	};
-	if (!stablePreferences) window.addEventListener("storage", onStorage);
+	target.addEventListener("storage", onStorage);
 	return () => {
 		unsubscribe();
-		if (!stablePreferences) window.removeEventListener("storage", onStorage);
+		target.removeEventListener("storage", onStorage);
 	};
 }

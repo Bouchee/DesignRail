@@ -49,7 +49,6 @@ test("host-internal variables stay out of the shell", () => {
 		"linux",
 		{
 			THINKRAIL_PORT: "24242",
-			ELECTROBUN_LAUNCHER_PID: "1",
 			JITI_TRY_NATIVE: "false",
 			BUN_PTY_LIB: "/app/librust_pty.dylib",
 		},

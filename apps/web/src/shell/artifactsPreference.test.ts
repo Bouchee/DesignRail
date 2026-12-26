@@ -1,20 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
-import type { StablePreferenceAdapter } from "../clientPreferences";
 import { useAppStore } from "../store";
 import { initArtifactsPersistence } from "./artifactsPreference";
+import type { PreferenceStorage } from "./preferenceStorage";
 
-function memoryAdapter(initial: Record<string, string> = {}): StablePreferenceAdapter & {
+function memoryAdapter(initial: Record<string, string> = {}): PreferenceStorage & {
 	values: Map<string, string>;
 } {
 	const values = new Map(Object.entries(initial));
 	return {
 		values,
-		getItem: (key) => values.get(key) ?? null,
-		setItem: (key, value) => {
+		read: (key) => values.get(key) ?? null,
+		write: (key, value) => {
 			values.set(key, value);
-		},
-		removeItem: (key) => {
-			values.delete(key);
 		},
 	};
 }

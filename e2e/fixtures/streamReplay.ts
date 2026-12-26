@@ -59,7 +59,7 @@ const assistantShell = (timestamp: number): AssistantMessage => ({
 	timestamp,
 });
 
-function replayFrame(sessionId: string, runId: string) {
+export function replayFrame(sessionId: string, runId: string) {
 	return (event: SessionEvent) => {
 		const seq = (sequenceBySession.get(sessionId) ?? 0) + 1;
 		sequenceBySession.set(sessionId, seq);

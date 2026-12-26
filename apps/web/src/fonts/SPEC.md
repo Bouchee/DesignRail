@@ -30,7 +30,7 @@ those tokens; the defaults themselves stay in `typography.json` ([[web-typograph
   family name), `namedFamilies` (every named family a set of choices uses), and the `FontProbe` / `WeightResponse` /
   `BundledFaces` types. The preference is the contracts' `FontSettings`, normalized by
   `normalizeFontSettings` like the host and the store.
-- **Allowed deps:** `@thinkrail/contracts`; `clientPreferences` (native-stable hint storage);
+- **Allowed deps:** `@thinkrail/contracts`; `clientPreferences` (first-paint hint storage);
   `constants` (the branding storage prefix); browser DOM, CSSOM, canvas and `FontFace` APIs.
 - **Forbidden:** store, transport, panels, shell; any typography value other than the tokens above; face
   names — bundled faces are read back from the generated `--tr-font-family-<role>-default` tokens.
@@ -77,12 +77,11 @@ same face across the whole range.
 
 Verified in Chromium and Firefox (unit, e2e, and per-pixel weight checks); WebKit — WKWebView, WebKitGTK —
 is unconfirmed for `font-weight: calc(<base> + var(--tr-font-weight-offset))` and the `FontFace` `display`
-descriptor, both specified there. `sharesHostFonts()` is true in the
-desktop shell and on a loopback origin, where an installed family that does not render Latin is a symbol
+descriptor, both specified there. `sharesHostFonts()` is true on a loopback origin, where an installed family that does not render Latin is a symbol
 font rather than a missing one.
 
 The first-paint hint (`designrail-fonts`, version 1) holds the preference and only the custom files it
-names, in the stable preference adapter (localStorage in a browser); `initializeFonts` applies it before
+names, in localStorage; `initializeFonts` applies it before
 React, like the theme hint, and the shell rewrites it once the host's settings and custom-font snapshot
 are known. Below `FONTS_PROTOCOL_VERSION` the shell clears custom faces and applies the defaults.
 

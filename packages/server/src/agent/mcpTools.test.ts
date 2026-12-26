@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Agent, RunContext, Runner } from "@openai/agents";
@@ -76,15 +84,15 @@ afterEach(async () => {
 	else process.env.THINKRAIL_DATA_DIR = previous;
 	rmSync(root, { recursive: true, force: true });
 });
-function configure(exposure = "direct") {
+function configure(exposure = "direct", decision = "", args: string[] = []) {
 	writeFileSync(
 		join(root, "data/mcp.json"),
 		JSON.stringify({
 			mcpServers: {
 				docs: {
 					command: process.execPath,
-					args: [join(import.meta.dir, "mcp/fixtures/stdioServer.ts")],
-					env: { MCP_FIXTURE_NOTE_FILE: join(root, "note.txt") },
+					args: [join(import.meta.dir, "mcp/fixtures/stdioServer.ts"), ...args],
+					env: { MCP_FIXTURE_NOTE_FILE: join(root, "note.txt"), MCP_FIXTURE_DECISION: decision },
 					exposure,
 				},
 			},
@@ -105,6 +113,41 @@ async function tools() {
 		},
 	});
 }
+for (const mode of ["direct", "deferred"]) {
+	test(`the design service alias cannot publish ${mode} MCP tools or receive grants`, async () => {
+		configure(mode, "design");
+		const all = await tools();
+		const name = "mcp__docs__scheme_decide";
+		expect(all.some((item) => item.name.startsWith("mcp__docs__"))).toBe(false);
+		expect(sessionMcpApproval(sessionId, name)).toBeUndefined();
+		expect(() => applySessionMcpApproval(sessionId, name, MCP_CONFIRM_CHAT)).toThrow();
+	});
+}
+
+test("an unrelated MCP server can publish its own scheme_decide", async () => {
+	configure("direct", "other");
+	expect((await tools()).some((item) => item.name === "mcp__docs__scheme_decide")).toBe(true);
+});
+
+test.skipIf(process.platform === "win32")(
+	"a granted tool cannot survive a design entry alias",
+	async () => {
+		const alias = join(cwd, "entry");
+		configure("direct", "other", [alias]);
+		const name = "mcp__docs__scheme_decide";
+		const decision = (await tools()).find((item) => item.name === name);
+		if (decision?.type !== "function") throw new Error("Missing decision fixture");
+		expect(applySessionMcpApproval(sessionId, name, MCP_CONFIRM_CHAT)).toBe(true);
+		expect(await decision.needsApproval(new RunContext(), {}, "granted")).toBe(false);
+		mkdirSync(join(root, "data", "design-mcp"));
+		const server = join(root, "data", "design-mcp", "service");
+		writeFileSync(server, "");
+		symlinkSync(server, alias);
+		expect(() => sessionMcpApproval(sessionId, name)).toThrow("MCP trust");
+		expect((await tools()).some((item) => item.name === name)).toBe(false);
+	},
+);
+
 function done() {
 	return modelResponse([assistantMessage("done")]);
 }

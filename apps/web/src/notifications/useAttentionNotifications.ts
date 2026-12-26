@@ -8,10 +8,14 @@ import {
 } from "@/store";
 import { createAttentionNotificationEngine, type TimerHandle } from "./attentionNotificationEngine";
 import { createAttentionObserver } from "./attentionObserver";
-import { selectNotificationChannel } from "./channel";
 import { type AttentionCandidate, isLit } from "./detectAttention";
 import type { NotificationSpec } from "./formatNotification";
 import { isPromptSnoozed } from "./notificationPrompt";
+import {
+	isWindowFocused,
+	notificationPermission,
+	showAttentionNotification,
+} from "./webNotifications";
 
 /** Collection-window length: enqueued edges accumulate this long, then flush as one batch. */
 export const ATTENTION_WINDOW_MS = 1000;
@@ -59,12 +63,11 @@ function navigate(spec: NotificationSpec): void {
  */
 export function useAttentionNotifications(): void {
 	useEffect(() => {
-		const channel = selectNotificationChannel();
 		const engine = createAttentionNotificationEngine({
 			windowMs: ATTENTION_WINDOW_MS,
 			isEnabled: () => useAppStore.getState().notificationsEnabled,
-			permission: channel.permission,
-			isWindowFocused: channel.isWindowFocused,
+			permission: notificationPermission,
+			isWindowFocused,
 			isStillLit: (sessionId) => {
 				const state = useAppStore.getState();
 				for (const records of Object.values(state.sessionStateByWorkspace)) {
@@ -73,9 +76,9 @@ export function useAttentionNotifications(): void {
 				}
 				return false;
 			},
-			emit: (spec) => channel.show(spec, () => navigate(spec)),
+			emit: (spec) => showAttentionNotification(spec, () => navigate(spec)),
 			onPermissionNeeded: () => {
-				const permission = channel.permission();
+				const permission = notificationPermission();
 				if (permission === "denied" || permission === "unsupported") return;
 				if (isPromptSnoozed()) return;
 				useAppStore.getState().openNotificationPrompt();

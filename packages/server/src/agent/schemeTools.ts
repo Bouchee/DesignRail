@@ -1,34 +1,51 @@
 import { createHash } from "node:crypto";
-import { linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { lstatSync, realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { tool } from "@openai/agents";
+import type { RunContext } from "@openai/agents";
 import { z } from "zod";
 import { readFile, resolveWorktreeFile } from "../fs";
+import type { SchemeOperation } from "./designMcp";
 import {
 	type DesignReviewInput,
 	designReviewEvidence,
 	formatDesignReviewReport,
 } from "./designReviewInput";
+import {
+	createExplorationTools,
+	type ExplorationOptions,
+	type ExplorationTurn,
+	explorationBindingSchema,
+	explorationInstructions,
+} from "./explorationTools";
 import { requirementsSkill } from "./requirementsTools";
 import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { requireWorkflowDependency } from "./workflowInstallation";
+import { exactJson, inlineObject, parseWithExactNumbers } from "./workflowJson";
+import { workflowTool as tool } from "./workflowTool";
 
 export const schemeSkill = "scheme-generation-workflow-host";
-const exporterSkill = "json-exporter";
+
 const id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/);
 const sessionId = z.string().regex(/^session-[a-f0-9]{16}$/);
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const digest = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-export const receipt = z.strictObject({
-	artifact_type: z.enum(["design_requirement_baseline", "concept_scheme_set"]),
-	artifact_id: id,
-	revision,
-	schema_version: z.literal("2.0"),
-	producer_skill: z.enum([requirementsSkill, schemeSkill]),
-	content_digest: digest,
-	committed: z.literal(true),
-});
+export const receipt = z
+	.strictObject({
+		artifact_type: z.enum(["design_requirement_baseline", "concept_scheme_set"]),
+		artifact_id: id,
+		revision,
+		schema_version: z.enum(["2.0", "2.2"]),
+		producer_skill: z.enum([requirementsSkill, schemeSkill]),
+		content_digest: digest,
+		committed: z.literal(true),
+	})
+	.refine((r) =>
+		r.artifact_type === "concept_scheme_set"
+			? r.schema_version === "2.2" && r.producer_skill === schemeSkill
+			: r.schema_version === "2.0" && r.producer_skill === requirementsSkill,
+	);
 const upstream = z.strictObject({
 	sessionId,
 	baselineId: id,
@@ -53,6 +70,7 @@ const frozenPresentation = z.strictObject({
 	revision,
 	candidates: z.array(candidateRef).min(1),
 	eligible: z.array(candidateRef),
+	conditional: z.array(id),
 	messageId: z.string().min(1).optional(),
 });
 const commit = z.strictObject({
@@ -65,7 +83,9 @@ const commit = z.strictObject({
 export function schemeReview(binding: SchemeBinding | undefined) {
 	return binding?.state.kind === "presented" ? binding.state.review : undefined;
 }
+const designTaskId = explorationBindingSchema.shape.designTaskId;
 export const schemeBindingSchema = z.strictObject({
+	designTaskId: designTaskId.optional(),
 	sessionId,
 	runId: id,
 	revision,
@@ -134,6 +154,7 @@ const page = z.looseObject({
 });
 const unknown = z.looseObject({ unknown_id: id, statement: z.string(), next_action: z.string() });
 const candidate = z.looseObject({
+	local_key: id,
 	concept_scheme_id: id,
 	revision,
 	name: z.string(),
@@ -148,15 +169,16 @@ const candidate = z.looseObject({
 		}),
 	),
 });
-const candidateEligibility = z.strictObject({
+const candidateEligibility = z.looseObject({
 	concept_scheme_id: id,
 	revision,
-	eligible: z.boolean(),
+	status: z.enum(["conditional", "eligible", "blocked"]),
 	reasons: z.array(z.string()),
 });
 const design = z.looseObject({
 	document_type: z.literal("concept_scheme_set"),
-	document_schema_version: z.literal("2.0"),
+	document_schema_version: z.literal("2.2"),
+	exploration_authorization: z.null(),
 	scheme_set_id: z.string().regex(/^set-[a-f0-9]{32}$/),
 	revision,
 	mode: z.literal("formal"),
@@ -173,16 +195,56 @@ const design = z.looseObject({
 	exit_reason: z.string().nullable(),
 	exit_detail: z.string(),
 });
+const evidenceLabels = {
+	verified: "已核验",
+	estimate: "估算，未工程校核",
+	qualitative: "定性判断，未工程校核",
+	insufficient: "证据不足",
+	failed: "专项校核失败",
+	conflict: "证据冲突",
+} as const;
+const qualificationLabels = {
+	eligible: "可授权",
+	conditional: "可授权条件比较，不能据此正式分解",
+	blocked: "已阻断",
+} as const;
+const verdict = z.enum(["satisfied", "not_satisfied", "unknown"]);
+const checkSummary = z.looseObject({
+	status: z.enum(["reviewable", "incomplete"]),
+	completion_blockers: z.array(z.string()),
+	candidate_checks: z.array(
+		z.looseObject({
+			local_key: id,
+			eligibility: z.enum(["eligible", "conditional", "blocked"]),
+			requirement_results: z.array(
+				z.looseObject({
+					requirement_ref: id,
+					target_ref: id,
+					status: verdict,
+					numeric_status: verdict,
+					evidence_status: z.enum([
+						"verified",
+						"estimate",
+						"qualitative",
+						"insufficient",
+						"failed",
+						"conflict",
+					]),
+					conclusions: z.array(
+						z.looseObject({ value: z.number().nullable(), unit: z.string().nullable() }),
+					),
+				}),
+			),
+		}),
+	),
+});
 const presentation = z.looseObject({
+	check_report: checkSummary,
 	presentation_digest: digest,
 	purposes: z.array(z.enum(["review", "selection", "analysis"])),
 	revision,
 	candidate_refs: z.array(candidateRef).min(1),
 	design,
-});
-const checkSummary = z.looseObject({
-	status: z.enum(["reviewable", "incomplete"]),
-	completion_blockers: z.array(z.string()),
 });
 const reviewPair = z.looseObject({
 	document: design.extend({
@@ -213,7 +275,7 @@ const decisionContext = z.looseObject({
 	purposes: z.array(z.string()),
 });
 const snapshotSchema = z.looseObject({
-	format: z.literal(3),
+	format: z.literal(6),
 	session_id: sessionId,
 	run_id: id,
 	revision,
@@ -249,7 +311,7 @@ const calculation = z.union([
 	calculationBody.extend({ candidate_id: id, candidate_revision: revision }),
 ]);
 const reviewSnapshot = z.looseObject({
-	format: z.literal(3),
+	format: z.literal(6),
 	session_id: sessionId,
 	run_id: id,
 	revision,
@@ -268,21 +330,6 @@ type ReviewViewKind =
 	| z.infer<typeof reviewToolKind>;
 const viewLimit = 4 * 1024 * 1024;
 const object = z.looseObject({});
-const exactJson = JSON as typeof JSON & {
-	parse(
-		source: string,
-		revive: (key: string, value: unknown, context?: { source: string }) => unknown,
-	): unknown;
-	rawJSON(source: string): unknown;
-	isRawJSON(value: unknown): boolean;
-};
-
-export function parseWithExactNumbers(raw: string) {
-	return exactJson.parse(raw, (_key: string, value: unknown, context?: { source: string }) =>
-		typeof value === "number" && context ? exactJson.rawJSON(context.source) : value,
-	);
-}
-
 function sha(value: string | Uint8Array) {
 	return createHash("sha256").update(value).digest("hex");
 }
@@ -302,150 +349,62 @@ export function documentFingerprint(value: unknown) {
 	);
 }
 
-function normalize(text: string) {
-	return text
-		.normalize("NFKC")
-		.trim()
-		.replace(/[.!。！]+$/u, "")
-		.trim();
-}
-
-const chineseStart =
-	/^(?:(?:请(?:帮我)?|现在)\s*)?(?:(?:按|基于|依据)(?:当前)?已确认的?(?:需求(?:基线)?|基线)[,，\s]*)?(?:正式)?生成(一个|一套|一份|[1-9]\d*个)?(?:正式)?(?:概念)?(?:设计)?方案(?:[,:，：][\s\S]+)?$/u;
-const englishStart =
-	/^(?:please )?(?:generate|start|create) (a|one|\d+) (?:formal )?(?:concept )?(?:schemes?|designs?)(?: from (?:the )?(?:current )?confirmed (?:requirements|baseline))?$/iu;
-
-export function requestedCandidateCount(text: string) {
-	const normalized = normalize(text);
-	const chinese = chineseStart.exec(normalized)?.[1];
-	const english = englishStart.exec(normalized)?.[1];
-	const count =
-		chinese?.startsWith("一") || /^(?:a|one)$/iu.test(english ?? "")
-			? 1
-			: chinese
-				? Number(chinese.slice(0, -1))
-				: english
-					? Number(english)
-					: undefined;
-	if (count !== undefined && (!Number.isSafeInteger(count) || count < 1))
-		throw new Error("The requested candidate count is invalid.");
-	return count;
-}
-
-function requestsUpdatedBaseline(text: string) {
-	const normalized = normalize(text);
-	return (
-		/^(?:(?:请(?:帮我)?|现在)\s*)?(?:按|依据|基于)(?:新版|新版本|更新后)的?需求基线[,，\s]*(?:修订|修改|调整)/u.test(
-			normalized,
-		) ||
-		/^(?:please )?(?:revise|update) (?:the )?(?:current )?(?:concept )?scheme (?:against|from) (?:the )?updated (?:requirements )?baseline(?::[\s\S]+)?$/iu.test(
-			normalized,
-		)
-	);
-}
-
-export function schemeUserIntent(text: string) {
-	const value = normalize(text);
-	if (chineseStart.test(value) || englishStart.test(value)) return "start";
-	if (
-		/^(?:(?:请(?:帮我)?|现在)\s*)?(?:(?:按|依据|基于)(?:当前|新版|新版本|更新后)的?需求基线[,，\s]*)?(?:修订|修改|调整)(?:当前)?(?:展示的)?(?:概念|设计)?方案(?:[,:，：][\s\S]+)?$/u.test(
-			value,
-		) ||
-		/^(?:please )?(?:revise|update) (?:the )?(?:current )?(?:concept )?scheme(?: (?:against|from) (?:the )?updated (?:requirements )?baseline)?(?::[\s\S]+)?$/iu.test(
-			value,
-		)
-	)
-		return "revise";
-	if (
-		/^(?:(?:请|现在)\s*)?继续(?:正式)?(?:方案生成|生成当前方案)(?::[^?？!！\n]+)?$/u.test(value) ||
-		/^(?:please )?continue (?:the )?(?:current )?(?:concept )?scheme generation(?::[^?？!！\n]+)?$/iu.test(
-			value,
-		)
-	)
-		return "continue";
-	if (
-		/^(?:我)?确认(?:当前|本次)?展示的(?:概念)?方案用于审阅$/u.test(value) ||
-		/^(?:i )?confirm (?:the )?(?:current )?displayed (?:concept )?scheme(?: set)? for review$/iu.test(
-			value,
-		)
-	)
-		return "review";
-	if (
-		/^(?:请)?重试当前方案的独立评审$/u.test(value) ||
-		/^(?:please )?retry independent review of (?:the )?current scheme$/iu.test(value)
-	)
-		return "retry_review";
-	if (
-		/^(?:请)?导出(?:当前|刚才)?(?:已审阅|已确认)?(?:正式)?方案集(?:的)?(?:\s*json(?:文件)?)?$/iu.test(
-			value,
-		) ||
-		/^(?:please )?export (?:the )?(?:current )?(?:reviewed|committed) (?:concept )?scheme set(?: as json)?$/iu.test(
-			value,
-		)
-	)
-		return "export";
-	if (
-		/^(?:请)?(?:再|重新)展示(?:当前)?(?:待审阅的)?(?:概念)?方案(?:及来源)?$/u.test(value) ||
-		/^(?:please )?(?:show (?:the )?(?:current )?(?:concept )?scheme again|redisplay (?:the )?(?:current )?(?:concept )?scheme)$/iu.test(
-			value,
-		)
-	)
-		return "redisplay";
-	return undefined;
-}
-
 const inline = (text: string) =>
 	text.replace(/\s+/gu, " ").replace(/[\\`*_{}[\]<>()[\]!|&]/gu, "\\$&");
 
 function renderScheme(show: z.infer<typeof presentation>, base: z.infer<typeof upstream>) {
-	const sources = new Set([
-		...show.design.design_basis.functions.flatMap((item) => item.source_requirement_ids),
-		...show.design.design_basis.direct_constraints.flatMap((item) => item.source_requirement_ids),
-		...show.design.schemes.flatMap((item) =>
-			item.requirement_checks.map((check) => check.requirement_ref),
-		),
-	]);
 	const rows = [
-		`### Concept scheme review · v${show.revision}`,
-		"",
-		`Reference: \`${show.presentation_digest}\``,
-		`Requirements baseline: \`${base.baselineId}\` · v${base.receipt.revision} · \`${base.receipt.content_digest}\``,
-		`Source requirements: ${[...sources].map((source) => `\`${source}\``).join(", ")}`,
-		"",
-		`Stage: ${inline(show.design.exit_reason ?? "in progress")}${show.design.exit_detail ? ` · ${inline(show.design.exit_detail)}` : ""}`,
+		`### 正式方案 · 第 ${show.revision} 版`,
+		`依据：已确认需求基线第 ${base.receipt.revision} 版`,
+		inline(show.design.exit_detail),
 	];
-	for (const item of show.design.schemes) {
-		rows.push("", `- **${inline(item.name)}** · \`${item.concept_scheme_id}\` · v${item.revision}`);
-		rows.push(`  - ${inline(item.operating_principle)}`);
+	for (const [index, item] of show.design.schemes.entries()) {
 		const eligibility = show.design.candidate_eligibility.find(
 			(row) => row.concept_scheme_id === item.concept_scheme_id && row.revision === item.revision,
 		);
-		if (!eligibility) throw new Error("Missing frozen candidate eligibility");
-		rows.push(
-			`  - 优选资格：${eligibility.eligible ? "合格" : "不合格"}${eligibility.reasons.length ? ` · ${eligibility.reasons.map(inline).join("，")}` : ""}`,
+		const assessment = show.check_report.candidate_checks.find(
+			(row) => row.local_key === item.local_key,
 		);
-		for (const check of item.requirement_checks)
-			rows.push(
-				`  - Requirement \`${check.requirement_ref}\` · ${inline(check.status)} · ${inline(check.rationale)}`,
-			);
-		for (const unknown of item.unknowns)
-			rows.push(
-				`  - Unknown \`${unknown.unknown_id}\` · ${inline(unknown.statement)} · ${inline(unknown.next_action)}`,
-			);
-	}
-	for (const item of show.design.design_basis.unknowns)
-		rows.push(
-			`- Unknown \`${item.unknown_id}\` · ${inline(item.statement)} · ${inline(item.next_action)}`,
-		);
-	rows.push(
-		"",
-		"Reply “我确认当前展示的方案用于审阅。” or “I confirm the displayed concept scheme set for review.” to accept the displayed set for review.",
-	);
-	if (show.design.candidate_eligibility.filter((row) => row.eligible).length >= 2)
+		if (!eligibility || !assessment || eligibility.status !== assessment.eligibility)
+			throw new Error("Inconsistent frozen candidate eligibility");
 		rows.push(
 			"",
-			"授权至少两个合格候选时，请回复“我授权候选 ID1、ID2 进入优选”，用展示中的实际 ID 替换示例。",
+			`**候选 ${index + 1} · ${inline(item.name)}**`,
+			inline(item.operating_principle),
+			`优选资格：${qualificationLabels[assessment.eligibility]}`,
 		);
+		for (const check of assessment.requirement_results) {
+			const values = check.conclusions.flatMap(({ value, unit }) =>
+				value === null
+					? []
+					: [
+							`${Number.isInteger(value) && !Number.isSafeInteger(value) ? "详见原始数值" : value} ${inline(unit ?? "")}`.trim(),
+						],
+			);
+			const comparison =
+				check.numeric_status === "unknown"
+					? ""
+					: check.numeric_status === "satisfied"
+						? "数值满足限值"
+						: "数值未满足限值";
+			const judgment =
+				check.status === "satisfied"
+					? "满足"
+					: check.status === "not_satisfied"
+						? "未满足"
+						: "待核实";
+			rows.push(
+				`- ${[inline(check.target_ref), ...new Set(values), comparison, evidenceLabels[check.evidence_status], `要求核对：${judgment}`].filter(Boolean).join(" · ")}`,
+			);
+		}
+		for (const unknown of item.unknowns)
+			rows.push(`- 待核实：${inline(unknown.statement)}。下一步：${inline(unknown.next_action)}`);
+	}
+	for (const item of show.design.design_basis.unknowns)
+		rows.push(`- 待核实：${inline(item.statement)}。下一步：${inline(item.next_action)}`);
+	rows.push("", "提交审阅前，请在审批卡中确认当前方案。");
+	if (show.design.candidate_eligibility.filter((row) => row.status !== "blocked").length >= 2)
+		rows.push("授权优选时，请核对审批卡中的候选范围，至少选择两个可比较候选。");
 	return rows.join("\n");
 }
 
@@ -468,7 +427,7 @@ const fieldAdvice: Record<string, string> = {
 	analyses:
 		"Use [] if no analysis has been performed. Analysis inputs refer to parameter:<id>, assumption:<id>, or a real source locator.",
 	requirement_checks:
-		"Reference a target and its source requirement ID. Copy its conditions exactly. If unverified, use unknown with analysis_refs: [] and record a candidate-scoped unknown.",
+		"Reference a target and its source requirement ID. Copy its conditions exactly. Retain applicable analysis references for estimates. If no analysis matches, use unknown with analysis_refs: [] and record the gap.",
 	unknowns:
 		"Keep candidate-local unknowns with their candidate and give each a next verification action. Shared unknowns apply across the design; use [] when there are none.",
 };
@@ -487,19 +446,50 @@ function nextStageInstruction(staged: z.infer<typeof stagedProgress>) {
 }
 
 export const schemeInstructions =
+	explorationInstructions +
+	" " +
 	"For a separate explicit request to generate a formal concept scheme from confirmed requirements in this chat, start with scheme_start. " +
 	"Leave requirements drafts unchanged during explicit scheme requests. Do not call requirements_prepare or requirements_apply as part of formal scheme generation. " +
-	"Wait for a separate scheme request after requirements confirmation. Immediately after scheme_start opens a first draft, stage only functions. For an explicit continuation, follow the last stage receipt or use scheme_status for the current binding. Apply the final staged digest. Follow the revision template for an existing scheme. " +
+	"Only formal generation requires a separate explicit request after requirements confirmation. Immediately after scheme_start opens a first draft, stage only functions. For an explicit continuation, follow the last stage receipt or use scheme_status for the current binding. Apply the final staged digest. Follow the revision template for an existing scheme. " +
 	"A successful apply displays the actual frozen scheme automatically. Use scheme_status for status or an explicit redisplay request. Use scheme_revise for an explicit revision. " +
 	"For quantitative constraints call scheme_calculate using actual published or staged candidate values. Bind result_ref to that candidate’s analysis before apply. Use the updated draft_binding and staged digest from each calculation. Only a new explicit message permits scheme_review or scheme_authorize_selection. For selection after review, first redisplay via scheme_status on the user’s request. Use the literal presentation digest and explicit candidate IDs. " +
 	"After authorization, enable Sandbox in this same chat to begin scheme selection. A separate explicit user export request permits scheme_export. Treat the returned unknowns as unresolved and the review as having no downstream selection authority.";
 
 export const schemeIndependentReviewInstructions =
-	"For an explicit retry request such as “请重试当前方案的独立评审。” or “Retry independent review of the current scheme”, call scheme_retry_review immediately as the first action. " +
-	"The retry tool checks the current version's independent review record and reports whether retry was accepted. Use scheme_status when the user asks only for status. " +
+	"Use scheme_retry_review for an explicit request to retry independent review. The retry tool checks the current version's independent review record and reports whether retry was accepted. Use scheme_status when the user asks only for status. " +
 	"A review receipt identifies the version submitted for review. Use independent_review.status for the independent verdict and independent_review.report_available for report delivery.";
 
-interface Options {
+export interface SchemeTurn extends ExplorationTurn {
+	editing?: boolean;
+	startAttempted?: boolean;
+	baseline?: { sid: string; hash: string; version: number };
+}
+export interface IndependentReviewStatus {
+	status: string;
+	review_revision: number | null;
+	runner_available: boolean;
+	report_available: boolean;
+}
+
+export function formatIndependentReviewStatus(review: IndependentReviewStatus) {
+	const labels: Record<string, string> = {
+		not_started: "未启动",
+		running: "进行中",
+		pass: "通过",
+		revise: "需要修改",
+		incomplete: "证据不足",
+		interrupted: "已中断",
+	};
+	const report =
+		review.review_revision === null
+			? "尚未提交审阅"
+			: `送审版本 ${review.review_revision} · 独立评审${labels[review.status] ?? review.status} · ${review.report_available ? "报告可核验" : "无可核验报告"}`;
+	return `${report} · ${review.runner_available ? "评审执行器可用" : "评审执行器不可用"}`;
+}
+
+interface Options extends ExplorationOptions {
+	turn: SchemeTurn;
+
 	host: WorkflowHost;
 	binding: () => SchemeBinding | undefined;
 	saveBinding: (binding: SchemeBinding) => void;
@@ -507,10 +497,8 @@ interface Options {
 	userText: () => string | undefined;
 	priorDisplay: () => string | undefined;
 	onPresentation: (review: WorkflowReview | undefined) => void;
-	independentReviewStatus?: (binding: SchemeBinding) => {
-		status: string;
-		report_available?: boolean;
-	};
+	independentReviewStatus: (binding: SchemeBinding) => IndependentReviewStatus;
+	assertCurrentApproval: (callId: string | undefined) => void;
 	onIndependentReview?: (
 		prepare: (signal?: AbortSignal) => Promise<DesignReviewInput>,
 		trigger: "commit" | "retry",
@@ -521,20 +509,14 @@ interface Options {
 export function createSchemeWorkflow(options: Options) {
 	const { host } = options;
 	const { grant, perform } = host;
-	let editingThisTurn = false;
+	// The SDK rebuilds tools after each approval. Keep this state for the whole input.
+	const { turn } = options;
 
-	function userText(intent: "start" | "revise" | "review" | "retry_review" | "export") {
+	function approvedMessage(context: RunContext | undefined, toolName: string, callId?: string) {
 		const message = options.userText();
-		if (!message || schemeUserIntent(message) !== intent)
-			throw new Error(
-				`An explicit scheme ${intent} request in the current user message is required.`,
-			);
+		if (!message?.trim() || !callId || context?.isToolApproved({ toolName, callId }) !== true)
+			throw new Error("请在审批卡中确认当前方案操作。");
 		return message;
-	}
-
-	function dependencies() {
-		host.script("fbs-transformer", "design_semantics.py");
-		host.script("scheme-constraint-checker", "check_constraints.py");
 	}
 
 	function worktreePath(path: string) {
@@ -567,31 +549,70 @@ export function createSchemeWorkflow(options: Options) {
 			);
 	}
 
-	async function baseline(signal?: AbortSignal) {
+	async function baselineStatus(signal?: AbortSignal) {
 		const sid = options.requirementsSession();
 		if (!sid)
 			throw new Error(
 				"Confirm the requirements baseline in this chat before generating a formal scheme.",
 			);
-		const response = await host.run(
-			requirementsSkill,
-			"requirements_runner.py",
-			["resume", "--session-id", sid],
-			signal,
-		);
-		const envelope = z
-			.looseObject({
-				reason: z.string(),
-				session_id: sessionId.optional(),
-				pair: z.unknown().optional(),
-			})
-			.parse(response.data);
-		if (!response.ok || envelope.reason !== "complete" || envelope.session_id !== sid)
+		const { data } = await host.requirements("requirements_status", { session_id: sid }, signal);
+		if (!data.ok || data.session_id !== sid || data.reason !== "complete" || !data.has_pair)
 			throw new Error(
 				"The requirements workflow in this chat does not have a current confirmed baseline.",
 			);
+		return {
+			sid,
+			baselineId: id.parse(data.baseline_id),
+			version: revision.parse(data.baseline_version),
+		};
+	}
+
+	async function approveBaseline() {
+		if (turn.baseline) return true;
+		const sid = options.requirementsSession();
+		if (!sid) return false;
+		try {
+			return await perform(undefined, async () => {
+				const hash = workflowFile(`.requirements/${sid}/current.json`, 4096).hash;
+				const current = await baselineStatus();
+				if (current.sid !== sid) return false;
+				turn.baseline = { sid, hash, version: current.version };
+				return true;
+			});
+		} catch {
+			// Execution also rejects a missing or unconfirmed baseline.
+			return false;
+		}
+	}
+
+	async function baseline(signal?: AbortSignal, approved?: SchemeTurn["baseline"]) {
+		const { sid, baselineId, version } = await baselineStatus(signal);
+		const pointer = `.requirements/${sid}/current.json`;
+		const before = workflowFile(pointer, 4096).hash;
+		if (
+			approved &&
+			(approved.sid !== sid || approved.hash !== before || approved.version !== version)
+		)
+			throw new Error("The confirmed requirements changed while awaiting approval.");
+		// Only resume a confirmed session. Status has no pair and read_view excludes pairs.
+		const response = await host
+			.requirements("requirements_resume", { session_id: sid }, signal)
+			.catch(() => {
+				host.assertActive(signal);
+				throw new Error("Unable to verify the current confirmed baseline.");
+			});
+		const envelope = response.data;
+		if (
+			envelope.ok === false ||
+			envelope.reason !== "complete" ||
+			envelope.session_id !== sid ||
+			before !== workflowFile(pointer, 4096).hash
+		)
+			throw new Error("The current confirmed baseline changed during verification.");
 		const pair = requirementsPair.parse(envelope.pair);
 		if (
+			pair.document.baseline.baseline_id !== baselineId ||
+			pair.receipt.revision !== version ||
 			pair.receipt.artifact_type !== "design_requirement_baseline" ||
 			pair.receipt.producer_skill !== requirementsSkill ||
 			pair.receipt.artifact_id !== pair.document.export_id ||
@@ -628,12 +649,13 @@ export function createSchemeWorkflow(options: Options) {
 		return active;
 	}
 
-	async function invoke(args: string[], signal?: AbortSignal) {
-		const response = await host.run(schemeSkill, "scheme_runner.py", args, signal);
-		const value = resultSchema.parse(response.data);
-		if (!response.ok && value.ok)
-			throw new Error("The scheme runner exited without a valid result.");
-		return { value, raw: response.raw };
+	async function invoke(
+		name: SchemeOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
+		const { data } = await host.scheme(name, args, signal);
+		return { value: resultSchema.parse(data) };
 	}
 
 	async function expand(
@@ -649,7 +671,7 @@ export function createSchemeWorkflow(options: Options) {
 
 	async function readView(
 		sid: string,
-		kind: ReviewViewKind | "contexts" | "draft-progress",
+		kind: ReviewViewKind | "direction-drafts" | "designs" | "contexts" | "draft-progress",
 		ref: z.infer<typeof storedReference> & { bytes?: number },
 		signal?: AbortSignal,
 	) {
@@ -664,17 +686,8 @@ export function createSchemeWorkflow(options: Options) {
 		let offset = 0;
 		for (;;) {
 			const response = await invoke(
-				[
-					"read-view",
-					"--session-id",
-					sid,
-					"--path",
-					path,
-					"--sha256",
-					hash,
-					"--offset",
-					String(offset),
-				],
+				"scheme_read_view",
+				{ session_id: sid, path, sha256: hash, offset },
 				signal,
 			);
 			const fragment = page.parse(response.value);
@@ -741,7 +754,7 @@ export function createSchemeWorkflow(options: Options) {
 
 	function bindingFor(
 		result: z.infer<typeof successfulResult>,
-		source: z.infer<typeof upstream>,
+		source: Pick<SchemeBinding, "designTaskId" | "upstream">,
 		state: SchemeBinding["state"],
 	): SchemeBinding {
 		return {
@@ -749,7 +762,8 @@ export function createSchemeWorkflow(options: Options) {
 			runId: result.run_id,
 			revision: result.revision,
 			pointerSha256: pointerHash(result.session_id),
-			upstream: source,
+			upstream: source.upstream,
+			designTaskId: source.designTaskId,
 			state,
 		};
 	}
@@ -809,7 +823,7 @@ export function createSchemeWorkflow(options: Options) {
 			throw new Error("The stored requirements are not the submitted scheme's requirements.");
 		const baselineFingerprint = documentFingerprint(parseWithExactNumbers(base.raw));
 		const published = await frozen("presentations", snapshot.presentation_ref);
-		const shown = presentation.extend({ check_report: checkSummary }).parse(published.value);
+		const shown = presentation.parse(published.value);
 		if (
 			shown.presentation_digest !== state.presentationDigest ||
 			!isDeepStrictEqual(shown.candidate_refs, pair.document.confirmation.candidate_refs)
@@ -824,20 +838,43 @@ export function createSchemeWorkflow(options: Options) {
 				JSON.stringify(object.parse(parseWithExactNumbers(published.raw)).check_report),
 			),
 		];
-		const references = new Set<string>();
-		JSON.stringify(pair.document, (_key, value: unknown) => {
-			if (typeof value === "string") {
-				const source = value.split("#", 1)[0];
-				if (source && Object.hasOwn(snapshot.tools, source)) references.add(source);
-			}
-			return value;
-		});
-		for (const key of references) {
-			const ref = snapshot.tools[key];
-			if (!ref) continue;
-			const tool = await frozen(reviewToolKind.parse(ref.path.split("/")[2]), ref);
-			evidence.push(designReviewEvidence(key, ref.path, tool.raw));
+		const reviewArgs = {
+			session_id: binding.sessionId,
+			review_pair_sha256: state.pairRef.sha256,
+			snapshot_sha256: snapshotRef.sha256,
+		};
+		const manifest = await host.scheme("scheme_review_evidence", reviewArgs, signal);
+		const inventory = z
+			.object({
+				ok: z.literal(true),
+				review_pair_sha256: z.literal(state.pairRef.sha256),
+				snapshot_sha256: z.literal(snapshotRef.sha256),
+				summary: z.array(z.object({ result_ref: id })),
+				references: z.array(storedReference.extend({ result_ref: id, required: z.boolean() })),
+			})
+			.parse(manifest.data);
+		const optional = new Set(inventory.summary.map((row) => row.result_ref));
+		if (optional.size !== inventory.summary.length)
+			throw new Error("Duplicate review evidence summary.");
+		if (optional.size) {
+			// Preserve number tokens. The review runtime checks the budget of the entire encoded request.
+			const summary = object.parse(parseWithExactNumbers(manifest.raw)).summary;
+			evidence.push(
+				designReviewEvidence(
+					"uncited-trials",
+					`${snapshotRef.path}#/tools`,
+					JSON.stringify(summary),
+				),
+			);
 		}
+		for (const { result_ref: key, required, ...ref } of inventory.references) {
+			if (!isDeepStrictEqual(snapshot.tools[key], ref) || required === optional.has(key))
+				throw new Error("Review evidence differs from the submitted snapshot or summary.");
+			optional.delete(key);
+			const tool = await frozen(reviewToolKind.parse(ref.path.split("/")[2]), ref);
+			evidence.push(designReviewEvidence(key, ref.path, tool.raw, required));
+		}
+		if (optional.size) throw new Error("Review summary refers to missing evidence.");
 		const publicTask = [
 			...new Set([
 				...pair.document.input_sources.map((source) => source.text),
@@ -856,7 +893,14 @@ export function createSchemeWorkflow(options: Options) {
 				!isDeepStrictEqual(schemeReview(current), state)
 			)
 				throw new Error("The scheme version changed during independent review.");
-			const active = await requireBaseline(binding, checkSignal);
+			const active = await perform(checkSignal, async () => {
+				const baseline = await requireBaseline(binding, checkSignal);
+				// Only the generation host can reverify raw files behind the snapshot references.
+				const refreshed = await host.scheme("scheme_review_evidence", reviewArgs, checkSignal);
+				if (refreshed.raw !== manifest.raw)
+					throw new Error("The submitted evidence inventory changed during independent review.");
+				return baseline;
+			});
 			if (documentFingerprint(active.exactPair) !== baselineFingerprint)
 				throw new Error("The stored requirements changed during independent review.");
 			for (const ref of tracked) {
@@ -885,40 +929,36 @@ export function createSchemeWorkflow(options: Options) {
 	async function editableDraft(draftBinding: string, signal?: AbortSignal) {
 		const binding = bound();
 		const state = binding.state;
-		if (
-			state.kind !== "draft" ||
-			(!editingThisTurn && schemeUserIntent(options.userText() ?? "") !== "continue")
-		)
+		if (state.kind !== "draft")
 			throw new Error(
 				"No current authorized scheme draft. Explicitly start, revise, or continue the current scheme generation.",
 			);
 		if (draftBinding !== state.draftBinding)
 			throw new Error("The scheme draft was produced for an older context.");
-		dependencies();
+
 		await requireBaseline(binding, signal);
 		currentPointer(binding);
+		turn.editing = true;
 		return { binding, state };
 	}
 
-	function sendDraftFile(
+	function sendDraft(
 		command: "stage" | "apply" | "calculate",
 		sid: string,
 		json: string,
 		signal?: AbortSignal,
 	) {
-		return host.withScratch(async (directory) => {
-			const path = `${directory}/draft.json`;
-			writeFileSync(join(grant.cwd, path), json, { flag: "wx", mode: 0o600 });
-			return invoke(
-				[command, "--session-id", sid, command === "apply" ? "--draft" : "--input", path],
-				signal,
-			);
-		});
+		return invoke(
+			`scheme_${command}`,
+			{ session_id: sid, [command === "apply" ? "draft" : "input"]: inlineObject(json) },
+			signal,
+		);
 	}
 
 	async function openDraft(
 		result: SchemeResult,
 		source: z.infer<typeof upstream>,
+		taskId: string | undefined,
 		signal?: AbortSignal,
 		prior?: SchemeBinding,
 	) {
@@ -946,8 +986,14 @@ export function createSchemeWorkflow(options: Options) {
 			!isDeepStrictEqual(view.baseline.receipt, source.receipt)
 		)
 			throw new Error("The scheme draft view does not match the bound baseline and revision.");
-		options.saveBinding(bindingFor(value, source, { kind: "draft", draftBinding: binding }));
-		editingThisTurn = true;
+		options.saveBinding(
+			bindingFor(
+				value,
+				{ upstream: source, designTaskId: taskId },
+				{ kind: "draft", draftBinding: binding },
+			),
+		);
+		turn.editing = true;
 		options.onPresentation(undefined);
 		return {
 			...value,
@@ -970,23 +1016,49 @@ export function createSchemeWorkflow(options: Options) {
 		};
 	}
 
-	function withBaseline<Result>(
-		pair: Record<string, unknown>,
-		action: (args: string[]) => Promise<Result>,
+	function baselineArgs(pair: Record<string, unknown>) {
+		return { baseline_document: pair.document, baseline_receipt: pair.receipt };
+	}
+
+	async function bindTask(
+		requirements: string,
+		generation: string,
+		signal?: AbortSignal,
+		task?: string,
 	) {
-		return host.withScratch(async (directory) => {
-			const document = `${directory}/baseline.json`;
-			const receipt = `${directory}/receipt.json`;
-			writeFileSync(join(grant.cwd, document), JSON.stringify(pair.document), {
-				flag: "wx",
-				mode: 0o600,
-			});
-			writeFileSync(join(grant.cwd, receipt), JSON.stringify(pair.receipt), {
-				flag: "wx",
-				mode: 0o600,
-			});
-			return action(["--baseline-document", document, "--baseline-receipt", receipt]);
-		});
+		const { data } = await host.exploration(
+			"scheme_task_bind",
+			task
+				? { design_task_id: task, requirements_session_id: requirements }
+				: { requirements_session_id: requirements, generation_session_id: generation },
+			signal,
+		);
+		const linked = z
+			.object({
+				ok: z.literal(true),
+				design_task_id: designTaskId,
+				workflows: z.object({
+					requirements: z.object({ session_id: z.literal(requirements) }),
+					generation: z.object({ session_id: z.literal(generation) }),
+				}),
+			})
+			.safeParse(data);
+		if (!linked.success || (task && linked.data.design_task_id !== task))
+			throw new Error("请核对此方案与已确认需求的任务归属。");
+		return linked.data.design_task_id;
+	}
+
+	// Sandbox selection cannot use the workbench MCP process. Verify only its bound immutable inputs.
+	function selectionFile(
+		prefix: string,
+		kind: "snapshots" | "receipts",
+		ref: z.infer<typeof storedReference>,
+	) {
+		if (ref.path !== `${prefix}/${kind}/${ref.sha256.slice(0, 32)}.json`)
+			throw new Error("Invalid selection source path.");
+		const file = workflowFile(ref.path, viewLimit);
+		if (file.hash !== ref.sha256) throw new Error("Selection source changed.");
+		return JSON.parse(file.content) as unknown;
 	}
 
 	async function selectionInputs(signal?: AbortSignal) {
@@ -995,58 +1067,127 @@ export function createSchemeWorkflow(options: Options) {
 			throw new Error(
 				"Authorize at least two eligible candidates in the ordinary chat before starting selection.",
 			);
+		if (!binding.designTaskId)
+			throw new Error("此方案尚无已核实的任务号。请先核对方案和需求的任务归属。");
 		const selected = binding.state.selection;
-		const baseline = await requireBaseline(binding, signal);
-		currentPointer(binding);
-		const { snapshot } = await readSnapshot(binding.sessionId, signal);
+		host.assertActive(signal);
+		const sid = binding.upstream.sessionId;
+		if (sid !== options.requirementsSession())
+			throw new Error("The requirements baseline has changed.");
+		const req = `.requirements/${sid}`;
+		const gen = `.generation/${binding.sessionId}`;
+		const pointer = workflowFile(`${req}/current.json`, 4096);
+		const state = z
+			.object({
+				format: z.literal(6),
+				session_id: z.literal(sid),
+				context_ref: z.null(),
+				pair_ref: storedReference,
+				receipt_ref: storedReference,
+				baseline_id: z.literal(binding.upstream.baselineId),
+				version: z.literal(binding.upstream.receipt.revision),
+			})
+			.parse(selectionFile(req, "snapshots", storedReference.parse(JSON.parse(pointer.content))));
+		const baselineReceipt = receipt.parse(selectionFile(req, "receipts", state.receipt_ref));
+		const current = workflowFile(`${gen}/current.json`, 4096);
+		if (current.hash !== binding.pointerSha256)
+			throw new Error("The scheme changed before selection.");
+		const snapshot = reviewSnapshot.parse(
+			selectionFile(gen, "snapshots", storedReference.parse(JSON.parse(current.content))),
+		);
 		if (
+			snapshot.session_id !== binding.sessionId ||
 			snapshot.run_id !== binding.runId ||
 			snapshot.revision !== binding.revision ||
-			snapshot.context_ref ||
 			!isDeepStrictEqual(snapshot.pair_ref, selected.pairRef) ||
 			!isDeepStrictEqual(snapshot.presentation_ref, binding.state.presentation.ref)
 		)
 			throw new Error("The selection authorization is outside this chat’s current scheme.");
-		const [schemes, requirements] = await Promise.all([
-			readView(binding.sessionId, "pairs", selected.pairRef, signal),
-			readView(binding.sessionId, "baselines", snapshot.baseline_ref, signal),
-		]);
-		const pair = selectionPair.parse(schemes.value);
-		verifyDesign(pair.document, binding, selected.receipt.revision);
 		if (
-			!isDeepStrictEqual(pair.receipt, selected.receipt) ||
-			!isDeepStrictEqual(pair.document.authorized_candidate_refs, selected.authorized) ||
-			!isDeepStrictEqual(pair.document.confirmation.candidate_refs, selected.authorized) ||
-			pair.document.confirmation.presentation_digest !== selected.presentationDigest ||
-			documentFingerprint(object.parse(parseWithExactNumbers(schemes.raw)).document) !==
-				selected.documentFingerprint ||
-			documentFingerprint(parseWithExactNumbers(requirements.raw)) !==
-				documentFingerprint(baseline.exactPair)
+			!isDeepStrictEqual(baselineReceipt, binding.upstream.receipt) ||
+			state.pair_ref.sha256 !== snapshot.baseline_ref.sha256 ||
+			pointer.hash !== workflowFile(`${req}/current.json`, 4096).hash
 		)
 			throw new Error("The selection handoff documents, receipts or authorization differ.");
 		currentPointer(binding);
 		host.assertActive(signal);
 		return {
-			baseline: requirements.raw,
-			scheme: schemes.raw,
-			baselineReceipt: binding.upstream.receipt,
+			designTaskId: binding.designTaskId,
+			baselineReceipt,
 			schemeReceipt: selected.receipt,
 		};
 	}
 
 	const tools = [
+		...createExplorationTools(
+			options,
+			async ({ session_id: sid, revision: expected }, workflows, signal) => {
+				const pointer = workflowFile(`.generation/${sid}/current.json`, 4096);
+				const ref = storedReference.parse(JSON.parse(pointer.content));
+				const {
+					generation: { snapshot_ref, design_ref },
+				} = z
+					.object({
+						generation: z.object({ snapshot_ref: storedReference, design_ref: storedReference }),
+					})
+					.parse(workflows);
+				if (ref.path !== snapshot_ref.path || ref.sha256 !== snapshot_ref.sha256)
+					throw new Error("探索方案版本不一致。");
+				const saved = z
+					.object({
+						mode: z.literal("exploratory"),
+						revision,
+						schemes: z.array(
+							z.object({
+								concept_scheme_id: id,
+								name: z.string(),
+								key_parameters: z.array(object),
+								analyses: z.array(
+									z.object({
+										analysis_id: id,
+										conditions: z.unknown(),
+										subject: z.string(),
+										result: z.unknown(),
+									}),
+								),
+							}),
+						),
+					})
+					.parse((await readView(sid, "designs", design_ref, signal)).value);
+				if (saved.revision !== expected || pointer.hash !== pointerHash(sid))
+					throw new Error("探索方案在读取时发生变化。");
+				return saved.schemes;
+			},
+			async (sid, ref, signal) => {
+				const page = await readView(sid, "direction-drafts", storedReference.parse(ref), signal);
+				return object.parse(parseWithExactNumbers(page.raw));
+			},
+		),
 		tool({
 			name: "scheme_start",
+			isEnabled: () => !options.exploration()?.hasStaged,
 			description:
-				"Start formal concept scheme generation only on the user's explicit request, using this chat's current confirmed requirements and any candidate count stated by the user.",
-			parameters: z.object({}),
+				"Start formal concept scheme generation only on the user's explicit request, using this chat's current confirmed requirements. Set candidate_count to the requested number or null if unspecified.",
+			parameters: z.object({ candidate_count: z.number().int().positive().nullish() }),
+			needsApproval: approveBaseline,
 			errorFunction: null,
 			execute: (_input, _context, details) =>
 				perform(details?.signal, async () => {
-					const message = userText("start");
-					const count = requestedCandidateCount(message);
-					dependencies();
-					const current = await baseline(details?.signal);
+					if (!turn.baseline)
+						throw new Error("Confirm the requirements baseline before opening a draft.");
+					const message = approvedMessage(_context, "scheme_start", details?.toolCall?.callId);
+					if (turn.startAttempted)
+						throw new Error("本轮已请求启动方案。请先核对工程会话，不要自动重试。");
+					const { data: tasks } = await host.exploration("scheme_tasks", {}, details?.signal);
+					if (!tasks.ok || typeof tasks.persistence_ready !== "boolean")
+						throw new Error("无法核验设计任务的写入条件，请检查工程服务安装。");
+					if (!tasks.persistence_ready)
+						throw new Error(
+							"未启动方案。请在项目 .gitignore 中忽略 /.design-tasks/，并确认其中没有已跟踪文件。",
+						);
+					const count = _input.candidate_count ?? undefined;
+
+					const current = await baseline(details?.signal, turn.baseline);
 					const prior = options.binding();
 					if (prior) {
 						currentPointer(prior);
@@ -1055,27 +1196,43 @@ export function createSchemeWorkflow(options: Options) {
 								"This requirements baseline already has a formal scheme. Ask to revise or view it.",
 							);
 					}
-					const result = await withBaseline(current.exactPair, (input) =>
-						invoke(
-							[
-								"start",
-								...(prior ? ["--session-id", prior.sessionId, "--new-task"] : ["--new-session"]),
-								`--message-text=${message}`,
-								"--design-depth",
-								"concept",
-								...(count === undefined ? [] : ["--candidate-count", String(count)]),
-								...input,
-							],
-							details?.signal,
-						),
-					);
-					if (prior && result.value.ok && result.value.session_id !== prior.sessionId)
-						throw new Error("The replacement formal scheme did not stay in the bound session.");
-					return openDraft(result.value, current.binding, details?.signal);
+					if (prior?.upstream.sessionId === current.binding.sessionId)
+						throw new Error("A different baseline needs an independent requirements session.");
+					turn.startAttempted = true;
+					const result = await invoke(
+						"scheme_start",
+						{
+							new_session: true,
+							message_text: message,
+							design_depth: "concept",
+							...(count === undefined ? {} : { candidate_count: count }),
+							...baselineArgs(current.exactPair),
+						},
+						details?.signal,
+					).catch(() => {
+						host.assertActive(details?.signal);
+						throw new Error("无法确认方案是否已创建。请先核对工程会话，不要自动重试。");
+					});
+					if (!result.value.ok) return failure(result.value);
+					const started = successful(result.value);
+					if (started.session_id === prior?.sessionId || started.reason !== "model_work")
+						throw new Error("Expected a new formal scheme session.");
+					const taskId = await bindTask(
+						current.binding.sessionId,
+						started.session_id,
+						details?.signal,
+					).catch(() => {
+						host.assertActive(details?.signal);
+						throw new Error(
+							`方案会话 ${started.session_id} 已创建，任务归属未核实。请核对项目任务，不要自动重试。`,
+						);
+					});
+					return openDraft(result.value, current.binding, taskId, details?.signal);
 				}),
 		}),
 		tool({
 			name: "scheme_stage",
+			isEnabled: () => options.binding()?.state.kind === "draft",
 			description:
 				"Save a small group of fields in the current first draft. Use null candidate_key for shared fields, or the same local_key for each part of a candidate. To discard a mistakenly keyed candidate, pass its key and fields_json containing null. Returns a digest and missing fields.",
 			parameters: z.object({
@@ -1086,14 +1243,16 @@ export function createSchemeWorkflow(options: Options) {
 					.min(2)
 					.max(2 * 1024 * 1024),
 			}),
+			needsApproval: async () => !turn.editing,
 			errorFunction: null,
 			execute: ({ draft_binding, candidate_key, fields_json }, _context, details) =>
 				perform(details?.signal, async () => {
+					if (!turn.editing) approvedMessage(_context, "scheme_stage", details?.toolCall?.callId);
 					const { binding, state } = await editableDraft(draft_binding, details?.signal);
 					if (binding.revision !== 0) throw new Error("Use revision edits for an existing scheme.");
 					object.nullable().parse(JSON.parse(fields_json));
 					const input = `{"draft_binding":${JSON.stringify(draft_binding)},"candidate_key":${JSON.stringify(candidate_key)},"fields":${fields_json}}`;
-					const result = await sendDraftFile("stage", binding.sessionId, input, details?.signal);
+					const result = await sendDraft("stage", binding.sessionId, input, details?.signal);
 					if (!result.value.ok) return failure(result.value);
 					const value = successful(result.value, binding);
 					if (
@@ -1103,12 +1262,13 @@ export function createSchemeWorkflow(options: Options) {
 					)
 						throw new Error("The runner did not save fields in the current scheme draft.");
 					const staged = await readStaged(binding.sessionId, value.staged, details?.signal);
-					options.saveBinding(bindingFor(value, binding.upstream, { ...state, staged }));
+					options.saveBinding(bindingFor(value, binding, { ...state, staged }));
 					return { ...value, staged, tool_instruction: nextStageInstruction(staged) };
 				}),
 		}),
 		tool({
 			name: "scheme_calculate",
+			isEnabled: () => Boolean(options.binding()),
 			description:
 				"Run the installed scheme Host calculation with its closed JSON request. For a staged candidate supply candidate_key, staged_digest and current draft_binding. For a published candidate supply candidate_id and candidate_revision. Incorporate result_ref into the matching analysis.",
 			parameters: z.object({
@@ -1118,9 +1278,12 @@ export function createSchemeWorkflow(options: Options) {
 					.max(256 * 1024),
 				draft_binding: digest.nullable(),
 			}),
+			needsApproval: async () => !turn.editing,
 			errorFunction: null,
 			execute: ({ request_json, draft_binding }, _context, details) =>
 				perform(details?.signal, async () => {
+					if (!turn.editing)
+						approvedMessage(_context, "scheme_calculate", details?.toolCall?.callId);
 					const request = calculation.parse(JSON.parse(request_json));
 					const binding = bound();
 					const { state } = binding;
@@ -1138,7 +1301,8 @@ export function createSchemeWorkflow(options: Options) {
 					const signal = details?.signal;
 					await requireBaseline(binding, signal);
 					currentPointer(binding);
-					const result = await sendDraftFile("calculate", binding.sessionId, request_json, signal);
+					if (state.kind === "draft") turn.editing = true;
+					const result = await sendDraft("calculate", binding.sessionId, request_json, signal);
 					if (!result.value.ok) return failure(result.value);
 					const calculated = resultSchema
 						.extend({
@@ -1206,6 +1370,7 @@ export function createSchemeWorkflow(options: Options) {
 
 		tool({
 			name: "scheme_apply",
+			isEnabled: () => options.binding()?.state.kind === "draft",
 			description:
 				"Validate and publish the current scheme. For the first draft pass draft_json with only draft_binding and the latest staged_digest. For an existing scheme pass draft_binding and revision edits. A successful apply displays the frozen review.",
 			parameters: z.object({
@@ -1214,9 +1379,11 @@ export function createSchemeWorkflow(options: Options) {
 					.min(2)
 					.max(2 * 1024 * 1024),
 			}),
+			needsApproval: async () => !turn.editing,
 			errorFunction: null,
 			execute: ({ draft_json }, _context, details) =>
 				perform(details?.signal, async () => {
+					if (!turn.editing) approvedMessage(_context, "scheme_apply", details?.toolCall?.callId);
 					const submission = boundSubmission.parse(JSON.parse(draft_json));
 					const { binding, state: draftState } = await editableDraft(
 						submission.draft_binding,
@@ -1228,11 +1395,12 @@ export function createSchemeWorkflow(options: Options) {
 						if (final.staged_digest !== draftState.staged?.digest)
 							throw new Error("Submit the latest staged digest from this draft.");
 						result = await invoke(
-							["apply", "--session-id", binding.sessionId, "--staged", final.staged_digest],
+							"scheme_apply",
+							{ session_id: binding.sessionId, staged: final.staged_digest },
 							details?.signal,
 						);
 					} else {
-						result = await sendDraftFile("apply", binding.sessionId, draft_json, details?.signal);
+						result = await sendDraft("apply", binding.sessionId, draft_json, details?.signal);
 					}
 					if (!result.value.ok) {
 						const rejected = failure(result.value);
@@ -1285,7 +1453,7 @@ export function createSchemeWorkflow(options: Options) {
 					const eligible = shown.candidate_refs.filter((ref) =>
 						shown.design.candidate_eligibility.some(
 							(row) =>
-								row.eligible &&
+								row.status !== "blocked" &&
 								row.concept_scheme_id === ref.concept_scheme_id &&
 								row.revision === ref.revision,
 						),
@@ -1298,10 +1466,13 @@ export function createSchemeWorkflow(options: Options) {
 							revision: shown.revision,
 							candidates: shown.candidate_refs,
 							eligible,
+							conditional: shown.design.candidate_eligibility
+								.filter((row) => row.status === "conditional")
+								.map((row) => row.concept_scheme_id),
 						},
 					} as const;
-					options.saveBinding(bindingFor(value, binding.upstream, state));
-					editingThisTurn = false;
+					options.saveBinding(bindingFor(value, binding, state));
+					turn.editing = false;
 					options.onPresentation({
 						workflow: "scheme",
 						id: shown.presentation_digest,
@@ -1313,21 +1484,42 @@ export function createSchemeWorkflow(options: Options) {
 		}),
 		tool({
 			name: "scheme_status",
+			isEnabled: () => Boolean(options.binding()),
 			description:
 				"Read the scheme workflow and the independent review status for its current submitted version. Explicit redisplay shows the current frozen presentation." +
 				(options.onIndependentReview ? " Call scheme_retry_review for a retry request." : ""),
-			parameters: z.object({}),
+			parameters: z.object({ redisplay: z.boolean().nullish() }),
 			errorFunction: null,
 			execute: (_input, _context, details) =>
 				perform(details?.signal, async () => {
 					const binding = bound();
 					currentPointer(binding);
-					const active = await baseline(details?.signal);
-					const upstream_current = isDeepStrictEqual(active.binding, binding.upstream);
+					const active = await baselineStatus(details?.signal);
+					const upstream_current =
+						active.sid === binding.upstream.sessionId &&
+						active.baselineId === binding.upstream.baselineId &&
+						active.version === binding.upstream.receipt.revision;
 					const state = binding.state;
-					const intent = schemeUserIntent(options.userText() ?? "");
+					const status = successful(
+						(await invoke("scheme_status", { session_id: binding.sessionId }, details?.signal))
+							.value,
+						binding,
+					);
+					if (
+						status.mode !== "formal" ||
+						status.revision !== binding.revision ||
+						(state.kind === "draft"
+							? status.has_context !== true ||
+								status.staged_digest !== (state.staged?.digest ?? null)
+							: status.has_context !== false ||
+								status.presentation_digest !== state.presentation.digest ||
+								!isDeepStrictEqual(status.presentation_ref, state.presentation.ref))
+					)
+						throw new Error("Scheme status does not match the bound revision.");
+					currentPointer(binding);
+
 					if (!upstream_current) invalidateDisplay(binding);
-					if (upstream_current && state.kind === "presented" && intent === "redisplay") {
+					if (upstream_current && state.kind === "presented" && _input.redisplay) {
 						const show = state.presentation;
 						const frozen = await readView(
 							binding.sessionId,
@@ -1362,7 +1554,7 @@ export function createSchemeWorkflow(options: Options) {
 							? {
 									draft_binding: state.draftBinding,
 									staged: state.staged,
-									...(upstream_current && binding.revision === 0 && intent === "continue"
+									...(upstream_current && binding.revision === 0
 										? {
 												tool_instruction: state.staged
 													? nextStageInstruction(state.staged)
@@ -1380,14 +1572,8 @@ export function createSchemeWorkflow(options: Options) {
 									receipt: state.review?.receipt,
 									selection_receipt: upstream_current ? state.selection?.receipt : undefined,
 									independent_review: upstream_current
-										? (options.independentReviewStatus?.(binding) ?? { status: "not_started" })
+										? options.independentReviewStatus(binding)
 										: { status: "outdated" },
-									...(upstream_current && intent === "retry_review" && options.onIndependentReview
-										? {
-												tool_instruction:
-													"Call scheme_retry_review now to carry out the user's explicit retry request.",
-											}
-										: {}),
 								}
 							: {}),
 					};
@@ -1395,38 +1581,77 @@ export function createSchemeWorkflow(options: Options) {
 		}),
 		tool({
 			name: "scheme_revise",
+			isEnabled: () =>
+				!options.exploration()?.hasStaged &&
+				Boolean(options.binding() || options.exploration()?.revision),
 			description:
 				"Open a fresh source-bound draft after an explicit user request to revise the current concept scheme. A changed requirements baseline requires the user to explicitly ask to revise against the updated baseline.",
 			parameters: z.object({}),
+			needsApproval: approveBaseline,
 			errorFunction: null,
-			execute: (_input, _context, details) =>
+			execute: (_input, context, details) =>
 				perform(details?.signal, async () => {
-					const message = userText("revise");
+					if (!turn.baseline)
+						throw new Error("Confirm the requirements baseline before opening a draft.");
+					const message = approvedMessage(context, "scheme_revise", details?.toolCall?.callId);
+					const exploration = options.exploration();
+					if (!options.binding() && exploration?.generationSessionId) {
+						const current = await baseline(details?.signal, turn.baseline);
+						const sid = exploration.generationSessionId;
+						const taskId = await bindTask(
+							current.binding.sessionId,
+							sid,
+							details?.signal,
+							exploration.designTaskId,
+						);
+						const result = await invoke(
+							"scheme_revise",
+							{ session_id: sid, message_text: message, ...baselineArgs(current.exactPair) },
+							details?.signal,
+						);
+						return openDraft(result.value, current.binding, taskId, details?.signal);
+					}
+
 					const binding = bound();
-					dependencies();
-					const current = await baseline(details?.signal);
+
+					const current = await baseline(details?.signal, turn.baseline);
 					const rebind = !isDeepStrictEqual(current.binding, binding.upstream);
 					if (current.binding.baselineId !== binding.upstream.baselineId)
 						throw new Error(
 							"The confirmed requirements now have another identity. Explicitly start a new formal scheme for that baseline.",
 						);
-					if (rebind && !requestsUpdatedBaseline(message))
-						throw new Error(
-							"Explicitly request revision against the updated requirements baseline.",
-						);
 					currentPointer(binding);
-					const cmd = ["revise", "--session-id", binding.sessionId, `--message-text=${message}`];
-					const result = rebind
-						? await withBaseline(current.exactPair, (input) =>
-								invoke([...cmd, ...input], details?.signal),
-							)
-						: await invoke(cmd, details?.signal);
-					return openDraft(result.value, current.binding, details?.signal, binding);
+					const result = await invoke(
+						"scheme_revise",
+						{
+							session_id: binding.sessionId,
+							message_text: message,
+							...(rebind ? baselineArgs(current.exactPair) : {}),
+						},
+						details?.signal,
+					);
+					return openDraft(
+						result.value,
+						current.binding,
+						binding.designTaskId,
+						details?.signal,
+						binding,
+					);
 				}),
 		}),
 		...(["review", "selection"] as const).map((purpose) =>
 			tool({
 				name: purpose === "review" ? "scheme_review" : "scheme_authorize_selection",
+				needsApproval: async (_, input) => {
+					const state = options.binding()?.state;
+					return (
+						state?.kind === "presented" &&
+						Boolean(state.presentation.messageId) &&
+						state.presentation.messageId === options.priorDisplay() &&
+						state.presentation.digest === input.presentation_digest
+					);
+				},
+				isEnabled: () => options.binding()?.state.kind === "presented",
 				description:
 					purpose === "review"
 						? "Commit the current displayed candidate set for review after explicit confirmation."
@@ -1438,9 +1663,8 @@ export function createSchemeWorkflow(options: Options) {
 				errorFunction: null,
 				execute: (input, _context, details) =>
 					perform(details?.signal, async () => {
-						const message = purpose === "review" ? userText("review") : options.userText();
 						const binding = bound();
-						if (!message || binding.state.kind !== "presented")
+						if (binding.state.kind !== "presented")
 							throw new Error(
 								"An explicit decision about the current displayed scheme is required.",
 							);
@@ -1456,24 +1680,12 @@ export function createSchemeWorkflow(options: Options) {
 							);
 						let authorized = frozen.candidates;
 						if (purpose === "selection") {
-							const match =
-								normalize(message).match(/^(?:我)?授权(?:候选)?\s*(.+?)\s*进入优选$/u) ??
-								normalize(message).match(/^I authorize (?:candidates? )?(.+?) for selection$/iu);
-							const stated = match?.[1]
-								?.split(/\s*[,、，]\s*|\s+and\s+/iu)
-								.map((part) => part.trim());
 							const chosen = z
 								.array(id)
 								.min(2)
 								.parse("candidate_ids" in input ? input.candidate_ids : undefined);
-							if (
-								!stated ||
-								new Set(chosen).size !== chosen.length ||
-								!isDeepStrictEqual([...stated].sort(), [...chosen].sort())
-							)
-								throw new Error(
-									"Name the exact eligible candidates in your authorization message.",
-								);
+							if (new Set(chosen).size !== chosen.length)
+								throw new Error("Choose distinct eligible candidates.");
 							authorized = chosen.map((candidate) => {
 								const ref = frozen.eligible.find((item) => item.concept_scheme_id === candidate);
 								if (!ref)
@@ -1483,6 +1695,11 @@ export function createSchemeWorkflow(options: Options) {
 								return ref;
 							});
 						}
+						const message = approvedMessage(
+							_context,
+							purpose === "review" ? "scheme_review" : "scheme_authorize_selection",
+							details?.toolCall?.callId,
+						);
 						const signal = details?.signal;
 						await requireBaseline(binding, signal);
 						currentPointer(binding);
@@ -1510,21 +1727,18 @@ export function createSchemeWorkflow(options: Options) {
 								"The requested decision does not match the current Host presentation.",
 							);
 						currentPointer(binding);
+						options.assertCurrentApproval(details?.toolCall?.callId);
 						const result = await invoke(
-							[
-								"decide",
-								"--session-id",
-								binding.sessionId,
-								"--purpose",
+							"scheme_decide",
+							{
+								session_id: binding.sessionId,
 								purpose,
-								"--presentation-digest",
-								frozen.digest,
-								...authorized.flatMap((candidate) => [
-									"--candidate-id",
-									candidate.concept_scheme_id,
-								]),
-								`--message-text=${message}`,
-							],
+								presentation_digest: frozen.digest,
+								...(authorized.length
+									? { candidate_id: authorized.map((c) => c.concept_scheme_id) }
+									: {}),
+								message_text: message,
+							},
 							signal,
 						);
 						if (!result.value.ok) return failure(result.value);
@@ -1578,7 +1792,7 @@ export function createSchemeWorkflow(options: Options) {
 						const { messageId: _message, ...retainedPresentation } = frozen;
 						const next = bindingFor(
 							value,
-							binding.upstream,
+							binding,
 							purpose === "review"
 								? { kind: "presented", presentation: retainedPresentation, review: retained }
 								: {
@@ -1596,7 +1810,7 @@ export function createSchemeWorkflow(options: Options) {
 						const independent =
 							purpose === "review"
 								? options.onIndependentReview?.(
-										(checkSignal) => prepareReview(next, checkSignal),
+										(checkSignal) => perform(checkSignal, () => prepareReview(next, checkSignal)),
 										"commit",
 										details?.toolCall?.callId,
 									)
@@ -1604,7 +1818,9 @@ export function createSchemeWorkflow(options: Options) {
 						return {
 							...value,
 							pair,
-							...(independent ? { independent_review: independent } : {}),
+							...(independent
+								? { independent_review: independent }
+								: { independent_review: options.independentReviewStatus(next) }),
 						};
 					}),
 			}),
@@ -1613,20 +1829,23 @@ export function createSchemeWorkflow(options: Options) {
 			? [
 					tool({
 						name: "scheme_retry_review",
+						isEnabled: () => Boolean(schemeReview(options.binding())),
 						description:
-							"Call first when the user explicitly says “请重试当前方案的独立评审。” or asks to retry independent review of the current scheme. Checks the current version's independent review record and retries an interrupted review.",
+							"Checks the current version's independent review record and retries an interrupted review.",
 						parameters: z.object({}),
+						needsApproval: true,
 						errorFunction: null,
 						execute: (_input, _context, details) =>
 							perform(details?.signal, async () => {
-								userText("retry_review");
+								approvedMessage(_context, "scheme_retry_review", details?.toolCall?.callId);
 								const binding = bound();
 								if (!schemeReview(binding))
 									throw new Error("Only a submitted scheme can be reviewed.");
 								await requireBaseline(binding, details?.signal);
 								currentPointer(binding);
+								options.assertCurrentApproval(details?.toolCall?.callId);
 								const review = options.onIndependentReview?.(
-									(signal) => prepareReview(binding, signal),
+									(signal) => perform(signal, () => prepareReview(binding, signal)),
 									"retry",
 									details?.toolCall?.callId,
 								);
@@ -1637,81 +1856,73 @@ export function createSchemeWorkflow(options: Options) {
 			: []),
 		tool({
 			name: "scheme_export",
+			isEnabled: () => Boolean(options.binding()),
 			description:
 				"Deliver the committed formal scheme JSON after a separate explicit user export request. Verify the actual exported file against the committed review.",
 			parameters: z.object({}),
+			needsApproval: true,
 			errorFunction: null,
 			execute: (_input, _context, details) =>
 				perform(details?.signal, async () => {
-					const message = userText("export");
+					const message = approvedMessage(_context, "scheme_export", details?.toolCall?.callId);
 					const binding = bound();
 					const committed = schemeReview(binding);
 					if (!committed) throw new Error("Only a committed current review can be delivered.");
-					host.installed(schemeSkill, [3, 3, 0]);
+
 					await requireBaseline(binding, details?.signal);
 					currentPointer(binding);
-					const exporter = dirname(dirname(host.script(exporterSkill, "json_exporter.py")));
-					return host.withScratch(async (directory) => {
-						const staged = `${directory}/scheme.json`;
-						const result = await invoke(
-							[
-								"export",
-								"--session-id",
-								binding.sessionId,
-								"--json-path",
-								staged,
-								"--review-pair-sha256",
-								committed.pairRef.sha256,
-								"--exporter-root",
-								exporter,
-								`--message-text=${message}`,
-							],
-							details?.signal,
-						);
-						if (!result.value.ok) return failure(result.value);
-						const delivery = z
-							.looseObject({
-								reason: z.literal("delivered"),
-								internal_commit: z.literal(true),
-								deliveries: z.tuple([reference]),
-							})
-							.parse(result.value).deliveries[0];
-						const sourceFile = worktreePath(staged);
-						if (
-							!lstatSync(sourceFile).isFile() ||
-							realpathSync(sourceFile) !== resolve(realpathSync(grant.cwd), staged)
+					requireWorkflowDependency(host.installed(schemeSkill).root, "json-exporter");
+					const original = await readView(
+						binding.sessionId,
+						"pairs",
+						committed.pairRef,
+						details?.signal,
+					);
+					const submitted = reviewPair.parse(original.value);
+					if (!isDeepStrictEqual(submitted.receipt, committed.receipt))
+						throw new Error("The submitted scheme receipt changed.");
+					currentPointer(binding);
+					const path = `scheme-outputs/${committed.receipt.artifact_id}-v${committed.receipt.revision}.json`;
+					options.assertCurrentApproval(details?.toolCall?.callId);
+					const result = await invoke(
+						"scheme_export",
+						{
+							session_id: binding.sessionId,
+							json_path: path,
+							review_pair_sha256: committed.pairRef.sha256,
+							message_text: message,
+						},
+						details?.signal,
+					);
+					if (!result.value.ok) return failure(result.value);
+					const delivery = z
+						.object({
+							reason: z.literal("delivered"),
+							export_kind: z.literal("data_export"),
+							scheme_set_id: z.literal(committed.receipt.artifact_id),
+							revision: z.literal(committed.receipt.revision),
+							document_schema_version: z.literal("2.2"),
+							mode: z.literal("formal"),
+							confirmation_purpose: z.literal("review"),
+							candidate_eligibility: z.array(candidateEligibility),
+							independent_review: z.object({ status: z.literal("unknown") }),
+							internal_commit: z.literal(true),
+							deliveries: z.tuple([reference.extend({ path: z.literal(path) })]),
+						})
+						.parse(result.value);
+					if (
+						!isDeepStrictEqual(
+							delivery.candidate_eligibility,
+							submitted.document.candidate_eligibility,
 						)
-							throw new Error("Invalid staged scheme delivery file.");
-						const raw = readFileSync(sourceFile);
-						if (
-							delivery.path !== staged ||
-							raw.byteLength !== delivery.bytes ||
-							sha(raw) !== delivery.sha256 ||
-							documentFingerprint(parseWithExactNumbers(raw.toString("utf8"))) !==
-								committed.documentFingerprint
-						)
-							throw new Error(
-								"The staged export does not match the committed scheme and its file receipt.",
-							);
-						await requireBaseline(binding, details?.signal);
-						currentPointer(binding);
-						const path = `scheme-outputs/${committed.receipt.artifact_id}-v${committed.receipt.revision}.json`;
-						const target = worktreePath(path);
-						const parent = dirname(target);
-						mkdirSync(parent, { recursive: true });
-						if (realpathSync(parent) !== resolve(realpathSync(grant.cwd), "scheme-outputs"))
-							throw new Error("Invalid scheme delivery directory.");
-						host.assertActive(details?.signal);
-						try {
-							linkSync(sourceFile, target);
-						} catch (error) {
-							if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
-								throw error;
-						}
-						if (!lstatSync(target).isFile() || !readFileSync(target).equals(raw))
-							throw new Error("A conflicting scheme delivery file already exists.");
-						return { ...result.value, deliveries: [{ ...delivery, path }] };
-					});
+					)
+						throw new Error("The export summary differs from the submitted scheme.");
+					currentPointer(binding);
+					return {
+						ok: true,
+						...delivery,
+						independent_review: options.independentReviewStatus(binding),
+					};
 				}),
 		}),
 	];

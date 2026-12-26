@@ -24,7 +24,6 @@ export const SHORTCUT_SURFACES = [
 	"findInFiles",
 	"settings",
 	"terminal",
-	"desktop",
 ] as const;
 
 export type ShortcutSurface = (typeof SHORTCUT_SURFACES)[number];
@@ -43,7 +42,6 @@ export const SHORTCUT_SURFACE_TITLES = {
 	findInFiles: "shortcuts.surface.findInFiles",
 	settings: "shortcuts.surface.settings",
 	terminal: "shortcuts.surface.terminal",
-	desktop: "shortcuts.surface.desktop",
 } as const satisfies Record<ShortcutSurface, MessageKey>;
 
 type ShortcutPlatform = "apple" | "other" | "linux";
@@ -51,13 +49,6 @@ type ShortcutPlatform = "apple" | "other" | "linux";
 export interface ShortcutKey extends CommandShortcut {
 	readonly platform?: ShortcutPlatform;
 }
-
-export const DESKTOP_KEYS = {
-	settings: { key: ",", mod: true },
-	zoomIn: { key: "=", mod: true },
-	zoomOut: { key: "-", mod: true },
-	zoomReset: { key: "Num 0", mod: true },
-} as const satisfies Record<string, ShortcutKey>;
 
 export interface ShortcutTwin {
 	readonly command: string;
@@ -68,7 +59,6 @@ interface CatalogEntryBase {
 	readonly id: string;
 	readonly title: MessageKey;
 	readonly surface: ShortcutSurface;
-	readonly desktop?: true;
 	readonly scope?: string;
 }
 
@@ -1049,76 +1039,9 @@ export const SHORTCUT_CATALOG: readonly ShortcutCatalogEntry[] = [
 		surface: "terminal",
 		keys: [{ key: "C", ctrl: true, shift: true, platform: "other" }],
 	},
-	{
-		id: "desktop.settings",
-		title: "shortcuts.desktop.settings",
-		surface: "desktop",
-		desktop: true,
-		keys: [DESKTOP_KEYS.settings],
-	},
-	{
-		id: "desktop.closeItem",
-		title: "shortcuts.desktop.closeItem",
-		surface: "desktop",
-		desktop: true,
-		keys: [{ key: "F4", ctrl: true, platform: "other" }],
-	},
-	{
-		id: "desktop.quit",
-		title: "shortcuts.desktop.quit",
-		surface: "desktop",
-		desktop: true,
-		keys: [
-			{ key: "Q", mod: true, platform: "apple" },
-			{ key: "Q", mod: true, platform: "linux" },
-		],
-	},
-	{
-		id: "desktop.zoomIn",
-		title: "shortcuts.desktop.zoomIn",
-		surface: "desktop",
-		desktop: true,
-		keys: [DESKTOP_KEYS.zoomIn],
-	},
-	{
-		id: "desktop.zoomOut",
-		title: "shortcuts.desktop.zoomOut",
-		surface: "desktop",
-		desktop: true,
-		keys: [DESKTOP_KEYS.zoomOut],
-	},
-	{
-		id: "desktop.zoomReset",
-		title: "shortcuts.desktop.zoomReset",
-		surface: "desktop",
-		desktop: true,
-		keys: [DESKTOP_KEYS.zoomReset],
-	},
-	{
-		id: "desktop.minimize",
-		title: "shortcuts.desktop.minimize",
-		surface: "desktop",
-		desktop: true,
-		keys: [{ key: "M", mod: true, platform: "apple" }],
-	},
-	{
-		id: "desktop.hide",
-		title: "shortcuts.desktop.hide",
-		surface: "desktop",
-		desktop: true,
-		keys: [{ key: "H", mod: true, platform: "apple" }],
-	},
-	{
-		id: "desktop.hideOthers",
-		title: "shortcuts.desktop.hideOthers",
-		surface: "desktop",
-		desktop: true,
-		keys: [{ key: "H", mod: true, alt: true, platform: "apple" }],
-	},
 ];
 
 export interface ShortcutContext {
-	readonly desktop: boolean;
 	readonly keybindings: ResolvedKeybindings;
 	readonly extra?: readonly ShortcutCatalogEntry[];
 }
@@ -1189,9 +1112,9 @@ function conflictViews(
 
 function bindingChords(
 	bindings: readonly [KeybindingId, ...KeybindingId[]],
-	{ desktop, keybindings }: ShortcutContext,
+	{ keybindings }: ShortcutContext,
 ): ShortcutChordView[] {
-	const options = { browser: !desktop };
+	const options = { browser: true };
 	const { platform } = keybindings;
 	const [first] = bindings;
 	const last = bindings.at(-1) ?? first;
@@ -1252,7 +1175,6 @@ export function entryScope(
 function entryRows(entry: ShortcutCatalogEntry, context: ShortcutContext): ShortcutRow[] {
 	const { keybindings } = context;
 	const { platform } = keybindings;
-	if (entry.desktop && !context.desktop) return [];
 	if (entry.local !== undefined) {
 		const views = scopedViews(keybindings, entry.local, entryScope(entry, keybindings));
 		return row(entry, [...keyChords(entry.keys ?? [], platform), ...views.chords], views.conflicts);
@@ -1271,12 +1193,12 @@ function entryRows(entry: ShortcutCatalogEntry, context: ShortcutContext): Short
 	);
 }
 
-function extensionCommandRows({ desktop, keybindings }: ShortcutContext): ShortcutRow[] {
+function extensionCommandRows({ keybindings }: ShortcutContext): ShortcutRow[] {
 	return keybindings.commands.flatMap(({ id, extension, enabled, title }) =>
 		extension !== null && enabled && title !== null
 			? row(
 					{ id, title, surface: "general" },
-					keybindingShortcuts(keybindings, id, { browser: !desktop }).map((shortcut) =>
+					keybindingShortcuts(keybindings, id, { browser: true }).map((shortcut) =>
 						chordView(shortcut, keybindings.platform),
 					),
 					conflictViews(keybindings, [id]),

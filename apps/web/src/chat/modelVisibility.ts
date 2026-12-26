@@ -1,9 +1,6 @@
-import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../clientPreferences";
 import { STORAGE_PREFIX } from "../constants/branding";
 import { type ModelRef, useAppStore } from "../store";
 import { getTransport } from "../transport";
-
-export const HIDDEN_MODELS_PREFERENCE_KEY = "hidden-models";
 
 export interface BrowserPreferenceTarget {
 	storage: Storage;
@@ -36,7 +33,7 @@ export function parseHiddenModels(value: string | null): ModelRef[] {
 	return parsed.filter(isModelRef).map((model) => ({ provider: model.provider, id: model.id }));
 }
 
-function readHiddenModels(storage: StablePreferenceAdapter, key: string): ModelRef[] {
+function readHiddenModels(storage: Storage, key: string): ModelRef[] {
 	try {
 		return parseHiddenModels(storage.getItem(key));
 	} catch {
@@ -44,11 +41,7 @@ function readHiddenModels(storage: StablePreferenceAdapter, key: string): ModelR
 	}
 }
 
-function writeHiddenModels(
-	storage: StablePreferenceAdapter,
-	key: string,
-	hidden: readonly ModelRef[],
-): void {
+function writeHiddenModels(storage: Storage, key: string, hidden: readonly ModelRef[]): void {
 	try {
 		if (hidden.length === 0) storage.removeItem(key);
 		else storage.setItem(key, JSON.stringify(hidden));
@@ -82,12 +75,11 @@ function browserPreferenceTarget(): BrowserPreferenceTarget | null {
 }
 
 export function initModelVisibilityPersistence(
-	stablePreferences: StablePreferenceAdapter | null = getStablePreferenceAdapter(),
 	browserTarget: () => BrowserPreferenceTarget | null = browserPreferenceTarget,
 ): () => void {
-	const browser = stablePreferences ? null : browserTarget();
-	const storage = stablePreferences ?? browser?.storage ?? null;
-	const key = stablePreferences ? HIDDEN_MODELS_PREFERENCE_KEY : (browser?.key ?? "");
+	const browser = browserTarget();
+	const storage = browser?.storage ?? null;
+	const key = browser?.key ?? "";
 	const initial = storage ? readHiddenModels(storage, key) : [];
 	useAppStore.getState().hydrateHiddenModels(initial);
 	let previous = useAppStore.getState().hiddenModels;

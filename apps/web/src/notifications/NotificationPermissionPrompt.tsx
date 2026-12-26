@@ -10,8 +10,8 @@ import {
 } from "@thinkrail/ui/dialog";
 import { useRef } from "react";
 import { toast, useAppStore } from "@/store";
-import { selectNotificationChannel } from "./channel";
 import { snoozePrompt } from "./notificationPrompt";
+import { requestNotificationPermission } from "./webNotifications";
 
 export function NotificationPermissionPrompt() {
 	const t = useT();
@@ -26,8 +26,7 @@ export function NotificationPermissionPrompt() {
 	const enable = () => {
 		if (pendingRef.current) return;
 		pendingRef.current = true;
-		void selectNotificationChannel()
-			.requestPermission()
+		void requestNotificationPermission()
 			.then((result) => {
 				if (result === "denied")
 					toast.error(

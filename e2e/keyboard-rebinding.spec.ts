@@ -192,7 +192,7 @@ test("Replace takes a chord from another command, which then shows unbound; Rese
 	);
 });
 
-test("a plain key asks for a modifier, a desktop or browser chord is refused or warned, and Esc or Tab cancel", async ({
+test("a plain key asks for a modifier, a browser chord is warned, and Esc or Tab cancel", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
@@ -217,17 +217,10 @@ test("a plain key asks for a modifier, a desktop or browser chord is refused or 
 	await pressPlatformShortcut(page, "t");
 	await expect(message(page, "view.toggleLeft")).toHaveAttribute("data-kind", "reserved");
 	await expect(message(page, "view.toggleLeft")).toContainText(
-		`Your browser keeps ${modLabel("T")}; it only works in the desktop app`,
+		`Your browser reserves ${modLabel("T")}`,
 	);
 	await message(page, "view.toggleLeft").getByTestId("keybinding-cancel").click();
 	await expect(button.locator("kbd")).toHaveText([primaryKey, "B"]);
-
-	await page.keyboard.press("Enter");
-	await pressPlatformShortcut(page, "Comma");
-	await expect(message(page, "view.toggleLeft")).toHaveAttribute("data-kind", "desktop");
-	await expect(message(page, "view.toggleLeft")).toContainText(
-		`${modLabel(",")} is used by the DesignRail desktop app`,
-	);
 
 	await page.keyboard.press("Enter");
 	await expect(message(page, "view.toggleLeft")).toHaveCount(0);

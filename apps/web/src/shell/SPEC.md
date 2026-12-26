@@ -39,37 +39,9 @@ The sibling dependency graph is: `layoutState → layout`; `chatReconciliation �
 
 ## Composition
 
-The topbar keeps ThinkRail identity, connection state, Settings, and compact location context, and doubles
-as the **window title bar** when a native host removes its own strip (*Native window
-chrome*). It is a fixed `h-topbar-row` (`--topbar-row-height`, 40px — macOS title-bar proportions, so
-native traffic lights sit centred in it) with `px-16`, and it is host-agnostic: the only host-shaped input
-is three CSS custom properties on `<html>`. `--window-chrome-inset-left` / `--window-chrome-inset-right`
-are consumed through the `w-window-chrome-inset-*` spacing tokens by one `aria-hidden` edge spacer on each
-side (`window-chrome-inset-left|right`); unset (any browser) they resolve to `0px` and the header looks as
-before, while the desktop publishes `64px` on macOS so content starts at 80px and collapses it to `0px` in
-fullscreen. The `data-window-chrome-drag-region` attribute on `<html>` drives the header's `window-drag`
-utility, which resolves to `no-drag` unless the host publishes `drag`, so a browser tab or a natively
-decorated window never gains a drag strip. Padding was deliberately not used for the inset: the `spacingUsage` gate lets padding utilities
-name only canonical steps, and a CSS `padding-left: max(…)` would need a gate exemption. The header is
-`select-none`; its whole trailing action cluster (`topbar-actions`) is `window-no-drag`, so any button
-placed inside it — the Update affordance, quota Retry, Settings — is excluded from dragging by
-construction. `e2e/topbar-chrome.spec.ts` checks the placement of rendered header buttons.
-The location strip ([[submodule-web-shell-location-bar]]) is the one deliberate exception: its pills,
-chips, and Remote / Pull request split buttons each carry `window-no-drag` while their captions and hairlines stay draggable, so a user can still
-grab the strip between controls. Plain text such as the connection label stays draggable. The one other button group is
-`NativeWindowControls`: when the host installs the optional `NativeWindowControlsBridge`
-(`__THINKRAIL_NATIVE_WINDOW_CONTROLS__`, [[module-contracts]]) — today only the Windows desktop — Shell
-mounts `useNativeWindowControls` (read the global once, `getState`,
-subscribe, `null` in a browser; the state carries no revision, so the initial `getState` snapshot is dropped
-once any push has arrived), and renders three props-driven 46×40 caption buttons (minimize,
-maximize-or-restore, close) as a `window-no-drag` overlay pinned to the header's top-right, inside the zone the
-host reserved through the right inset; they disappear while the state says `fullScreen`. The controls own
-no window state and never enter the store; the hook reports a rejected action or snapshot read with `console.warn` rather
-than throwing. Windows caption-button conventions (no tooltips, full-height hit targets, a red-tinted close
-hover via `feedback-error-subtle`) are deliberate; macOS keeps AppKit's traffic lights and never sees the
-bridge.
-`SettingsDialog` portals out of the header and is unaffected. Nothing in the shell names or imports the
-desktop host. `Shell` mounts the optional update hook, injects the version-gated empty host action, and passes
+The 40px topbar shows the DesignRail mark, connection state, Settings and the compact location bar.
+Keep direct header buttons inside `topbar-actions`. The location bar owns its interactive controls. See `e2e/topbar-chrome.spec.ts` for button placement checks.
+`Shell` mounts the optional update hook, injects the version-gated empty host action, and passes
 normalized state into props-driven controls. Its compact status affordance opens the injected Update section;
 without a capability, neither renders. Panels receive optional React content, never launcher or native-runtime
 checks. The topbar identity is the icon-only ThinkRail mark—the same
@@ -139,7 +111,7 @@ tab-button focus.
 
 Resource opens route to that workspace's last-focused surviving center group. Reopening a canonical resource selects its local placement rather than duplicating it. Resource close does not remove the frame group when it becomes empty. Explicit split/add/remove/merge commands own topology; group removal deterministically rehomes resources from every locally retained workspace view before one state commit. Applying a preset follows the same all-views rule. Moving a singleton tool or resizing/folding/showing a region changes the one frame; moving a file/chat/diff/document/terminal among existing groups changes only the active workspace view. Pointer/resize drafts stay runtime-local and publish one local transition on completion.
 
-The layout persistence boundary is `layoutState`, not the store. Browsers qualify state by backend endpoint and frontend-surface identity; native windows use the injected stable string adapter's profile/window scope with a fixed key independent of the host's dynamic port. Both paths persist and decode the same bounded document. State is schema-validated on load and restored on reload or supported window-session restoration. Simultaneous windows do not observe each other's storage writes. A surface with no valid local document starts from the Balanced frame; old host snapshots and old browser attention keys are never read.
+The layout persistence boundary is `layoutState`, not the store. Browsers qualify state by backend endpoint and frontend-surface identity. Persist one bounded document for that identity. State is schema-validated on load and restored on reload or supported window-session restoration. Simultaneous windows do not observe each other's storage writes. A surface with no valid local document starts from the Balanced frame; old host snapshots and old browser attention keys are never read.
 
 Project/file/change/review/chat/terminal views receive only resource identity, visibility, and container bounds. Moving a view cannot change module dependencies or make it inspect the frame. A terminal body mounts only while that terminal is locally selected in a visible, unfolded group; hidden terminal tabs stay unmounted while their host PTYs continue running.
 
@@ -237,7 +209,7 @@ same pending request, never a newer owner's.
 - `Mod+B` toggles the left side, restoring local group/tab attention or an eligible singleton tool;
 - `Mod+J` does the same for the right side;
 - `Mod+Shift+J` toggles bottom, restoring local bottom attention, a bottom-targeted singleton, or the terminal creation surface;
-- `Mod+N`, and its alias `Mod+Alt+N`, open `NewWorkspaceDialog` for the context project (the active workspace's project, else the selected project). The shell owns this one keyboard-opened instance as local state — it is not store state and not the `ProjectTree`/`WelcomePanel` instances, which keep their own return-focus and prompt-seeding semantics. `Mod+N` is the canonical chord and the one shortcut chrome advertises first; the alias exists because browsers reserve Cmd/Ctrl+N for a new window and never deliver it to the page, while the desktop webview does.
+- `Mod+N`, and its alias `Mod+Alt+N`, open `NewWorkspaceDialog` for the context project (the active workspace's project, else the selected project). The shell owns this one keyboard-opened instance as local state — it is not store state and not the `ProjectTree`/`WelcomePanel` instances, which keep their own return-focus and prompt-seeding semantics. `Mod+N` is the canonical chord and the one shortcut chrome advertises first; the alias exists because browsers reserve Cmd/Ctrl+N for a new window and never deliver it to the page.
 - `Mod+K`, double Shift and the topbar search button open the search palette ([[submodule-web-search]]). `SearchPaletteHost` mounts it only while `searchOpen` is true and composes what it runs: `paletteCatalog.ts` builds the command list for the current context (a command exists only where it applies; every chord-bound action shows its shortcut and runs the very function its chord runs — the side/bottom toggles and history open live in `chordActions.ts`, which `useGlobalHotkeys` binds too) and one row per Settings section, each opening its section (the palette never flips a setting in place). `SearchPaletteHost` supplies `renderFilePreview` — a `ResourcePreview` from `@thinkrail/resource-renderers` keyed by workspace + path, with a section's heading line as its `reveal`, under `AppResourceHost`'s **`PALETTE_PREVIEW_HOST`** (built once beside the app's `HOST`): its `readFile` and `bytesUrl` carry the palette's `maxBytes` (`FILE_TOO_LARGE` becomes the "too large to preview" message), it refuses a read while the host is unreachable, and its change subscription stays silent until this connection's welcome and then refreshes once — so the palette's file and spec previews are the preview tab's renderer, bounded. The host search context names the active workspace and the context project; the host resolves the root (Project Home searches the project's Default folder). `useSearchPalette` turns store state into the props-driven palette's items: work items from `buildWorkItems` over the normalized session snapshot, so chats in workspaces this client never opened appear, named by their state record's title; **Waiting for you** is those chats that need the user (`waitingItems`); the context project and active workspace are ranking boosts. The palette's Start work row and `Mod+↵` call `PaletteStart.openDialog(text)`, which opens the keyboard-owned `NewWorkspaceDialog` instance (the `Mod+N` one) with the text as `initialPrompt` — or, when that dialog or the store's Edit & retry dialog is already open (an attention notification can open the palette over it), keeps it as it is, its draft and any creation in flight untouched, and returns `false` so the palette returns focus to it; the palette's New workspace row keeps an open dialog the same way, but does not hand focus back to it. The dialog is the only start path, so the palette never creates a workspace or sends a prompt itself. The `#` scope's Ask the agent row and `Alt+↵` call `PaletteAsk.ask(text)` instead, which starts a new chat (`startChatInTab`) in the active workspace — on Project Home in the context project's Default, entered through `enterDefaultWorkspace` under a `paletteNavigator.beginPick()` guard like Work in project folder, so a later pick or navigation while the list loads keeps the user where they went and drops the ask — with the question and the spec-citing note as its first prompt.
 - While the palette is open, `paletteBackfill.ts` makes collapsed projects' workspaces searchable: it lists, without diff stats, each open project whose workspace list this client never loaded or that lacks a workspace the snapshot reports (a peer created it while this client was away), and merges the reply in the host's order without replacing rows already held, so no worktree is diffed for it. It asks nothing while disconnected or before the welcome, keeps four requests in flight across openings, drops a reply from an earlier connection, and re-reads its queue when the connection, the welcome, the open projects or the reported workspaces change. No palette request names a chat; against an older host an unvisited chat reads as its first prompt.
 - A pick navigates through `activateWorkspaceFromRoute` / `selectProject`. A chat whose workspace row is missing first loads its project's list (`paletteNavigation.ts`, the same merge) and opens only if it is still the latest pick — a project pick counts — and no navigation happened meanwhile: a change of the active workspace, the selected project or a counted tab switch (the navigation tick) drops it even when it comes back (A → B → A), because the pick watches for the change (the store's `isNavigationChange`) as route restore and `chat`'s `openWorkspace` do; a tab an earlier route target opens on its own does not count. It opens only if the workspace is in that list — a stale hit or a failed list tells the user why instead of activating an id no row backs, and a chat whose deletion did not finish (`deletionPending`, held or just loaded) is refused the same way, as its sidebar row is disabled. A workspace or chat row that opened then calls `requestComposerFocus`, so the attended chat's input takes focus — for a chat row, only that chat's input. A destination showing a non-chat tab keeps its tab and focus, and the workbench drops the request then, so no chat can take it later. Host hits, project rows, the sidebar and the topbar switcher send no request: a file, spec or plan hit wants its own surface, and the sidebar keeps keyboard focus on its row. **Work in project folder** hands the same guard (`beginPick`) to `enterDefaultWorkspace` as its `stillWanted`, so a late `workspace.list` reply does not pull the user back to the Default workspace. A host hit opens through `openHostHit.ts` — a file as a tab, a spec in the Specs tool, a section there scrolled to its heading line (`requestSpecView` with the line), a transcript at its message, a plan with its chat and the Plan tool — each only after the navigator resolved `true`.
@@ -253,8 +225,7 @@ same pending request, never a newer owner's.
   the typed character, [[submodule-web-keybindings]]). `ShortcutsDialogHost` mounts `ShortcutsDialog`
   only while the store's `shortcutsOpen` is true (`openShortcuts` / `closeShortcuts`); the chord, the
   keyboard icon at the foot of the left tool rail and the palette's *Keyboard shortcuts* row open it. It
-  lists the catalog's `shortcutRows` for this client (`desktop` is the native-shortcut bridge read the
-  palette makes) over the resolved table — local keys at their effective chords, a direction row's arrow
+  lists the catalog's `shortcutRows` for the browser over the resolved table — local keys at their effective chords, a direction row's arrow
   beside its twin's current letter — plus every enabled web extension's commands and `shortcuts` as
   General rows, as surface
   sections under a filter matching a row's title or key label, with a count beside it ("117 shortcuts",
@@ -278,7 +249,7 @@ same pending request, never a newer owner's.
   `SearchSettings` under the double-Shift switch. One column of `keybindingList` rows
   ([[submodule-web-keybindings]], *Editor rows and edits*): the catalog by surface, then a section per web
   extension tagged Extension (and Off, its rows muted but editable, while switched off). Table, local
-  and extension commands are editable; locked element keys, desktop rows and display-only chords show a
+  and extension commands are editable; locked element keys and display-only chords show a
   lock. Consecutive rows of one local scope sit under a caption, "local · when focus is in a sidebar
   tree" (an extension scope: "when focus is in {extension}"); a direction row shows its arrow locked,
   "always works", then its twin's letter as the editable alias (recording there edits the shared twin,
@@ -293,9 +264,7 @@ same pending request, never a newer owner's.
     claim (`claimKeyboard`, below), so no app chord, extension command or double Shift acts on the press
     being recorded.
   - **Outcomes,** in order: a plain key on a non-plain command → "A shortcut needs…" (dismiss); a
-    desktop-native chord, or a press either desktop platform's `shortcutCommands` matcher owns on this
-    layout (`isDesktopShortcut`: AZERTY's `KeyZ` Ctrl+W, Russian `Shift+Slash` Ctrl+,) → refused with
-    the same desktop message; a chord active on another command (none for a switched-off extension's
+    chord active on another command (none for a switched-off extension's
     command, `chordHolders`) → "{chord} is already used by {command}" with Replace / Cancel (Replace writes `assignChord`'s explicit unbind; a browser-reserved
     chord adds the browser sentence); a plain key an element owns, on a plain command → "{key} also acts in
     {places}…" with Assign anyway — also for any global chord a local key holds (`localUses`: "Ctrl+K
@@ -303,7 +272,7 @@ same pending request, never a newer owner's.
     A chord equal to the defaults drops the override (kept while a customised twin would win it,
     `assignChord`). **On a local row** the outcomes are: a navigation
     primitive → "↓ is a navigation key — locked in every element" (dismiss; the command's own primitive
-    default records); desktop-native as above; a key another command holds inside an element this
+    default records); a key another command holds inside an element this
     command acts in (`chordHolders`) → "J is already used by Move down (alias) inside sidebar trees",
     naming every holder ("X is already used by Search the visible rows inside sidebar trees and Copy the
     message… inside the chat transcript"), with Replace (clears each) / Cancel; a chord a global command holds (`globalHolder`) → "F runs “{global}” everywhere
@@ -313,7 +282,7 @@ same pending request, never a newer owner's.
   - **Rows.** A Custom tag and Reset on overridden rows, Reset all, a lost chord struck through with
     "{chord} is taken by {winner} — inactive" and Assign another, a mark per element that takes the row's
     chord over ("Inside sidebar trees, F runs “Search the visible rows”") (`commandTitle` also names a reserved
-    chord's catalog-row winner, such as a desktop row a browser does not list). The filter matches title or
+    chord's catalog-row winner). The filter matches title or
     key label; Search by keys turns it into a recorder whose next chord — a plain letter or a locked
     arrow included — filters to rows showing it, local and fixed keys included (Esc leaves).
     ↑/↓ move between rows' chord buttons, one of which is the Tab stop (roving; a row's Reset and Assign
@@ -390,13 +359,10 @@ same pending request, never a newer owner's.
   `Ctrl+R` (`⌘L` on a Mac still focuses the composer from a terminal; *Active-tab chords* has the
   rule); they are ignored during
   IME composition, and are suppressed behind a modal like the others; `Ctrl+F6` / `Ctrl+Shift+F6` stay
-  the workbench's group cycling. A plain browser tab may keep `F6` for its own address bar; the desktop
-  app is the primary surface and the palette rows reach the same moves.
+  the workbench's group cycling. A plain browser tab may keep `F6` for its own address bar; the palette rows reach the same moves.
 - **Active-tab chords and commands** (VS Code's keymap). `Mod+\` splits the active tab right,
   `Ctrl+Alt+←` / `Ctrl+Alt+→` (`⌃⌘←` / `⌃⌘→` on a Mac) move it to the previous / next group and do
-  nothing at the first / last one, and `Mod+Alt+W` closes it — the browser-safe alias of the desktop's
-  `Mod+W`, which stays owned by the native menu / `shortcutCommands` and is only shown (each chord has one
-  owner; binding `Mod+W` here too would close twice). The *active tab* is the selected tab of the group
+  nothing at the first / last one, and `Mod+Alt+W` closes it. The *active tab* is the selected tab of the group
   the user was last in: the region tracker's group (`activeWorkbenchGroupId`, so the palette input holding
   DOM focus while a command runs never changes the answer), else the last-focused center group — the
   rule close-item always used. `workbenchCommands.ts` is the channel: the mounted Workbench registers its
@@ -407,7 +373,7 @@ same pending request, never a newer owner's.
   region, copy path / relative path, rename chat, focus previous / next group), under an *Active tab*
   group, with the chord where one exists — and runs the picked id through the same channel, which
   re-resolves the target and re-checks availability ([[submodule-web-shell-layout]], *Tab actions*).
-  `Mod+Alt+W` and the desktop's `Mod+W` share `chordActions.closeActiveItem` (dismiss a layer, else
+  `Mod+Alt+W` uses `chordActions.closeActiveItem` (dismiss a layer, else
   close the active tab); it is the one table chord not suppressed behind a modal, because dismissing that
   modal is its first step. Exceptions: `Ctrl+\` inside a terminal on Windows/Linux stays the shell's
   SIGQUIT, like `Ctrl+L` (`⌘\` on a Mac still splits); `⌥⌘W` inside Monaco's find widget stays its
@@ -437,8 +403,7 @@ same pending request, never a newer owner's.
   - **The claim.** `claimKeyboard(true)` says the overlay owns every key (hint mode while labels show; the
     Settings → Keyboard recorder claims it the same way);
     until it releases (or the overlay unmounts, which releases for it), `useGlobalHotkeys` dispatches no
-    app chord, no extension command, no `Ctrl+R` and no double Shift, and `useAppShortcuts` no web
-    close/quit/settings chord. The claimant's own listener handles every key and recognises its own
+    app chord, no extension command, no `Ctrl+R` and no double Shift. The claimant's own listener handles every key and recognises its own
     commands with `matchCommand(event)` (its command id the effective bindings give the key, else
     `null`), so its trigger can still exit. An overlay's own key listener acts only while it holds the
     claim, and the press that delivers a command is stopped before a claim it starts could see it, so
@@ -448,46 +413,6 @@ same pending request, never a newer owner's.
 - Row and header glyphs reuse the `ProjectTree` vocabulary: a leading `RiChat2Line` (wrapped in `RunningIcon` while running) and a trailing `AttentionDot` for a session that needs attention — no bespoke per-outcome glyphs.
 
 Letter chords match physical `KeyboardEvent.code`, never layout-dependent `key`. The layout and create chords remain app-owned inside xterm, do not repeat, and are suppressed while a modal dialog is open. With no active workspace, right/bottom, split and group-move chords neither act nor swallow the browser chord; `Mod+B` toggles the Project Home Projects pane with the focus rules above. With no context project, `Mod+N` likewise neither acts nor swallows. Terminal `Ctrl+R` still belongs to xterm; `Ctrl+Shift+R`, macOS `Cmd+R`, F5, and browser reload remain untouched. All other arrangement operations are exposed by the layout command/menu system in [[submodule-web-shell-layout]].
-
-**Desktop deep links.** `main.tsx` calls `installDeepLinks` once. It reads the optional
-`NativeDeepLinkBridge` (`__THINKRAIL_NATIVE_DEEP_LINKS__`, [[module-contracts]]) from the preload; a browser
-has none and the installer is a no-op there. A newer request supersedes an unresolved older request. Each supersedes a still-pending incoming route (`supersedePendingRoute`, [[submodule-web-navigation]]:
-on a cold launch the restored last location would otherwise land later, count as a navigation and drop the
-link) and begins a `paletteNavigator.beginPick()` guard before waiting for the first welcome, then asks `panels/workspaceForPath.resolveWorkspaceFile`
-for the open workspace that holds the absolute path — the host matches real paths, so a `/tmp` or symlinked
-spelling of either side resolves. A later pick or any navigation while the path resolves drops the link
-silently. Nothing outside the open projects is opened. A path no open workspace contains, or a workspace root
-itself, toasts `shell.deepLink.notInProject` and changes nothing. Otherwise the link enters the workspace
-through the shared `paletteNavigator` (Find in Files' entry: the row loaded when this client lacks it, a
-deleting or vanished workspace refused, a newer navigation overtakes it), then calls
-`openFileAtLine(..., "keep")` with the match's workspace-relative path, so opening and revealing name the same tab. Monaco clamps a
-line or column past the end of the file. When the host refuses the read (missing, a directory, `.git`, a
-symlink escaping the worktree, too large), no tab appears and `shell.deepLink.openFailed` says so. The
-workspace has already been entered by then.
-
-**Native shortcuts.** Shell always mounts the `AppShortcuts` leaf. `useAppShortcuts` reads `NativeShortcutsBridge` (`__THINKRAIL_NATIVE_SHORTCUTS__`, [[module-contracts]]; desktop hosts only) once. Without the bridge it adds no listeners and renders nothing. With the bridge, the leaf renders the hint, so hint changes re-render only that leaf. Every app-level close/quit/settings shortcut dispatches through one command table, `shortcutCommands.ts`: a command id (`close-item`, `quit`, `open-settings`) maps to Ctrl chords per shortcut platform, each chord carrying its terminal rule, and the hook supplies the id → handler map. Both native commands from `subscribeCommand` and web keydown chords run the same handler. The shortcut platform is `platformFamily()` (`apple` / `windows` / `linux`) when the bridge exists, else `browser`. A keydown the table owns on this platform (`matchShortcut`, terminal rule included) reaches no app or extension command and no chat history in `useGlobalHotkeys` (`routeHotkey`), whatever chord it resolves to: on AZERTY Ctrl+W is the `KeyZ` key, so `view.toggleLeft: ["Mod+KeyZ"]` would otherwise toggle Projects and close the tab from the two window listeners. The resolver's static desktop-native list ([[submodule-web-keybindings]]) still covers hand-edited configs by US position.
-
-| Platform | Quit | Close item | Open Settings |
-| --- | --- | --- | --- |
-| apple | native Cmd+Q (host-confirmed) | native Cmd+W | native Cmd+, |
-| linux | web Ctrl+Q (web-confirmed) | web Ctrl+W, Ctrl+F4 | web Ctrl+, |
-| windows | none (Alt+F4 is the OS window close) | web Ctrl+W, Ctrl+F4 | web Ctrl+, |
-| browser | none | none | none |
-
-Web chords are Ctrl only (no Meta/Alt; no Shift except where it produces a punctuation chord's character), handled in the window capture phase, and act once per physical press: a repeat keydown is swallowed but never runs. Inside xterm, Ctrl+W is neither handled nor prevented, so the shell gets it; Ctrl+F4, Ctrl+Q, and Ctrl+, stay app-owned. The table binds nothing on apple (native owns those chords) and nothing in a browser, so the hook adds window key listeners only where `hasWebShortcuts` is true. Letter chords match the typed Latin letter (`key`), falling back to `code` when the layout types a non-Latin letter; Punctuation chords (Ctrl+,) match the typed ASCII character, Shift allowed when it produced it (Russian Windows Shift+/), falling back to `code` without Shift when the layout types a non-ASCII character there — so AZERTY's `Comma` key (`;`) and US Shift+Comma (`<`) do not match; the macOS menu also matches by character. F4 matches `code`. This is the deliberate exception to the physical-`code` rule above: close and quit are destructive, and on AZERTY or Dvorak the W/Q positions type undo or select-all. Modifiers and the chord match first; the xterm check runs only for a matched chord. Web-owned chords do not fire while focus is inside the sandboxed HTML preview iframe: its keydowns never reach the parent window.
-
-`open-settings` (native or web) opens Settings at its default section only when no modal layer is open: an already-open Settings stays as it is (section and drafts kept) and another dialog keeps the keyboard. The guard lives here, not in the store's `openSettings`, whose callers deep-link sections. The browser deliberately binds no Settings chord: Mac browsers own Cmd+, for their own settings, and the desktop is the primary surface. The Settings gear tooltip advertises the chord (`Settings (⌘,)` / `Settings (Ctrl+,)`) only where it is bound, from the same bridge-and-platform read (`readSettingsShortcutLabel`).
-
-Quit confirmation runs the shared contracts `createQuitConfirmation` rule in both places: the host on macOS, the web on Linux. The web adapter tracks held from the Ctrl+Q keydown until keyup of that same physical `code` or Control, calls `sync()` on keyup, and treats window blur or a hidden document as `cancel()`: an already-confirmed gesture (hint `release`) quits, otherwise it hides. A confirmed quit calls `bridge.quit()` once; if it rejects, the adapter resets the rule so the pill hides and Ctrl+Q works again. Either way the web renders the hint as `QuitHintOverlay`, one centered, `pointer-events-none` `role="status"` pill that fades out on `hidden` and keeps the last text while fading; the text names the platform chord (`⌘Q` / `Ctrl+Q`).
-
-`close-item` is never a window close: if a dismissible layer is open (modal or open Radix dialog/alertdialog/menu anywhere; a chat history overlay only inside the DOM-focused group, or anywhere when no group has focus; selectors and the xterm test shared with `useGlobalHotkeys` in `shortcutLayers.ts`), the hook dispatches `Escape` to the focused element so each layer keeps its own Escape semantics. The Escape is synthetic (untrusted), so each dismissible layer must catch Escape at document/window level or on an ancestor of focus and must not filter on `isTrusted`; Radix `DismissableLayer` (document capture) and `HistoryOverlay` (window capture) do, and e2e `close-quit-shortcuts` guards it. Otherwise it runs the active tab's `tab.close` through `workbenchCommands.ts` (`closeActiveItem`, shared with `Mod+Alt+W`; the provider is registered by the mounted workbench, so no render cascade and no stale request), and the workbench closes the selected tab of the region tracker's group, else of the last-focused center group, through the same `onRequestClose` path as the tab X (terminal confirmation included). Singleton tools, folded groups, and whole regions are never closed; nothing closable is a no-op. With no active workspace only the layer step applies. Each chord has one owner: a chord in the command table is never also bound in `useGlobalHotkeys` (the keybinding table only *shows* `Mod+W`, as a display-only chord of `tab.close`), and a chord the host forwards natively is never in the table for that platform.
-
-**Page zoom.** `lib/nativePageZoom.ts` reads the optional desktop bridge (`__THINKRAIL_NATIVE_PAGE_ZOOM__`).
-The command palette subscribes to the native value, shows the percentage on `view.zoomReset`, and forwards
-`view.zoomIn`, `view.zoomOut` and `view.zoomReset` to the native owner. `Mod+=`, `Mod+-` and `Mod+Numpad0`
-are display-only (native page zoom). The shell replaces a single transient toast on
-keyboard, wheel, trackpad and palette changes. Appearance has the same native percentage and controls.
-Both surfaces are gated by the bridge.
 
 ## Esc leaves a text field
 
@@ -626,4 +551,4 @@ focused row unmounts: the chat transcript moves focus to its own list container 
 cleanup, before the browser drops it, so recovery sees focus held and the list keeps its cursor
 ([[submodule-web-chat]], *Transcript keyboard model*).
 
-The resource host enables network-free interactive HTML for workspace mockup paths on the browser. The native bridge keeps desktop previews static.
+The resource host enables network-free interactive HTML for workspace mockup paths on the browser. WebViews with native message handlers use static previews.

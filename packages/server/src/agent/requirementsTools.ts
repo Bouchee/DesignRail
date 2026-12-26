@@ -1,17 +1,60 @@
-import { realpathSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { tool } from "@openai/agents";
 import { z } from "zod";
-import { resolveWorktreeFile } from "../fs";
-import { type WorkflowHost, type WorkflowReview, workflowScratchPrefix } from "./workflowHost";
+import { readRegularFileBytes, resolveWorktreeFile } from "../fs";
+import type { RequirementsOperation } from "./designMcp";
+import { checkDesignPath } from "./designProtection";
+import type { WorkflowHost, WorkflowReview } from "./workflowHost";
+import { requireWorkflowDependencies } from "./workflowInstallation";
+import { inlineObject } from "./workflowJson";
+import { workflowTool as tool } from "./workflowTool";
 
 export const requirementsSkill = "requirements-workflow-host";
-const exporterSkill = "json-exporter";
+
 const sessionId = z.string().regex(/^session-[a-f0-9]{16}$/);
 const presentationId = z.string().regex(/^presentation-[a-f0-9]{32}$/);
 const targetId = z.string().regex(/^[a-z]+-[a-f0-9]{32}$/);
 const decisionType = z.enum(["confirm", "reject", "defer"]);
 const filePath = z.string().min(1).max(4096);
+const prepareInput = z.strictObject({
+	sources: z
+		.array(
+			z.strictObject({
+				path: filePath,
+				extracted: filePath.optional(),
+				revision: z.boolean().optional(),
+			}),
+		)
+		.max(32)
+		.optional(),
+	include_message: z.boolean().optional(),
+	profile: filePath.nullish(),
+	segment_start: z.number().int().nonnegative().optional(),
+	requirement_ids: z.array(targetId).optional(),
+});
+const resumeInput = z.strictObject({
+	redisplay: z.boolean().optional(),
+	resume_draft: z.boolean().optional(),
+});
+const applyInput = z.strictObject({
+	draft_json: z
+		.string()
+		.min(2)
+		.max(2 * 1024 * 1024),
+});
+
+// Agents SDK 0.24 requires a JSON schema for non-strict tools. Validate again before invoking the host.
+function optionalParameters(schema: z.ZodObject) {
+	const json = z.toJSONSchema(schema, { target: "draft-7" });
+	return {
+		type: "object" as const,
+		properties: json.properties ?? {},
+		required: json.required ?? [],
+		additionalProperties: true as const,
+	};
+}
+
 const definition = z.looseObject({
 	statement: z.string(),
 	conditions: z.array(z.string()),
@@ -83,8 +126,38 @@ const presentation = z.looseObject({
 		issues: z.array(z.looseObject({ message: z.string() })),
 	}),
 });
+const deliveryProof = z.object({
+	status: z.enum(["created", "reused"]),
+	path: filePath,
+	bytes: z.number().int().positive(),
+	sha256: z.string().regex(/^[a-f0-9]{64}$/),
+	content_digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+});
+const blockedResult = z.object({
+	reason: z.literal("blocked"),
+	error: z.string().regex(/^[a-z0-9_]+$/iu),
+	session_id: sessionId.optional(),
+	confirmation: z.literal("committed").optional(),
+	delivery: z.object({ status: z.literal("failed"), path: filePath }).optional(),
+	pair: z
+		.object({ artifact_id: z.string(), revision: z.number().int(), content_digest: z.string() })
+		.optional(),
+	issues: z
+		.array(
+			z.object({
+				code: z.string().regex(/^[a-z0-9_]+$/iu),
+				path: z
+					.string()
+					.regex(/^[a-z0-9_./-]*$/iu)
+					.catch(""),
+			}),
+		)
+		.optional(),
+});
 const toolResult = z.looseObject({
-	reason: z.string().optional(),
+	reason: z
+		.enum(["required_user", "semantic_draft", "complete", "input_required", "blocked"])
+		.optional(),
 	session_id: sessionId.optional(),
 	presentation: presentation.optional(),
 });
@@ -188,22 +261,8 @@ function frozenReview(value: z.infer<typeof presentation>): WorkflowReview {
 	if (Object.keys(targets).length) {
 		lines.push(
 			"",
-			"回复“确认”仅确认本版待确认的普通需求。可按编号确认、拒绝或暂缓单项。候选须明确采纳，假设须单独授权。",
+			"请在审批卡上核对操作和编号。默认只处理普通需求，候选须明确采纳，假设须单独授权。",
 		);
-		const verbs: Record<string, string> = {
-			需求: "确认",
-			候选: "采纳",
-			分析: "确认",
-			假设: "授权",
-		};
-		const seen = new Set<string>();
-		const examples: string[] = [];
-		for (const key of Object.keys(targets)) {
-			const group = key.slice(0, 2);
-			if (!seen.has(group)) examples.push(`“${verbs[group]}${key}”`);
-			seen.add(group);
-		}
-		lines.push(`例如${examples.join("、")}。`);
 	}
 	return {
 		workflow: "requirements",
@@ -222,92 +281,161 @@ interface RequirementsOptions {
 	onPresentation: (review: WorkflowReview | undefined) => void;
 }
 
-export function requirementsDecision(
-	text: string,
-	mapping: Record<string, string> = {},
-): { kind: z.infer<typeof decisionType>; targets: string[]; include?: boolean } | undefined {
-	const reply = text
-		.normalize("NFKC")
-		.trim()
-		.replace(/[.!。！]+$/u, "")
-		.trim()
-		.toLowerCase();
-	const targeted =
-		/^(确认需求并采纳|确认|拒绝|暂缓|采纳|授权)\s*((?:需求|候选|假设|分析)\d+\.\d+(?:[,、 ]+(?:需求|候选|假设|分析)\d+\.\d+)*)$/u.exec(
-			reply,
-		);
-	const command = targeted?.[1] ?? reply;
-	const labels = targeted?.[2]?.split(/[,、 ]+/u) ?? [];
-	const targets = labels.map((k) => mapping[k] ?? "");
-	if (
-		targets.some((id) => !targetId.safeParse(id).success) ||
-		new Set(targets).size !== targets.length
-	)
-		return undefined;
-	if (targeted) {
-		if (command === "采纳" || command === "确认需求并采纳") {
-			if (!labels.every((k) => k.startsWith("候选"))) return undefined;
-			return { kind: "confirm", targets, ...(command === "采纳" ? {} : { include: true }) };
-		}
-		if (command === "授权")
-			return labels.length === 1 && labels[0]?.startsWith("假设")
-				? { kind: "confirm", targets }
-				: undefined;
-		if (command === "确认" && labels.some((k) => !/^需求|^分析/.test(k))) return undefined;
-	}
-	if (
-		/^(?:确认|我确认|确认需求|确认全部需求|(?:我)?确认(?:当前|本次)(?:展示的)?(?:全部)?需求(?:并导出)?|(?:i )?confirm(?: (?:the )?(?:displayed |current )?requirements)?(?: and export)?)$/u.test(
-			command,
-		)
-	)
-		return { kind: "confirm", targets };
-	if (
-		/^(?:拒绝|拒绝(?:当前|本次)(?:展示的)?需求|(?:i )?reject(?: (?:the )?(?:displayed |current )?requirements)?)$/u.test(
-			command,
-		)
-	)
-		return { kind: "reject", targets };
-	if (
-		/^(?:暂缓|暂缓(?:当前|本次)(?:展示的)?需求|(?:i )?defer(?: (?:the )?(?:displayed |current )?requirements)?)$/u.test(
-			command,
-		)
-	)
-		return { kind: "defer", targets };
-	return undefined;
-}
+const decisionInput = z.strictObject({
+	presentation_id: presentationId,
+	decision: decisionType,
+	labels: z.array(z.string()).optional(),
+	include_ordinary: z.boolean().optional(),
+});
+
+const targetHint =
+	"For target_requirement_ids, reference a draft operation that produces a requirement by its zero-based index (operation:0, not 0 or 1 for the first operation). Use context.target_ids for existing requirements. Use [] for a general question.";
 
 export const requirementsInstructions =
-	"For engineering requirements understanding (需求理解), begin extraction, clarification or revision with requirements_prepare. " +
-	"It opens a named workspace brief itself; give it the relative path directly, without listing files or using the shell or a Skill. " +
-	"Then send the source-bound draft with requirements_apply. Use the requirements tools for every phase; the shared Skill's CLI examples describe other hosts. " +
-	"Use a separate chat for a separate requirements task. " +
-	"Use requirements_resume for explanations and progress; do not change the workflow on those turns. " +
-	"For revisions or clarifications, use requirements_prepare with the current user message. " +
-	"The host displays pending reviews and handles conditional comparisons. Never print internal IDs. Call requirements_decide with the latest presentation_id from tool history for explicit decisions including 采纳 or 授权 (confirm). " +
-	"For new requirements or corrections call requirements_prepare immediately, before title, reasoning about the draft, or other tools. Wait for context IDs. Call requirements_apply with compact draft_json. Never write a draft or tool arguments in chat. " +
-	"Only delivery.path with verified delivery status is a delivered file. Use requirements_export to retry a failed delivery or supply an existing baseline.";
+	"Use requirements_prepare for new or revised briefs, then requirements_apply with the source-bound draft. For progress inspect with requirements_resume({}). Request redisplay only when the user wants to see the review again. Never expose internal IDs or draft JSON. The host appends pending reviews when the turn finishes. Use only available tools. Only a verified delivery.path is a delivered file.";
+
+// Keep field names and allowed values from the installed contract without repeating JSON Schema metadata.
+function draftFields(value: unknown): unknown {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+	const schema = value as Record<string, unknown>;
+	if (schema.$ref === "baseline.schema.json#/$defs/value") return "value_fields";
+	if (schema.$ref === "#/properties/operations/items/properties/definition/oneOf/0")
+		return "operations[].definition";
+	if (schema.enum) return schema.enum;
+	if (schema.items) return [draftFields(schema.items)];
+	if (schema.properties && typeof schema.properties === "object") {
+		const required = Array.isArray(schema.required) ? schema.required : [];
+		const fields = Object.fromEntries(
+			Object.entries(schema.properties).map(([key, field]) => [
+				required.includes(key) ? key : `${key}?`,
+				draftFields(field),
+			]),
+		);
+		if (schema.$defs && typeof schema.$defs === "object")
+			fields.$defs = Object.fromEntries(
+				Object.entries(schema.$defs).map(([name, field]) => [name, draftFields(field)]),
+			);
+		return fields;
+	}
+	if (Array.isArray(schema.oneOf)) return schema.oneOf.map(draftFields);
+	return schema.type ?? schema.$ref ?? value;
+}
 
 export function createRequirementsTools(options: RequirementsOptions) {
 	const { host } = options;
 	const { grant, perform, installed } = host;
 
-	async function run(args: string[], signal?: AbortSignal): Promise<RunnerResult> {
-		const output = await host.run(requirementsSkill, "requirements_runner.py", args, signal);
-		const result = (
-			args[0] === "read-view" && output.ok
-				? toolResult.extend({
-						text: z.string(),
-						next_offset: z.number().int().nonnegative(),
-						eof: z.boolean(),
-					})
-				: toolResult.extend({ reason: z.string() })
-		).safeParse(output.data);
-		if (!result.success || (!output.ok && result.data.reason !== "blocked"))
-			throw new Error("Requirements runner returned an invalid result");
-		const existing = options.binding();
-		if (result.data.session_id && existing && result.data.session_id !== existing.sessionId)
-			throw new Error("Requirements runner returned another session");
-		return result.data;
+	async function run(
+		name: RequirementsOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	): Promise<RunnerResult> {
+		const skill = installed(requirementsSkill);
+		if (
+			name === "requirements_prepare" ||
+			name === "requirements_apply" ||
+			name === "requirements_decide" ||
+			name === "requirements_export"
+		)
+			requireWorkflowDependencies(skill.root, requirementsSkill);
+		const { data } = await host.requirements(name, args, signal);
+		const parsed = toolResult.safeParse(data);
+		if (!parsed.success || (!parsed.data.reason && name !== "requirements_read_view"))
+			throw new Error("Invalid requirements result");
+		const result = parsed.data;
+		if (
+			result.session_id !== undefined &&
+			args.session_id !== undefined &&
+			result.session_id !== args.session_id
+		)
+			throw new Error("Requirements result belongs to another session");
+		if (result.reason === "blocked") {
+			const safe = blockedResult.safeParse(result);
+			if (!safe.success) throw new Error("Invalid requirements failure");
+			return safe.data;
+		}
+		if (!result.session_id) throw new Error("Missing requirements session");
+		if (result.reason === "required_user" && name !== "requirements_status" && !result.presentation)
+			throw new Error("Invalid requirements presentation");
+		if (
+			name === "requirements_export" ||
+			(name === "requirements_decide" && result.reason === "complete")
+		) {
+			const proof = deliveryProof.safeParse(result.delivery);
+			if (
+				result.reason !== "complete" ||
+				!proof.success ||
+				(args.export_path !== undefined && args.export_path !== proof.data.path)
+			)
+				throw new Error("Invalid requirements delivery");
+		}
+		delete result.read_command;
+		return result;
+	}
+
+	async function page(
+		sid: string,
+		path: string,
+		sha256: string,
+		offset: number,
+		signal?: AbortSignal,
+	) {
+		const result = await run(
+			"requirements_read_view",
+			{ session_id: sid, path, sha256, offset },
+			signal,
+		);
+		if (result.reason === "blocked") throw new Error("Requirements view unavailable");
+		const chunk = z
+			.looseObject({
+				text: z.string(),
+				offset: z.literal(offset),
+				sha256: z.literal(sha256),
+				bytes: z.number().int().nonnegative(),
+				next_offset: z.number().int().nonnegative(),
+				eof: z.boolean(),
+			})
+			.parse(result);
+		if (
+			chunk.next_offset !== offset + Buffer.byteLength(chunk.text) ||
+			chunk.next_offset > chunk.bytes ||
+			chunk.eof !== (chunk.next_offset === chunk.bytes) ||
+			(!chunk.eof && offset === chunk.next_offset)
+		)
+			throw new Error("Invalid requirements page");
+		return chunk;
+	}
+
+	async function redisplay(status: RunnerResult, sid: string, signal?: AbortSignal) {
+		const ref = z
+			.object({ path: filePath, sha256: z.string().regex(/^[a-f0-9]{64}$/) })
+			.parse(status.presentation_ref);
+		if (ref.path !== `.requirements/${sid}/presentations/${ref.sha256.slice(0, 32)}.json`)
+			throw new Error("Invalid requirements display reference");
+		const parts: string[] = [];
+		let offset = 0;
+		for (;;) {
+			const chunk = await page(sid, ref.path, ref.sha256, offset, signal);
+			if (chunk.bytes > 16 * 1024 * 1024) throw new Error("Requirements display too large");
+			parts.push(chunk.text);
+			if (chunk.eof) break;
+			offset = chunk.next_offset;
+		}
+		const text = parts.join("");
+		if (createHash("sha256").update(text).digest("hex") !== ref.sha256)
+			throw new Error("Invalid requirements display digest");
+		const shown = presentation.parse(JSON.parse(text));
+		const latest = await run("requirements_status", { session_id: sid }, signal);
+		if (
+			shown.presentation_id !== status.presentation_id ||
+			latest.presentation_id !== shown.presentation_id ||
+			latest.reason !== status.reason ||
+			!z
+				.object({ path: z.literal(ref.path), sha256: z.literal(ref.sha256) })
+				.safeParse(latest.presentation_ref).success
+		)
+			throw new Error("Requirements display changed");
+		return shown;
 	}
 
 	function bound() {
@@ -319,22 +447,42 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		return binding;
 	}
 
-	function publish(result: RunnerResult, applyCallId?: string, argsAreApply = false) {
+	function publish(result: RunnerResult, applyCallId?: string) {
 		const review = result.presentation && frozenReview(result.presentation);
 		if (review && result.reason === "required_user") {
 			review.applyCallId = applyCallId;
-			const text = options.userText();
-			if (
-				review.workflow === "requirements" &&
-				argsAreApply &&
-				text &&
-				/(比较|比选|对比|compare\b)/iu.test(text) &&
-				!/(不要|无需|不用|不必|暂不).{0,8}(比较|比选|对比)/u.test(text)
-			)
-				review.comparisonRequest = text;
 		}
 		if (result.reason !== "blocked") options.onPresentation(review);
 		return result.reason === "blocked" ? { ...result, isError: true } : result;
+	}
+
+	function decisionTargets(input: z.infer<typeof decisionInput>) {
+		const shown = options.binding()?.displayed;
+		if (
+			!shown ||
+			shown.presentationId !== input.presentation_id ||
+			options.priorDisplay() !== shown.messageId
+		)
+			return;
+		const labels = input.labels?.length
+			? input.labels
+			: Object.keys(shown.targets).filter((label) => label.startsWith("需求"));
+		if (
+			input.include_ordinary &&
+			(input.decision !== "confirm" || !labels.every((label) => label.startsWith("候选")))
+		)
+			return;
+		if (labels.length > 1 && labels.some((label) => label.startsWith("假设"))) return;
+		const targets = labels.map((label) =>
+			Object.hasOwn(shown.targets, label) ? shown.targets[label] : undefined,
+		);
+		if (
+			targets.length &&
+			targets.every((id) => id !== undefined) &&
+			new Set(targets).size === targets.length
+		)
+			return targets;
+		return undefined;
 	}
 
 	function inputPath(path: string) {
@@ -342,21 +490,16 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		const absolute = resolveWorktreeFile(grant.workspaceId, path);
 		const actual = realpathSync(absolute);
 		if (!statSync(actual).isFile()) throw new Error("The requirements source must be a file");
-		const first = relative(realpathSync(grant.cwd), actual).split(sep)[0]?.toLowerCase();
+		const root = realpathSync(grant.cwd);
+		const rel = relative(grant.cwd, absolute);
+		checkDesignPath(absolute);
 		if (
-			[".requirements", "requirements-work"].includes(first ?? "") ||
-			first?.startsWith(workflowScratchPrefix)
+			join(root, rel) !== actual ||
+			statSync(actual).nlink !== 1 ||
+			rel.split(sep)[0]?.toLowerCase() === "requirements-work"
 		)
 			throw new Error("Use the original source file, outside the requirements working records");
-		return absolute;
-	}
-
-	async function withInputFile(text: string, action: (path: string) => Promise<RunnerResult>) {
-		return host.withScratch(async (directory) => {
-			const input = `${directory}/input.json`;
-			writeFileSync(join(grant.cwd, input), text, { flag: "wx", mode: 0o600 });
-			return action(input);
-		});
+		return rel.split(sep).join("/");
 	}
 
 	function userText() {
@@ -365,83 +508,75 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		return text;
 	}
 
-	function exporterRoot() {
-		host.script(exporterSkill, "json_exporter.py");
-		const { root } = installed(exporterSkill);
-		return root;
-	}
-
 	return [
 		tool({
 			name: "requirements_prepare",
 			description:
-				"Start or revise the engineering requirements workflow from the user's design brief. Use the returned source-bound draft template and contract. Include the current user message when it contains requirements or changes; for a task book alone use its workspace path. Use a separate chat for a separate requirements task.",
-			parameters: z.object({
-				sources: z
-					.array(
-						z.object({
-							path: filePath,
-							extracted: filePath.nullable(),
-							revision: z.boolean(),
-						}),
-					)
-					.max(32)
-					.nullable(),
-				include_message: z.boolean(),
-				profile: filePath.nullable(),
-				segment_start: z.number().int().nonnegative().nullable(),
-				requirement_ids: z.array(targetId).nullable(),
-			}),
+				"Start or update requirements. Call with {} for a design brief or change in the current message. Include sources only for supplied files. Set include_message=false for files alone. Use the returned template and source IDs.",
+			strict: false,
+			parameters: optionalParameters(prepareInput),
 			errorFunction: null,
-			execute: (input, _context, details) =>
+			execute: (raw, _context, details) =>
 				perform(details?.signal, async () => {
+					const parsed = prepareInput.safeParse(raw);
+					if (!parsed.success) {
+						const field = parsed.error.issues[0]?.path.join(".") || "requirements_prepare";
+						return {
+							isError: true,
+							error:
+								field +
+								" 参数无效。读取当前消息请传 {}。仅在用户提供文件时填写 sources，省略未提供的参数。",
+						};
+					}
+					const input = parsed.data;
 					const message = userText();
-					if (
-						requirementsDecision(message, options.binding()?.displayed?.targets) ||
-						/^(确认|采纳|授权|拒绝|暂缓)\s*(需求|假设|分析|候选)\d/u.test(message)
-					)
-						throw new Error("Use requirements_decide for a requirements decision");
 					const binding = options.binding();
-					const guidance = installed(requirementsSkill).guidance.replace(
-						/```text[\s\S]*?```/gu,
-						"",
-					);
-					const args = binding
-						? ["prepare", "--session-id", binding.sessionId]
-						: ["prepare", "--new-session", "--exporter-root", exporterRoot()];
-					if (input.profile)
-						args.push(
-							"--profile",
-							relative(grant.cwd, inputPath(input.profile)).split(sep).join("/"),
-						);
-					if (input.segment_start !== null)
-						args.push("--segment-start", String(input.segment_start));
-					for (const id of input.requirement_ids ?? []) args.push("--requirement-id", id);
 					const sources = input.sources ?? [];
-					const result = sources.length
-						? await withInputFile(
-								JSON.stringify([
-									...(input.include_message ? [{ message }] : []),
-									...sources.map(({ path, extracted, revision }) => ({
-										source: inputPath(path),
-										...(extracted
-											? {
-													extracted: relative(grant.cwd, inputPath(extracted)).split(sep).join("/"),
-												}
-											: {}),
-										...(revision ? { revision: true } : {}),
-									})),
-								]),
-								(path) => run([...args, "--inputs", path], details?.signal),
-							)
-						: await run([...args, `--message-text=${message}`], details?.signal);
+					if (!sources.length && input.include_message === false)
+						throw new Error("Provide a source or include the current message");
+					const args: Record<string, unknown> = binding
+						? { session_id: binding.sessionId }
+						: { new_session: true };
+					if (input.profile) {
+						const file = join(realpathSync(grant.cwd), inputPath(input.profile));
+						const profile = z
+							.strictObject({
+								field_catalog: z.array(z.unknown()),
+								assessment_profile: z.looseObject({}).nullable(),
+							})
+							.safeParse(
+								inlineObject(
+									new TextDecoder("utf-8", { fatal: true }).decode(
+										readRegularFileBytes(file, 1024 * 1024),
+									),
+								),
+							);
+						if (!profile.success) throw new Error("Invalid requirements profile");
+						args.profile = profile.data;
+					}
+					if (input.segment_start !== undefined) args.segment_start = input.segment_start;
+					if (input.requirement_ids?.length) args.requirement_id = input.requirement_ids;
+					if (sources.length)
+						args.inputs = [
+							...(input.include_message !== false ? [{ message }] : []),
+							...sources.map(({ path, extracted, revision }) => ({
+								source: inputPath(path),
+								...(extracted ? { extracted: inputPath(extracted) } : {}),
+								...(revision ? { revision: true } : {}),
+							})),
+						];
+					else args.message_text = message;
+					const result = await run("requirements_prepare", args, details?.signal);
 					if (result.reason === "semantic_draft" && result.session_id) {
 						options.saveBinding({ sessionId: result.session_id });
+						publish(result);
+						const { draft_contract, value_contract, ...context } = result;
 						return {
-							...publish(result),
-							guidance,
+							...context,
+							draft_fields: draftFields(draft_contract),
+							value_fields: draftFields(value_contract),
 							tool_instruction:
-								"只提交本轮有来源的增量。优先整理用户明确给出的原始条件，不主动补充用户没有提出的候选标准、选型或分析。未定的工程设计变量不要当作用户缺项。按当前问题列出必要的澄清项，影响和下一步各用一句短语。除非用户要求建议或提出暂定条件，否则 candidates 为空。所有非 derived 定义（包括候选）的 transformation_basis 必须为 null。原文直接写明的数值用 exact，单位按原文保留。Use compact JSON without indentation. Preserve original units unless converting; omit source_quantity for preserved values and transformation_basis for non-derived values. Follow the Skill's semantic guidance using the requirements tools. Use requirements_read_view for an out-of-line semantic view and requirements_apply for the completed JSON draft.",
+								"按 draft_template 和 operation_example 提交本轮有来源的增量。保留产品和交付物约束，排除仅限本轮的回复指令。字段后缀 ? 表示可省略。sources 使用 segment_id 和原文 quote。原值保留单位，直接数值用 exact。原文未说明的限定条件只列为待澄清项，不要补入需求陈述或参数名。type 为 qualitative 且 normalization_status 为 preserved 时，normalized 必须填写非空原文短语，不能为 null。非派生值不填 transformation_basis。未定设计变量不算用户缺项。除非用户要求建议，否则 candidates 留空。若返回 view，先用 requirements_read_view 读取。",
 						};
 					}
 					return publish(result);
@@ -449,49 +584,76 @@ export function createRequirementsTools(options: RequirementsOptions) {
 		}),
 		tool({
 			name: "requirements_apply",
-			description:
-				"Apply the completed JSON draft from requirements_prepare, using exact template IDs and source quotes. For unresolved_items target_requirement_ids, use operation:N for a zero-based draft operation that produces a requirement, an existing ID from context.target_ids, or [] for a general question. Never invent IDs or use requirement names. DesignRail displays the frozen review and waits for the user's decision.",
-			parameters: z.object({
-				draft_json: z
-					.string()
-					.min(2)
-					.max(2 * 1024 * 1024),
-			}),
+			description: `Apply the completed JSON draft from requirements_prepare, using exact template IDs and source quotes. ${targetHint} Never invent IDs or use requirement names.`,
+			strict: false,
+			parameters: optionalParameters(applyInput),
 			errorFunction: null,
-			execute: ({ draft_json }, _context, details) =>
+			execute: (raw, _context, details) =>
 				perform(details?.signal, async () => {
+					const parsed = applyInput.safeParse(raw);
+					if (!parsed.success)
+						return {
+							isError: true,
+							error: "只提交 draft_json 字符串，内容为完整的需求草案 JSON。",
+						};
+					const { draft_json } = parsed.data;
 					const binding = bound();
-					const result = await withInputFile(draft_json, (path) =>
-						run(
-							[
-								"apply",
-								"--session-id",
-								binding.sessionId,
-								"--draft",
-								path,
-								"--exporter-root",
-								exporterRoot(),
-							],
-							details?.signal,
-						),
+					const result = await run(
+						"requirements_apply",
+						{ session_id: binding.sessionId, draft: inlineObject(draft_json) },
+						details?.signal,
 					);
 					if (result.reason !== "blocked") options.saveBinding({ sessionId: binding.sessionId });
-					return publish(result, details?.toolCall?.callId, true);
+					const output = publish(result, details?.toolCall?.callId);
+					if (
+						result.reason === "blocked" &&
+						(result.error === "operation_target_invalid" ||
+							result.error === "question_target_invalid")
+					)
+						return { ...output, tool_instruction: targetHint };
+					if (result.reason === "required_user" && result.presentation)
+						return {
+							reason: result.reason,
+							presentation_id: result.presentation.presentation_id,
+							baseline_version: result.presentation.baseline_version,
+							tool_instruction: "工作台将展示待确认需求和待补充信息，正文无需重复。",
+						};
+					return output;
 				}),
 		}),
 		tool({
 			name: "requirements_resume",
 			description:
-				"Read the requirements workflow attached to this chat, including pending presentation or actual delivery status. Useful for a progress or explanation request.",
-			parameters: z.object({}),
+				"Inspect requirements status with {}. Use resume_draft=true to restore draft content with approval. Set redisplay=true only to append the current review again at the end of this turn.",
+			strict: false,
+			parameters: optionalParameters(resumeInput),
+			needsApproval: async (_, raw) => resumeInput.safeParse(raw).data?.resume_draft === true,
 			errorFunction: null,
-			execute: (_input, _context, details) =>
-				perform(details?.signal, async () =>
-					publish(
-						await run(["resume", "--session-id", bound().sessionId], details?.signal),
-						details?.toolCall?.callId,
-					),
-				),
+			execute: (raw, context, details) =>
+				perform(details?.signal, async () => {
+					const parsed = resumeInput.safeParse(raw);
+					if (!parsed.success)
+						return {
+							isError: true,
+							error: "查询进度请传 {}。重新展示需求核对时传布尔值 redisplay=true。",
+						};
+					const sid = bound().sessionId;
+					const result = await run("requirements_status", { session_id: sid }, details?.signal);
+					if (result.reason === "semantic_draft" && parsed.data.resume_draft) {
+						const callId = details?.toolCall?.callId;
+						if (
+							!callId ||
+							context?.isToolApproved({ toolName: "requirements_resume", callId }) !== true
+						)
+							throw new Error("请先批准恢复需求草稿。");
+						return publish(await run("requirements_resume", { session_id: sid }, details?.signal));
+					}
+					if (parsed.data.redisplay && result.reason === "required_user") {
+						result.presentation = await redisplay(result, sid, details?.signal);
+						return publish(result, details?.toolCall?.callId);
+					}
+					return result.reason === "blocked" ? { ...result, isError: true } : result;
+				}),
 		}),
 		tool({
 			name: "requirements_read_view",
@@ -505,61 +667,42 @@ export function createRequirementsTools(options: RequirementsOptions) {
 			errorFunction: null,
 			execute: ({ path, sha256, offset }, _context, details) =>
 				perform(details?.signal, async () => {
-					const result = await run(
-						[
-							"read-view",
-							"--session-id",
-							bound().sessionId,
-							`--path=${path}`,
-							"--sha256",
-							sha256,
-							"--offset",
-							String(offset),
-						],
-						details?.signal,
-					);
-					return result.reason === "blocked" ? { ...result, isError: true } : result;
+					return page(bound().sessionId, path, sha256, offset, details?.signal);
 				}),
 		}),
 		tool({
 			name: "requirements_decide",
 			description:
-				"Record a real user confirmation, rejection or deferral of the requirements previously presented in this chat. Use the literal presentation_id from that reply. Short labels are resolved by the host. The host supplies the current user's text and actual target IDs.",
-			parameters: z.object({ presentation_id: presentationId, decision: decisionType }),
+				"Propose a decision on the preceding frozen review for UI approval. Supply its presentation_id. Omit labels for all ordinary pending requirements or pass exact displayed labels. Authorize one assumption separately. Set include_ordinary=true only to confirm all ordinary requirements together with candidate adoption.",
+			strict: false,
+			parameters: optionalParameters(decisionInput),
+			needsApproval: async (_, raw) => {
+				const parsed = decisionInput.safeParse(raw);
+				return parsed.success && Boolean(decisionTargets(parsed.data));
+			},
 			errorFunction: null,
-			execute: (input, _context, details) =>
+			execute: (raw, context, details) =>
 				perform(details?.signal, async () => {
+					const input = decisionInput.parse(raw);
 					const binding = bound();
 					const message = userText();
-					const decision = requirementsDecision(message, binding.displayed?.targets);
-					if (decision?.kind !== input.decision)
-						throw new Error(
-							"An explicit matching decision from the current user is required. Ask them to confirm, reject or defer the displayed requirements directly.",
-						);
+					const targets = decisionTargets(input);
+					if (!targets) throw new Error("请核对上一条展示的需求版本和目标编号。");
+					const callId = details?.toolCall?.callId;
 					if (
-						binding.displayed?.presentationId !== input.presentation_id ||
-						options.priorDisplay() !== binding.displayed.messageId
+						!callId ||
+						context?.isToolApproved({ toolName: "requirements_decide", callId }) !== true
 					)
-						throw new Error(
-							"This version was not the requirements presentation shown for this reply. Redisplay the current presentation before asking for a decision.",
-						);
+						throw new Error("请在审批卡上确认需求决定。");
 					const result = await run(
-						[
-							"decide",
-							"--session-id",
-							binding.sessionId,
-							"--presentation-id",
-							input.presentation_id,
-							"--decision",
-							decision.kind,
-							`--message-text=${message}`,
-							"--exporter-root",
-							exporterRoot(),
-							...decision.targets.flatMap((id) => [
-								decision.include ? "--include-target" : "--target-id",
-								id,
-							]),
-						],
+						"requirements_decide",
+						{
+							session_id: binding.sessionId,
+							presentation_id: input.presentation_id,
+							decision: input.decision,
+							message_text: message,
+							[input.include_ordinary ? "include_target" : "target_id"]: targets,
+						},
 						details?.signal,
 					);
 					if (result.reason !== "blocked" || result.confirmation === "committed")
@@ -572,25 +715,30 @@ export function createRequirementsTools(options: RequirementsOptions) {
 			description:
 				"Re-verify or retry delivery of the already committed requirements baseline in this chat. Use a relative JSON path only when the user asks for another file.",
 			parameters: z.object({ path: filePath.nullable() }),
+			needsApproval: async () => true,
 			errorFunction: null,
-			execute: ({ path }, _context, details) =>
+			execute: ({ path }, context, details) =>
 				perform(details?.signal, async () => {
 					const message = userText();
+					const callId = details?.toolCall?.callId;
+					if (
+						!callId ||
+						context?.isToolApproved({ toolName: "requirements_export", callId }) !== true
+					)
+						throw new Error("请先批准导出需求。");
+					if (path !== null && !path.endsWith(".json")) throw new Error("Use a JSON destination");
 					if (path) {
 						if (isAbsolute(path)) throw new Error("Use a path relative to the assigned worktree");
-						resolveWorktreeFile(grant.workspaceId, path);
+						checkDesignPath(resolveWorktreeFile(grant.workspaceId, path));
 					}
 					return publish(
 						await run(
-							[
-								"export",
-								"--session-id",
-								bound().sessionId,
-								`--message-text=${message}`,
-								"--exporter-root",
-								exporterRoot(),
-								...(path ? [`--export-path=${path}`] : []),
-							],
+							"requirements_export",
+							{
+								session_id: bound().sessionId,
+								message_text: message,
+								...(path ? { export_path: path } : {}),
+							},
 							details?.signal,
 						),
 					);

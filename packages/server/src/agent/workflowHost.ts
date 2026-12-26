@@ -1,18 +1,44 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { basename, delimiter, isAbsolute, join } from "node:path";
-import { parse as parseYaml } from "yaml";
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { dataDir } from "../persistence";
-import { runBounded } from "../subprocess";
-import { modelKeyEnvironmentNames } from "./modelConfiguration";
-import { type ToolGrant, toolEnvironment } from "./sdkTools";
+import {
+	designService,
+	type ExplorationOperation,
+	type RequirementsOperation,
+	type SchemeOperation,
+	type SpecialistOperation,
+} from "./designMcp";
+import type { ToolGrant } from "./sdkTools";
 import { readAdmittedSkill, type SkillToolOptions } from "./skillTools";
+import { requireHostVersion } from "./workflowInstallation";
+import { inlineObject } from "./workflowJson";
+import { workflowTool } from "./workflowTool";
+
+const specialists = [
+	["agitator_calculate", "calculate-agitator-design", "Run an independent agitator calculation."],
+	[
+		"pressure_vessel_design",
+		"pressure-vessel-design",
+		"Run an independent pressure vessel calculation.",
+	],
+	[
+		"catalog_query",
+		"design-knowledge-retriever",
+		"Search the engineering catalog or read a catalog source.",
+	],
+	["handbook_query", "design-knowledge-retriever", "Discover handbook tables or query rows."],
+] as const satisfies ReadonlyArray<readonly [SpecialistOperation, string, string]>;
 
 export type WorkflowReview = (
-	| { workflow: "scheme" }
-	| { workflow: "requirements"; targets: Record<string, string>; comparisonRequest?: string }
+	| { workflow: "scheme" | "impact" }
+	| {
+			workflow: "requirements";
+			targets: Record<string, string>;
+	  }
 	| {
 			workflow: "selection";
+			approvalSummary: string;
 			kind: "policy" | "recommendation";
 			runId: string;
 	  }
@@ -20,10 +46,7 @@ export type WorkflowReview = (
 	id: string;
 	markdown: string;
 	applyCallId?: string | undefined;
-	applyAccepted?: true | undefined;
 };
-
-export const workflowScratchPrefix = ".workflow-input-";
 
 export function applicationWorkflowSkill(options: SkillToolOptions, name: string) {
 	try {
@@ -37,11 +60,12 @@ export function applicationWorkflowSkill(options: SkillToolOptions, name: string
 	throw new Error(`Install and enable ${name} in the DesignRail application skills directory.`);
 }
 
-export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
+export function createWorkflowHost(
+	grant: ToolGrant,
+	skills: SkillToolOptions,
+	enableDesign = false,
+) {
 	let busy = false;
-	const env = toolEnvironment(
-		new Set(modelKeyEnvironmentNames().map((name) => name.toUpperCase())),
-	);
 
 	function assertActive(signal?: AbortSignal) {
 		grant.assertActive();
@@ -63,80 +87,83 @@ export function createWorkflowHost(grant: ToolGrant, skills: SkillToolOptions) {
 		}
 	}
 
-	function installed(name: string, minimum?: [number, number, number]) {
+	function installed(name: string) {
 		const skill = applicationWorkflowSkill(skills, name);
-		if (minimum) {
-			const header = readFileSync(join(skill.root, "SKILL.md"), "utf8").match(
-				/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/,
-			)?.[1];
-			const metadata = z
-				.object({ metadata: z.object({ version: z.string() }) })
-				.safeParse(header && parseYaml(header));
-			const version = metadata.success ? metadata.data.metadata.version : "unknown";
-			const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-			const [major, minor, patch] = minimum;
-			if (
-				!match ||
-				Number(match[1]) !== major ||
-				Number(match[2]) < minor ||
-				(Number(match[2]) === minor && Number(match[3]) < patch)
-			)
-				throw new Error(
-					`${name} installed version ${version}; requires ${minimum.join(".")} or later in major version ${major}.`,
-				);
-		}
+		requireHostVersion(skill.root, name);
 		return skill;
 	}
 
-	function script(skill: string, name: string): string {
-		const path = join(installed(skill).root, "scripts", name);
-		if (realpathSync(path) !== path || !statSync(path).isFile())
-			throw new Error(`Reinstall the application Skill containing ${name}.`);
-		return path;
+	const service = enableDesign ? designService(grant, assertActive) : undefined;
+	function readDesign(
+		name: "design_capabilities" | "scheme_draft_contract",
+		signal?: AbortSignal,
+		mode?: "exploratory" | "formal",
+	) {
+		return perform(signal, async () => {
+			if (!service) throw new Error("Engineering MCP unavailable in this session");
+			return service.read(name, signal, mode);
+		});
 	}
-
-	async function run(skill: string, name: string, args: string[], signal?: AbortSignal) {
-		assertActive(signal);
-		const python = workflowPython(env);
-		const output = await runBounded(
-			[python, "-E", "-s", "-B", "-X", "utf8", script(skill, name), ...args],
-			{
-				cwd: grant.cwd,
-				env,
-				maxOutputBytes: 4 * 1024 * 1024,
-				timeoutMs: 60_000,
-				signal: signal ? AbortSignal.any([signal, grant.signal]) : grant.signal,
-			},
-		);
-		assertActive(signal);
-		if (output.launchFailed || output.timedOut || output.aborted || output.outputLimitExceeded)
-			throw new Error(
-				`${skill} runner did not finish. Check the current workflow before retrying.`,
-			);
-		const data: unknown = JSON.parse(output.out);
-		return { ok: output.ok, data, raw: output.out };
+	function requirements(
+		name: RequirementsOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
+		if (!service || !busy) throw new Error("Requirements must run inside an authorized workflow");
+		return service.requirements(name, args, signal);
 	}
-
-	async function withScratch<Result>(action: (relativePath: string) => Promise<Result>) {
-		assertActive();
-		const directory = mkdtempSync(join(realpathSync(grant.cwd), workflowScratchPrefix));
-		try {
-			return await action(basename(directory));
-		} finally {
-			rmSync(directory, { recursive: true, force: true });
-		}
+	function exploration(
+		name: ExplorationOperation,
+		args: Record<string, unknown>,
+		signal?: AbortSignal,
+	) {
+		if (!service || !busy) throw new Error("Exploration must run inside an authorized workflow");
+		return service.exploration(name, args, signal);
 	}
-
-	return { grant, assertActive, perform, installed, script, run, withScratch };
-}
-
-export function workflowPython(env: Record<string, string | undefined> = process.env) {
-	const path = (env.PATH ?? env.Path ?? "").split(delimiter).filter(isAbsolute).join(delimiter);
-	const python =
-		path && Bun.which(process.platform === "win32" ? "python" : "python3", { PATH: path });
-	if (!python)
-		throw new Error("Install Python 3.11 or later and add it to the DesignRail host PATH");
-	return realpathSync(python);
+	function scheme(name: SchemeOperation, args: Record<string, unknown>, signal?: AbortSignal) {
+		if (!service || !busy) throw new Error("Schemes must run inside an authorized workflow");
+		return service.scheme(name, args, signal);
+	}
+	return {
+		scheme,
+		exploration,
+		requirements,
+		grant,
+		assertActive,
+		perform,
+		installed,
+		readDesign,
+		specialistTools(admitted: (skill: string) => boolean) {
+			if (!service) return [];
+			return specialists
+				.filter(([, skill]) => admitted(skill))
+				.map(([name, skill, description]) =>
+					workflowTool({
+						name,
+						description: `${description} Read ${skill} with skill_read for the input_json object. Check domain status. Independent results do not verify formal constraints.`,
+						parameters: z.strictObject({
+							input_json: z
+								.string()
+								.min(2)
+								.max(1024 * 1024),
+						}),
+						errorFunction: null,
+						execute: ({ input_json }, _, details) =>
+							perform(details?.signal, async () => {
+								applicationWorkflowSkill(skills, skill);
+								const result = await service.specialist(
+									name,
+									inlineObject(input_json),
+									details?.signal,
+								);
+								applicationWorkflowSkill(skills, skill);
+								return result.data;
+							}),
+					}),
+				);
+		},
+		closeDesign: async () => service?.close(),
+	};
 }
 
 export type WorkflowHost = ReturnType<typeof createWorkflowHost>;

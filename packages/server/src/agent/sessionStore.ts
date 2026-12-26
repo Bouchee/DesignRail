@@ -27,6 +27,7 @@ import { z } from "zod";
 import { logger } from "../log";
 import { dataDir } from "../persistence";
 import type { AgentDefinition } from "./childDefinitions";
+import { type ExplorationBinding, explorationBindingSchema } from "./explorationTools";
 import {
 	assertHandoffGraphSnapshot,
 	HANDOFF_ROOT,
@@ -47,6 +48,7 @@ export type ApprovalRequest = Extract<ExtUiRequest, { kind: "confirm" | "select"
 	revision: number;
 	toolCallId: string;
 	policyFingerprint?: string | undefined;
+	workflowFingerprint?: string | undefined;
 };
 
 export interface StoredInput {
@@ -117,6 +119,7 @@ export interface SessionHandoffs {
 
 export interface SessionRecord {
 	version: 2;
+	exploration?: ExplorationBinding | undefined;
 	requirements?: RequirementsBinding | undefined;
 	scheme?: SchemeBinding | undefined;
 	selection?: SelectionBinding | undefined;
@@ -184,6 +187,7 @@ export interface SessionRecord {
 			value: boolean;
 			selection?: string | null | undefined;
 			policyFingerprint?: string | undefined;
+			workflowFingerprint?: string | undefined;
 			agentNode?: string | undefined;
 		}
 	>;
@@ -239,6 +243,7 @@ const transcriptSchema = z.discriminatedUnion("role", [
 			usage: usageSchema,
 			stopReason: z.enum(["stop", "length", "toolUse", "error", "aborted", "guardrail"]),
 			errorMessage: z.string().optional(),
+			workflowReview: z.literal(true).optional(),
 			planReview: z.custom((value) => value === undefined || isPlanReviewOutput(value)).optional(),
 			agent: z.string().min(1).optional(),
 			guardrail: z.string().min(1).optional(),
@@ -291,6 +296,7 @@ const completionSchema = z.union([
 ]);
 const approvalAnchorSchema = z.object({
 	policyFingerprint: z.string().optional(),
+	workflowFingerprint: z.string().optional(),
 	id: z.string(),
 	sessionId: idSchema,
 	runId: z.string(),
@@ -403,6 +409,7 @@ const independentDesignReviewSchema = z.looseObject({
 const recordSchema = z
 	.object({
 		version: z.literal(2),
+		exploration: explorationBindingSchema.optional(),
 		requirements: requirementsBindingSchema.optional(),
 		scheme: schemeBindingSchema.optional(),
 		selection: selectionBindingSchema.optional(),
@@ -562,6 +569,7 @@ const recordSchema = z
 				value: z.boolean(),
 				selection: z.string().nullable().optional(),
 				policyFingerprint: z.string().optional(),
+				workflowFingerprint: z.string().optional(),
 				agentNode: z.string().min(1).optional(),
 			}),
 		),

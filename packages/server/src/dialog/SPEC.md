@@ -27,7 +27,7 @@ The host's native directory picker, so the browser "Open project" gets a real OS
   drive-relative path and an emptied `/` would read as a cancel.
   **File-indirection:** when `THINKRAIL_PICK_DIR` names an existing *file*, its trimmed contents are
   **re-read per call**. Plain content is the returned path; `error:<message>` throws that deterministic
-  failure before native availability checks. One shared source, binary, or desktop e2e host can therefore
+  failure before native availability checks. One shared source or binary e2e host can therefore
   hand different folders or failures to different tests by rewriting the pointer (a directory value is
   returned as-is).
 - **Windows: the dialog must come up focused, in front of the browser.** The host is a background

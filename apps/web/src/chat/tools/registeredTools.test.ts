@@ -66,6 +66,56 @@ function renderTool(toolName: string, args: Record<string, unknown>, result: unk
 }
 
 describe("intentional bundled tool renderers", () => {
+	it("preserves committed requirements when a downstream step fails", () => {
+		const t = currentTranslator();
+		const partial = {
+			confirmation: "committed",
+			reason: "blocked",
+			delivery: { status: "failed" },
+		};
+		expect(renderTool("requirements_decide", {}, partial)).toContain(
+			t("chat.design.deliveryFailed"),
+		);
+		expect(
+			renderTool("scheme_impact", {}, { confirmation: "committed", impact: "failed" }),
+		).toContain(t("chat.design.impactFailed"));
+		expect(renderTool("scheme_save_direction", {}, { saved: false })).toContain(
+			t("chat.design.incomplete"),
+		);
+	});
+	it("never shows workflow arguments, diagnostics or raw states in receipts", () => {
+		for (const tool of [
+			"scheme_preview",
+			"scheme_save_direction",
+			"scheme_status",
+			"requirements_apply",
+			"selection_decide",
+		]) {
+			for (const status of ["done", "error", "running"] as const) {
+				const result = {
+					content: [
+						{
+							type: "text",
+							text: JSON.stringify({
+								mode: "formal",
+								session_id: "session-secret",
+								error: "internal_failure",
+							}),
+						},
+					],
+				};
+				const html = renderToStaticMarkup(
+					createElement(getToolRenderer(tool), {
+						...props(tool, { preview_digest: "sha256:private" }, result),
+						status,
+					}),
+				);
+				expect(html).toContain("design-receipt");
+				expect(html).not.toMatch(/session-secret|internal_failure|sha256:private|session_id/);
+			}
+		}
+	});
+
 	it("extracts paths only from each spec tool's known structured result fields", () => {
 		const cases: Array<[string, Record<string, unknown>, unknown, string[]]> = [
 			[

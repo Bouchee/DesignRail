@@ -3,10 +3,8 @@ import {
 	chordFromEvent,
 	formatChord,
 	isBrowserReservedChord,
-	isDesktopNativeChord,
 	isLockedPrimitive,
 	isPlainChord,
-	KEYBINDINGS,
 	parseChord,
 } from ".";
 
@@ -196,23 +194,6 @@ describe("chordFromEvent", () => {
 			expect(isBrowserReservedChord("Ctrl+Shift+Tab", platform)).toBe(true);
 		}
 	});
-});
-
-test("the desktop app's own chords are native on the OS that owns them, under either modifier name", () => {
-	for (const chord of ["Mod+KeyW", "Mod+KeyQ", "Mod+Comma", "Mod+F4", "Mod+Equal", "Mod+Minus"]) {
-		expect(isDesktopNativeChord(chord)).toBe(true);
-	}
-	expect(isDesktopNativeChord("Ctrl+KeyW")).toBe(true);
-	expect(isDesktopNativeChord("Mod+KeyH")).toBe(true);
-	expect(isDesktopNativeChord("Mod+Shift+KeyW")).toBe(false);
-	expect(isDesktopNativeChord("Mod+Alt+KeyW")).toBe(false);
-	expect(isDesktopNativeChord("Mod+Digit0")).toBe(false);
-	expect(isDesktopNativeChord("Mod+Shift+Space")).toBe(false);
-	expect(isDesktopNativeChord("not a chord")).toBe(false);
-	const matchable = Object.values(KEYBINDINGS).flatMap((chords) =>
-		chords.filter((chord) => !chord.displayOnly && isDesktopNativeChord(chord)),
-	);
-	expect(matchable).toEqual([]);
 });
 
 test("navigation primitives with no modifier or Shift alone are locked; a recorder refuses them", () => {

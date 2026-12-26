@@ -25,15 +25,14 @@ import {
 import { AuxiliaryRailActionButton, type AuxiliaryRailControlProps } from "./layout";
 import { hasLayer, MODAL_LAYER_SELECTOR } from "./shortcutLayers";
 import { shortcutSurfaceOf } from "./shortcutSurface";
-import { hasNativeShortcuts } from "./useAppShortcuts";
 
-function useShortcutRows(desktop: boolean): ShortcutRow[] {
+function useShortcutRows(): ShortcutRow[] {
 	const keybindings = useResolvedKeybindings();
 	const disabled = useAppStore((state) => state.disabledExtensions);
 	const extra = enabledWebExtensions(disabled).flatMap(({ shortcuts = [] }) =>
 		shortcuts.map((shortcut) => ({ ...shortcut, surface: "general" as const })),
 	);
-	return shortcutRows({ desktop, keybindings, extra });
+	return shortcutRows({ keybindings, extra });
 }
 
 const SCROLL_PAGES: ReadonlyMap<string, number> = new Map([
@@ -120,9 +119,8 @@ function ShortcutSection({
 
 function ShortcutsReference({ current }: { current: ShortcutSurface | null }) {
 	const t = useT();
-	const [desktop] = useState(hasNativeShortcuts);
-	const rows = useShortcutRows(desktop);
-	const keybindingList = useKeybindingList(desktop);
+	const rows = useShortcutRows();
+	const keybindingList = useKeybindingList();
 	const [query, setQuery] = useState("");
 	const list = useRef<HTMLDivElement>(null);
 	const currentSection = useRef<HTMLElement>(null);

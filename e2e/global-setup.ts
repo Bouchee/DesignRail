@@ -1,4 +1,11 @@
-import { chmodSync, copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { FullConfig } from "@playwright/test";
 import { removeTree } from "@thinkrail/shared/removeTree";
@@ -13,6 +20,7 @@ import {
 	E2E_HOME_DIR,
 	E2E_INSTALLED_FONTS,
 	E2E_PICK_DIR_POINTER,
+	E2E_WORKFLOW_WORKSPACES_PREFIX,
 } from "./fixtures/paths";
 import { seedFixtureRepo } from "./fixtures/repo";
 import {
@@ -26,7 +34,7 @@ import { seedSpeechFixture } from "./fixtures/speech";
 import { seedTemplateFixtures } from "./fixtures/templates";
 import { E2eWire } from "./fixtures/wire";
 
-export default async function globalSetup(config?: FullConfig): Promise<void> {
+export default async function globalSetup(config?: FullConfig) {
 	mkdirSync(E2E_DATA_DIR, { recursive: true });
 	// Playwright starts the host and its writer lock before global setup.
 	for (const name of readdirSync(E2E_DATA_DIR)) {
@@ -60,4 +68,7 @@ export default async function globalSetup(config?: FullConfig): Promise<void> {
 	} finally {
 		wire.close();
 	}
+	const workspaces = mkdtempSync(E2E_WORKFLOW_WORKSPACES_PREFIX);
+	process.env.THINKRAIL_E2E_WORKSPACES = workspaces;
+	return () => removeTree(workspaces);
 }

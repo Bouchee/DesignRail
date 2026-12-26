@@ -1,4 +1,3 @@
-import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../clientPreferences";
 import { STORAGE_PREFIX } from "../constants/branding";
 import { useAppStore } from "../store";
 import { getTransport } from "../transport";
@@ -41,31 +40,13 @@ function browserStore(httpBase: string): PreferenceStore {
 	};
 }
 
-function stableStore(adapter: StablePreferenceAdapter): PreferenceStore {
-	return {
-		read: (key) => {
-			try {
-				return adapter.getItem(key);
-			} catch {
-				return null;
-			}
-		},
-		write: (key, value) => {
-			try {
-				adapter.setItem(key, value);
-			} catch {}
-		},
-	};
-}
-
 let store: PreferenceStore | null = null;
 let learning: LearningSnapshot = EMPTY_LEARNING;
 let previewOpen = false;
 
 function preferenceStore(): PreferenceStore {
 	if (!store) {
-		const stable = getStablePreferenceAdapter();
-		store = stable ? stableStore(stable) : browserStore(getTransport().httpBase());
+		store = browserStore(getTransport().httpBase());
 	}
 	return store;
 }

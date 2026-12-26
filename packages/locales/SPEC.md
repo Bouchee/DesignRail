@@ -33,9 +33,7 @@ halves) renders through, so they cannot drift onto separate instances.
     `BUNDLED_LOCALES` rather than naming it, so a new bundled language changes only its catalog, the
     `TRANSLATIONS` entry, and the README's list.
   - `SYSTEM_LOCALE` (`"system"`), `canonicalLocale(tag)`, `languageName(tag)` (own-language name via
-    `Intl.DisplayNames`, first letter upper-cased), `DESKTOP_MENU_KEYS` and `DESKTOP_DIALOG_KEYS` — the keys the
-    desktop's native menu, error dialogs, and startup splash render, one list each for the desktop and the web that pushes
-    their translations.
+    `Intl.DisplayNames`, first letter upper-cased).
   - `localeTagFromFileName(name)` — `de.json` → `"de"`, canonicalized through `Intl.getCanonicalLocales`;
     `null` for a non-`.json`, dot-prefixed, or non-BCP-47 name.
   - `validateCatalog(raw)` — `{ ok: true, strings } | { ok: false, error: "not-object" }`. The value
@@ -97,7 +95,7 @@ so the files diff cleanly.
 - **Allowed deps:** none in the workspace; external `i18next`, `react-i18next` (`./react` only), `react`
   (peer).
 - **Consumers:** `apps/web`, `packages/ui`, `thinkrail-extensions/*/web` (both entries);
-  `packages/server` and `apps/desktop` (root only).
+  `packages/server` (root only).
 - **Forbidden:** wire types, transport, stores, file-system access (the host reads files), any
   knowledge of where local files live.
 

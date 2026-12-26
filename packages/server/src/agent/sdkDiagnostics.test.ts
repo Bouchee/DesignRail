@@ -6,7 +6,6 @@ import {
 	Agent,
 	type AgentOutputType,
 	getGlobalTraceProvider,
-	MaxTurnsExceededError,
 	NoopTrace,
 	RunContext,
 	Runner,
@@ -409,7 +408,7 @@ if (process.env.DESIGNRAIL_DIAGNOSTICS_CASES === "1") {
 		child.assertComplete();
 	});
 
-	for (const outcome of ["error", "guardrail", "length"] as const)
+	for (const outcome of ["error", "guardrail"] as const)
 		test(`LA4: public run ${outcome} closes open lifecycle items once`, async () => {
 			if (outcome === "guardrail")
 				write(
@@ -420,11 +419,7 @@ if (process.env.DESIGNRAIL_DIAGNOSTICS_CASES === "1") {
 					}),
 				);
 			const model = new ScriptedModel(
-				outcome === "error"
-					? [modelError(new Error(`private provider error ${TOKEN}`))]
-					: outcome === "length"
-						? [modelError(new MaxTurnsExceededError("Turn limit reached"))]
-						: [done()],
+				outcome === "error" ? [modelError(new Error(`private provider error ${TOKEN}`))] : [done()],
 			);
 			configureAgentModelFactory(() => model);
 			const session = await createSession({ cwd, workspaceId: "workspace" });

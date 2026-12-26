@@ -88,6 +88,7 @@ function ChatTurnViewImpl({
 	/** Live-resource deep link for this chat's latest turn divider only. */
 	stillRunning?: StillRunning | undefined;
 }) {
+	const t = useT();
 	switch (row.kind) {
 		case "user":
 			return (
@@ -148,10 +149,16 @@ function ChatTurnViewImpl({
 					<div
 						className={cn(
 							"tr-text-reading text-text-default",
+							row.workflowReview && "border-l-2 border-l-primary py-4 pl-12",
 							isFinalAnswer &&
 								"w-full min-w-0 pl-24 [&>div>*:last-child]:mb-0 [&_ol]:list-inside [&_ul]:list-inside [&_li>p:first-child]:inline",
 						)}
 					>
+						{row.workflowReview && (
+							<div data-testid="workflow-review" className="mb-8 tr-text-metadata text-text-muted">
+								{t("chat.design.snapshot")}
+							</div>
+						)}
 						{row.planReview ? (
 							<PlanReviewOutputBody value={row.planReview} />
 						) : (

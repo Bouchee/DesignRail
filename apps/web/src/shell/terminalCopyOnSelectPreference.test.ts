@@ -1,17 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
-import type { StablePreferenceAdapter } from "../clientPreferences";
 import { useAppStore } from "../store";
+import type { PreferenceStorage } from "./preferenceStorage";
 import { initTerminalCopyOnSelectPersistence } from "./terminalCopyOnSelectPreference";
 
 function memoryAdapter(initial: Record<string, string> = {}) {
 	const values = new Map(Object.entries(initial));
-	const adapter: StablePreferenceAdapter = {
-		getItem: (key) => values.get(key) ?? null,
-		setItem: (key, value) => {
+	const adapter: PreferenceStorage = {
+		read: (key) => values.get(key) ?? null,
+		write: (key, value) => {
 			values.set(key, value);
-		},
-		removeItem: (key) => {
-			values.delete(key);
 		},
 	};
 	return { adapter, values };

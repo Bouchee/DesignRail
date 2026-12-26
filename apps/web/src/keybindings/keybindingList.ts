@@ -8,7 +8,6 @@ import {
 	formatChord,
 	heldSignatures,
 	isBrowserReservedChord,
-	isDesktopNativeChord,
 	isLockedPrimitive,
 	isPlainChord,
 	parseChord,
@@ -80,7 +79,6 @@ export interface KeybindingList {
 }
 
 interface ListContext {
-	readonly desktop: boolean;
 	readonly keybindings: ResolvedKeybindings;
 	readonly extensions: readonly ExtensionShortcutSet[];
 }
@@ -135,13 +133,12 @@ function commandYields(
 function commandEntry(
 	command: ResolvedCommand,
 	{ fixed = [], shift = false, scope = command.scope, ...place }: EntryPlace,
-	{ desktop, keybindings }: ListContext,
+	{ keybindings }: ListContext,
 ): KeybindingEntry {
 	const { platform } = keybindings;
 	const reserved = ({ chord }: ResolvedCommand["chords"][number]) =>
 		isBrowserReservedChord(chord, platform);
-	const hideReserved =
-		!desktop && command.chords.some((chord) => chord.lostTo === null && !reserved(chord));
+	const hideReserved = command.chords.some((chord) => chord.lostTo === null && !reserved(chord));
 	return {
 		command: command.id,
 		...place,
@@ -237,11 +234,11 @@ function catalogEntries(
 }
 
 export function keybindingList(context: ListContext): KeybindingList {
-	const { desktop, keybindings, extensions } = context;
+	const { keybindings, extensions } = context;
 	const { platform } = keybindings;
 	const thinkrail = SHORTCUT_SURFACES.flatMap((surface) =>
 		SHORTCUT_CATALOG.filter((entry) => entry.surface === surface).flatMap((entry) =>
-			entry.desktop && !desktop ? [] : catalogEntries(entry, surface, context),
+			catalogEntries(entry, surface, context),
 		),
 	);
 	const fromExtensions = extensions.flatMap(({ extension, enabled, shortcuts }) => [
@@ -460,7 +457,7 @@ export function keybindingsFile(
 	};
 }
 
-export type ImportSkipReason = "locked" | "unknown" | "invalid" | "plain" | "primitive" | "desktop";
+export type ImportSkipReason = "locked" | "unknown" | "invalid" | "plain" | "primitive";
 
 export interface ImportChange {
 	readonly command: string;
@@ -541,7 +538,6 @@ function importTarget(
 			!command.defaults.some((own) => sameChords([own], [chord], apple))
 		)
 			return { kind: "skip", reason: "primitive" };
-		if (isDesktopNativeChord(chord)) return { kind: "skip", reason: "desktop" };
 		if (!parsed.some((other) => chordSignature(other, apple) === chordSignature(chord, apple))) {
 			parsed.push(chord);
 		}

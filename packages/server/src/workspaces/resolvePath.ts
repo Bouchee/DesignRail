@@ -2,7 +2,6 @@ import { realpath, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:path";
 import {
 	isWindowsDeviceName,
-	NATIVE_OPEN_FILE_LIMITS,
 	type Project,
 	type Workspace,
 	type WorkspacePathMatch,
@@ -103,7 +102,7 @@ interface WorkspacePathOwner extends Candidate {
 function validPath(path: string): boolean {
 	return (
 		typeof path === "string" &&
-		path.length <= NATIVE_OPEN_FILE_LIMITS.fileLength &&
+		path.length <= 4096 &&
 		!/\p{Cc}/u.test(path) &&
 		isAbsolute(path) &&
 		(process.platform !== "win32" ||

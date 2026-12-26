@@ -23,7 +23,13 @@ export {
 	seedResumeWorkspace,
 } from "./resume";
 export { appendRunRecord, type RunRecord } from "./runlog";
-export { driveTurn, openSeededSession, type TurnOptions, type WorkflowSession } from "./session";
+export {
+	allowOnce,
+	driveTurn,
+	openSeededSession,
+	type TurnOptions,
+	type WorkflowSession,
+} from "./session";
 export {
 	type Signal,
 	type SignalHit,
