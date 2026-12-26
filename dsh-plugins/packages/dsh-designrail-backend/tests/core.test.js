@@ -17,23 +17,20 @@ import {
 test("redactText hides bearer tokens, sk keys, kv secrets, and secret env vars", () => {
 	const secretEnv = { MY_API_TOKEN: "supersecretvalue12345" };
 	const out = redactText(
-		"Authorization: Bearer abc.def-123 api_key=xyz999 sk-1234567890abcdef supersecretvalue12345",
+		"operation 42: Authorization: Bearer abc.def-123 api_key=xyz999 sk-1234567890abcdef supersecretvalue12345",
 		secretEnv,
 	);
-	assert.doesNotMatch(out, /abc\.def-123/);
-	assert.doesNotMatch(out, /xyz999/);
-	assert.doesNotMatch(out, /sk-1234567890abcdef/);
-	assert.doesNotMatch(out, /supersecretvalue12345/);
-	assert.match(out, /\[REDACTED\]/);
+	assert.equal(
+		out,
+		"operation 42: Authorization: Bearer [REDACTED] api_key=[REDACTED] [REDACTED] [REDACTED]",
+	);
 });
 
 test("BoundedDiagnosticBuffer caps output at configured bytes and preserves tail", () => {
 	const buf = new BoundedDiagnosticBuffer(32);
 	buf.push("A".repeat(20));
 	buf.push("B".repeat(25));
-	const text = buf.text({});
-	assert.match(text, /\[truncated to last 32 bytes\]/);
-	assert.ok(text.endsWith("B".repeat(25)));
+	assert.equal(buf.text({}), `[truncated to last 32 bytes]\n${"A".repeat(7)}${"B".repeat(25)}`);
 	assert.equal(buf.bytes, 32);
 });
 

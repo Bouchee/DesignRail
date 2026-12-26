@@ -193,6 +193,7 @@ describe("buildSections", () => {
 		expect(after.slice(0, before.length)).toEqual(before);
 		expect(after.slice(before.length)).toEqual(["more:chats"]);
 		const crowded = rows([...shown, chat("five", "Fix refresh five"), selected, ...late]);
+		expect(crowded).toContain("more:chats");
 		expect(crowded.indexOf("more:chats")).toBeLessThan(crowded.indexOf(selected.id));
 	});
 

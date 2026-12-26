@@ -105,7 +105,9 @@ describe("visualize server half", () => {
 			"gantt\n title T\n dateFormat YYYY-MM-DD\n section S\n Task :a1, 2024-01-01, 3d",
 			"mindmap\n  root((r))\n    child",
 		]) {
-			await expect(loadTool().execute("id", { type: "diagram", mermaid })).resolves.toBeDefined();
+			const result = await loadTool().execute("id", { type: "diagram", mermaid });
+			expect(result.details).toMatchObject({ type: "diagram", mermaid });
+			expect(result.content[0]?.text).toContain(`\`\`\`mermaid\n${mermaid}\n\`\`\``);
 		}
 	});
 

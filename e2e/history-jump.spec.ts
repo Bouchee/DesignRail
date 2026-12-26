@@ -7,7 +7,11 @@ import {
 	worktreeRow,
 } from "./fixtures/app";
 import { readChatViewportCenterOffsets } from "./fixtures/chatScroll";
-import { seedExternalCwdSessions, seedWorkspaceSession } from "./fixtures/sessions";
+import {
+	seedExternalCwdSessions,
+	seedWorkspaceSession,
+	waitForIndexedSession,
+} from "./fixtures/sessions";
 
 test("selecting a same-workspace message hit opens the chat and flashes the matched row", async ({
 	page,
@@ -15,7 +19,7 @@ test("selecting a same-workspace message hit opens the chat and flashes the matc
 	await openFixtureProject(page);
 	const workspaceA = await createWorkspaceViaDialog(page);
 
-	seedWorkspaceSession(workspaceA.worktreePath, {
+	const session = seedWorkspaceSession(workspaceA.worktreePath, {
 		messages: [
 			{ role: "user", text: "audit the retry backoff", timestamp: 1_700_100_000_000 },
 			{
@@ -25,7 +29,7 @@ test("selecting a same-workspace message hit opens the chat and flashes the matc
 			},
 		],
 	});
-	await page.waitForTimeout(2_100);
+	await waitForIndexedSession(session);
 
 	await page.reload();
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
@@ -63,7 +67,7 @@ for (const order of ["oldest-first", "newest-first"] as const) {
 		await openFixtureProject(page);
 		const workspace = await createWorkspaceViaDialog(page);
 		await selectMessageOrder(page, order);
-		seedWorkspaceSession(workspace.worktreePath, {
+		const session = seedWorkspaceSession(workspace.worktreePath, {
 			name: `${order} tall strict-mode jump`,
 			messages: Array.from({ length: 50 }, (_, index) => [
 				{
@@ -81,7 +85,7 @@ for (const order of ["oldest-first", "newest-first"] as const) {
 				},
 			]).flat(),
 		});
-		await page.waitForTimeout(2_100);
+		await waitForIndexedSession(session);
 		await page.reload();
 		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 		await page.getByTestId("chat-input").press("Control+r");
@@ -115,7 +119,7 @@ test("selecting a cross-workspace message hit switches the active workspace and 
 }) => {
 	await openFixtureProject(page);
 	const workspaceA = await createWorkspaceViaDialog(page);
-	seedWorkspaceSession(workspaceA.worktreePath, {
+	const session = seedWorkspaceSession(workspaceA.worktreePath, {
 		messages: [
 			{ role: "user", text: "review the changelog draft", timestamp: 1_700_200_000_000 },
 			{
@@ -125,7 +129,7 @@ test("selecting a cross-workspace message hit switches the active workspace and 
 			},
 		],
 	});
-	await page.waitForTimeout(2_100);
+	await waitForIndexedSession(session);
 
 	const workspaceB = await createWorkspaceViaDialog(page);
 	await expect(worktreeRow(page, workspaceB.name)).toHaveAttribute("data-active", "true");
@@ -162,8 +166,8 @@ test("an unmapped message hit is a no-op — the overlay stays open and the acti
 	await openFixtureProject(page);
 	const quiet = await createWorkspaceViaDialog(page);
 	const current = await createWorkspaceViaDialog(page);
-	seedExternalCwdSessions();
-	await page.waitForTimeout(2_100);
+	const session = seedExternalCwdSessions();
+	await waitForIndexedSession(session);
 
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 
@@ -195,7 +199,7 @@ test("searching a prompt's own words that an assistant reply also echoes shows o
 }) => {
 	await openFixtureProject(page);
 	const workspaceA = await createWorkspaceViaDialog(page);
-	seedWorkspaceSession(workspaceA.worktreePath, {
+	const session = seedWorkspaceSession(workspaceA.worktreePath, {
 		messages: [
 			{ role: "user", text: "refactor the auth middleware", timestamp: 1_700_700_000_000 },
 			{
@@ -205,7 +209,7 @@ test("searching a prompt's own words that an assistant reply also echoes shows o
 			},
 		],
 	});
-	await page.waitForTimeout(2_100);
+	await waitForIndexedSession(session);
 
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 
@@ -235,7 +239,7 @@ test("Shift+Enter on the selected prompt row jumps to the chat and flashes the m
 }) => {
 	await openFixtureProject(page);
 	const workspaceA = await createWorkspaceViaDialog(page);
-	seedWorkspaceSession(workspaceA.worktreePath, {
+	const session = seedWorkspaceSession(workspaceA.worktreePath, {
 		messages: [
 			{
 				role: "user",
@@ -249,7 +253,7 @@ test("Shift+Enter on the selected prompt row jumps to the chat and flashes the m
 			},
 		],
 	});
-	await page.waitForTimeout(2_100);
+	await waitForIndexedSession(session);
 
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
@@ -282,8 +286,8 @@ test("an unmapped prompt hit shows no jump icon, and Shift+Enter on it is a no-o
 	await openFixtureProject(page);
 	const quiet = await createWorkspaceViaDialog(page);
 	const current = await createWorkspaceViaDialog(page);
-	seedExternalCwdSessions();
-	await page.waitForTimeout(2_100);
+	const session = seedExternalCwdSessions();
+	await waitForIndexedSession(session);
 
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 

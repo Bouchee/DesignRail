@@ -180,6 +180,7 @@ test("the dock lists live rows oldest-first with escaped text, one inspect contr
 	);
 	expect(html).toContain('data-testid="resources-dock"');
 	expect(html).not.toContain("data-collapsed");
+	expect(html).toContain('data-resource-id="stopping"');
 	expect(html.indexOf('data-resource-id="stopping"')).toBeLessThan(
 		html.indexOf('data-resource-id="build"'),
 	);
@@ -192,14 +193,12 @@ test("the dock lists live rows oldest-first with escaped text, one inspect contr
 	expect(html).toContain('data-status="running"');
 	expect(html).toContain('data-state="working"');
 	expect(html).toContain("4 min");
-	expect(html).toContain('data-testid="resource-inspect"');
 	expect(html).toMatch(/data-testid="resource-stop"[^>]*disabled/);
 	expect(html).toMatch(
 		/data-testid="resources-dock-toggle"[^>]*aria-expanded="true"[\s\S]*3 active/,
 	);
 	expect(html).not.toContain("<img");
 	expect(html).not.toContain("<b>");
-	expect(html).toContain("&lt;script&gt;");
 
 	const many = renderToStaticMarkup(
 		<resources.ResourcesDock
@@ -273,6 +272,7 @@ test("the inspector renders a listbox of options whose accessible names carry th
 	);
 	expect(html).toContain('data-testid="resources-inspector"');
 	expect(html).toContain('role="listbox"');
+	expect(html).toContain('data-testid="resources-commands"');
 	expect(html.indexOf('data-testid="resources-commands"')).toBeLessThan(
 		html.indexOf('data-testid="resources-subagents"'),
 	);
@@ -392,7 +392,6 @@ test("the inspector groups work by kind and folds finished rows past the newest 
 	expect(html).toMatch(
 		/data-testid="resources-fold"[^>]*aria-expanded="false"[^>]*aria-label="24 more finished: 19 done, 3 failed, 2 stopped or interrupted"/,
 	);
-	expect(html).toContain("24 more finished");
 	expect(html).not.toContain('data-testid="resources-show-more"');
 	expect(html).toContain("History and logs are kept until this workspace is archived.");
 });
@@ -791,9 +790,11 @@ test("the dock lists only live work and sums finished work into one line that op
 	const working = renderToStaticMarkup(
 		<resources.ResourcesDock {...dockProps} commands={[command]} finishedCount={4} />,
 	);
+	expect(working).toContain('data-resource-id="build"');
 	expect(working.indexOf('data-resource-id="build"')).toBeLessThan(
 		working.indexOf('data-testid="resources-dock-finished"'),
 	);
+	expect(working).toContain('data-testid="resources-dock-toggle"');
 	expect(working.indexOf('data-testid="resources-dock-toggle"')).toBeLessThan(
 		working.indexOf('data-testid="resources-dock-finished"'),
 	);

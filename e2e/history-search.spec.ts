@@ -12,7 +12,11 @@ import {
 	visibleTerminalScreen,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
-import { seedExternalCwdSessions, seedWorkspaceSession } from "./fixtures/sessions";
+import {
+	seedExternalCwdSessions,
+	seedWorkspaceSession,
+	waitForIndexedSession,
+} from "./fixtures/sessions";
 
 type SeededMessages = Parameters<typeof seedWorkspaceSession>[1]["messages"];
 
@@ -124,6 +128,13 @@ test("Ctrl+R opens history recall, cycles scope to all, zooms to messages, inser
 	await expect(scopeBadge).toContainText("All");
 	await expect(promptItems.filter({ hasText: "fix the flaky watcher test" })).toBeVisible();
 	await expect(page.getByTestId("history-counts")).toHaveText("1/1");
+
+	for (const key of ["Enter", "Escape"]) {
+		await query.dispatchEvent("keydown", { key, isComposing: true });
+		await expect(query).toBeFocused();
+		await expect(query).toHaveValue("fix");
+		await expect(input).toHaveValue("");
+	}
 
 	await query.press("Tab");
 	await expect(overlay).toHaveAttribute("data-stage", "zoomed");
@@ -380,14 +391,14 @@ test("ArrowDown repeatedly scrolls the keyboard-selected row into view inside th
 }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	seedWorkspaceSession(workspace.worktreePath, {
+	const session = seedWorkspaceSession(workspace.worktreePath, {
 		messages: Array.from({ length: 30 }, (_, i) => ({
 			role: "user" as const,
 			text: `prompt number ${String(i).padStart(2, "0")}`,
 			timestamp: 1_700_600_000_000 + i * 1_000,
 		})),
 	});
-	await page.waitForTimeout(2_100);
+	await waitForIndexedSession(session);
 
 	const input = page.getByTestId("chat-input");
 	await expect(input).toBeVisible();
@@ -427,13 +438,13 @@ test("the zoomed stage's preview pane shows the selected item's full text, inclu
 		"Root cause found: the zephyr9000 rollback trigger misfired under load and needs a guard added.",
 	].join("\n");
 	expect(longPrompt.length).toBeGreaterThan(200);
-	seedWorkspaceSession(workspace.worktreePath, {
+	const session = seedWorkspaceSession(workspace.worktreePath, {
 		messages: [
 			{ role: "user", text: longPrompt, timestamp: 1_700_900_000_000 },
 			{ role: "user", text: "a shorter unrelated prompt", timestamp: 1_700_900_001_000 },
 		],
 	});
-	await page.waitForTimeout(2_100);
+	await waitForIndexedSession(session);
 
 	const input = page.getByTestId("chat-input");
 	await expect(input).toBeVisible();
@@ -474,7 +485,7 @@ test("at a narrow (~390px) viewport, the zoomed stage's preview pane stacks belo
 }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	seedWorkspaceSession(workspace.worktreePath, {
+	const session = seedWorkspaceSession(workspace.worktreePath, {
 		messages: [
 			{
 				role: "user",
@@ -483,7 +494,7 @@ test("at a narrow (~390px) viewport, the zoomed stage's preview pane stacks belo
 			},
 		],
 	});
-	await page.waitForTimeout(2_100);
+	await waitForIndexedSession(session);
 
 	const input = page.getByTestId("chat-input");
 	await expect(input).toBeVisible();
@@ -524,8 +535,8 @@ test("the scope badge opens a picker that selects a scope directly without distu
 			{ role: "user", text: "beta prompt for the scope picker test", timestamp: 1_701_100_001_000 },
 		],
 	});
-	seedExternalCwdSessions();
-	await page.waitForTimeout(2_100);
+	const session = seedExternalCwdSessions();
+	await waitForIndexedSession(session);
 
 	const input = page.getByTestId("chat-input");
 	await expect(input).toBeVisible();

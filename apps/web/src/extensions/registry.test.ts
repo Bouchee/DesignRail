@@ -90,9 +90,9 @@ test("hint mode is a web-only extension: no tool renderers, a global overlay, ti
 });
 
 test("the switch decides which global contributions mount; tool renderers stay regardless", () => {
+	registerWebExtensions();
 	expect(enabledWebExtensions([])).toEqual([visualize, askUserQuestion, hintMode]);
 	expect(enabledWebExtensions(["hint-mode", "visualize"])).toEqual([askUserQuestion]);
-	registerWebExtensions();
 	expect(getToolRenderer("visualize")).toBe(visualize.toolRenderers.visualize.renderer);
 });
 

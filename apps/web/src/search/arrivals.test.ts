@@ -218,6 +218,7 @@ describe("selection stability across host replies", () => {
 		const names = ["a-refresh.ts", "b-refresh.ts"];
 		const first = land([files("ready", MATCH_TIER.substring, names), messages(["Refresh early"])]);
 		const selected = "file:p1:w1:b-refresh.ts";
+		expect(first).toContain("transcript:s0:Refresh early");
 		expect(first.indexOf("transcript:s0:Refresh early")).toBeLessThan(first.indexOf(selected));
 
 		const second = land([

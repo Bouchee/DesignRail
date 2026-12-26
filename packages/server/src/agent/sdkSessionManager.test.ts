@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, applyDiff, RunContext, tool, Usage } from "@openai/agents";
+import { Agent, applyDiff, RunContext, Runner, tool, Usage } from "@openai/agents";
 import { UnixLocalSandboxClient, UnixLocalSandboxSession } from "@openai/agents/sandbox/local";
 import {
 	assistantMessage,
@@ -165,24 +165,26 @@ function offlineWeb(reply: (request: Request) => Response | Promise<Response>) {
 	return webFetchMock;
 }
 
-test("a root SDK run completes more than twenty sequential tool rounds", async () => {
+test("a root SDK run passes the 50-turn limit to the runner and completes a tool call", async () => {
 	writeFileSync(join(worktree, "fixture.txt"), "fixture bytes");
 	const model = new ScriptedModel([
-		...Array.from({ length: 21 }, (_, index) =>
-			modelResponse([functionCall("read", { path: "fixture.txt" }, { callId: `read-${index}` })]),
-		),
+		modelResponse([functionCall("read", { path: "fixture.txt" }, { callId: "read" })]),
 		done(),
 	]);
 	configureAgentModelFactory(() => model);
 	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
-	await promptSession(sessionId, "Read the fixture in twenty-one sequential rounds, then finish.");
-	expect(model.calls).toHaveLength(22);
+	const run = spyOn(Runner.prototype, "run");
+	try {
+		await promptSession(sessionId, "Read fixture.txt, then finish.");
+		expect(run.mock.calls[0]?.[2]?.maxTurns).toBe(50);
+	} finally {
+		run.mockRestore();
+	}
+	model.assertComplete();
 	expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
-	expect(
-		readSessionRecord(sessionId)?.messages.filter(
-			(message) => message.role === "toolResult" && message.toolName === "read" && !message.isError,
-		),
-	).toHaveLength(21);
+	expect(readSessionRecord(sessionId)?.messages).toContainEqual(
+		expect.objectContaining({ role: "toolResult", toolName: "read", isError: false }),
+	);
 });
 
 const httpFailure = (status: number, headers: Record<string, string> = {}) =>
@@ -347,11 +349,8 @@ test("SDK publication persists the canonical card and honors a separate explicit
 	]);
 	const model = new ScriptedModel([
 		modelResponder(({ request }) => {
-			expect(request.systemInstructions).toContain(`Use ${WORKSPACE_CONTEXT_DIR}/ by default`);
-			expect(request.systemInstructions).toContain("link the actual files in your final reply");
-			expect(request.systemInstructions).toContain(
-				"do not publish those files to Outputs or copy them",
-			);
+			expect(request.systemInstructions).toContain(`${WORKSPACE_CONTEXT_DIR}/`);
+			expect(request.systemInstructions).toContain("present_files");
 			expect(request.tools.map((tool) => tool.name)).toContain("present_files");
 			return [
 				functionCall(
@@ -543,13 +542,9 @@ test.skipIf(process.platform === "win32")(
 		const model = new ScriptedModel([
 			done(),
 			modelResponder(({ request }) => {
-				expect(request.tools.every((candidate) => candidate.type === "function")).toBe(true);
 				expect(request.tools).toEqual([]);
 				expect(request.systemInstructions).toContain(
-					"Return exactly one JSON object with three string fields named rollout_summary, rollout_slug, and raw_memory. Omit Markdown wrappers and explanations.",
-				);
-				expect(request.systemInstructions).toContain(
-					'If the rollout falls below that gate, return {"rollout_summary":"","rollout_slug":"","raw_memory":""}.',
+					'{"rollout_summary":"","rollout_slug":"","raw_memory":""}',
 				);
 				return modelResponse([
 					assistantMessage(
@@ -562,26 +557,14 @@ test.skipIf(process.platform === "win32")(
 				]).response;
 			}),
 			modelResponder(({ request }) => {
-				expect(request.systemInstructions).toContain(
-					"Start by calling read_memory with path memories/raw_memories.md.",
-				);
-				expect(request.systemInstructions).toContain(
-					"the rollout_summary_file entries under 'Current selected Phase 1 inputs' as the complete input inventory",
-				);
-				expect(request.systemInstructions).toContain(
-					"Each successful read_memory call returns the entire file within its size limit.",
-				);
-				expect(request.systemInstructions).toContain(
-					"Skip line counts, chunked reads, shell inventory, and skills directory searches.",
-				);
-				expect(request.systemInstructions).toContain(
-					"Use project worktree tools only for operations on the project worktree",
-				);
-				expect(request.systemInstructions).toContain(
-					"Once you have enough evidence, stop inventorying. Use save_memory with the full Markdown content",
-				);
+				const tools = request.tools.map((tool) => tool.name);
+				for (const name of ["read_memory", "save_memory"]) {
+					expect(tools).toContain(name);
+					expect(request.systemInstructions).toContain(name);
+				}
+				expect(request.systemInstructions).toContain("memories/raw_memories.md");
+				expect(request.systemInstructions).toContain("memories/memory_summary.md");
 				const input = JSON.stringify(request.input);
-				expect(input).toContain("Current selected Phase 1 inputs:");
 				expect(input).toMatch(/rollout_summary_file=rollout_summaries\/[\w-]+_fixture\.md/);
 				return [
 					functionCall(

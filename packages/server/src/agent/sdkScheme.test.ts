@@ -166,29 +166,24 @@ async function turn(sessionId: string, text: string, ...script: ScriptedModelInp
 	return record;
 }
 
-test("scheme authority accepts explicit approved user phrases and separates decisions from export", () => {
-	for (const entry of [
-		[start, "start"],
-		["按已确认的需求生成概念方案", "start"],
-		["请基于当前已确认的需求基线，生成一个正式概念方案。", "start"],
-		["请按新版需求基线修订当前方案：重新评估边界。", "revise"],
-		["请再展示当前待审阅的方案及来源。", "redisplay"],
-		["请继续方案生成：先补功能。", "continue"],
-		["Please continue the current scheme generation: use the staged fields.", "continue"],
-		["不要继续方案生成：先补功能。", undefined],
-		["请继续方案生成吗？", undefined],
-		["请继续方案生成：先补功能吗？", undefined],
-		["请继续方案生成并导出", undefined],
-		["请继续方案生成：先补功能，然后导出。", "continue"],
-		[accept, "review"],
-		["请重试当前方案的独立评审。", "retry_review"],
-		[exportRequest, "export"],
-		["请只说明当前方案进度。", undefined],
-		["不要确认当前方案用于审阅", undefined],
-		["确认旧方案用于审阅", undefined],
-		["确认当前展示的方案并导出", undefined],
+test("scheme decisions distinguish start, review and export from ambiguous requests", () => {
+	expect(schemeUserIntent(start)).toBe("start");
+	expect(schemeUserIntent(accept)).toBe("review");
+	expect(schemeUserIntent(exportRequest)).toBe("export");
+	for (const message of [
+		"不要继续方案生成：先补功能。",
+		"请继续方案生成吗？",
+		"请继续方案生成：先补功能吗？",
+		"请继续方案生成并导出",
+		"请只说明当前方案进度。",
+		"不要确认当前方案用于审阅",
+		"确认旧方案用于审阅",
+		"确认当前展示的方案并导出",
 	])
-		expect(schemeUserIntent(entry[0] ?? "")).toBe(entry[1]);
+		expect(schemeUserIntent(message)).toBeUndefined();
+});
+
+test("candidate count excludes quantities in design details", () => {
 	expect(requestedCandidateCount("请生成正式概念方案：把手生成３个加强筋")).toBeUndefined();
 	expect(requestedCandidateCount("请生成２个正式概念方案。")).toBe(2);
 });
@@ -478,13 +473,20 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			expect(JSON.stringify(visible)).toContain(text);
 		const pointer = join(cwd, ".generation", actual.session_id, "current.json");
 		const frozen = readFileSync(pointer);
-		await turn(
+		const foreignReview = await turn(
 			foreign,
 			accept,
 			call("scheme_review", { presentation_digest: shown.presentation_digest }),
 			reply("No access"),
 		);
-		await turn(owner, exportRequest, call("scheme_export"), reply("No committed review"));
+		expect(toolError(foreignReview, "scheme_review")).toContain("No formal scheme");
+		const premature = await turn(
+			owner,
+			exportRequest,
+			call("scheme_export"),
+			reply("No committed review"),
+		);
+		expect(toolError(premature, "scheme_export")).toContain("committed current review");
 		const progress = await turn(
 			owner,
 			"请只说明当前方案进度。",
@@ -542,12 +544,13 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 			unknowns: previous.unknowns,
 		});
 		const revisedPointer = readFileSync(pointer);
-		await turn(
+		const staleReview = await turn(
 			owner,
 			accept,
 			call("scheme_review", { presentation_digest: shown.presentation_digest }),
 			reply("Outdated review"),
 		);
+		expect(toolError(staleReview, "scheme_review")).toContain("current displayed scheme");
 		expect(readFileSync(pointer)).toEqual(revisedPointer);
 		await turn(owner, "请再展示当前待审阅的方案及来源。", call("scheme_status"));
 		expect(readFileSync(pointer)).toEqual(revisedPointer);
@@ -570,6 +573,8 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 		const reviewed = independent
 			? await turn(owner, accept, submit)
 			: await turn(owner, accept, submit, call("scheme_export"), reply("Review saved"));
+		if (!independent)
+			expect(toolError(reviewed, "scheme_export")).toContain("explicit scheme export");
 		const pair = output(reviewed.history, "scheme_review").pair;
 		expect(pair.receipt.committed).toBe(true);
 		expect(pair.document.confirmation).toMatchObject({

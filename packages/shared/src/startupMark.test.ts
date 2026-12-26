@@ -1,10 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-	printStartupMark,
-	renderStartupMark,
-	type StartupMarkOutput,
-	shouldPrintStartupMark,
-} from "./startupMark";
+import { printStartupMark, renderStartupMark, type StartupMarkOutput } from "./startupMark";
 
 const HOST_READY = {
 	status: "host ready",
@@ -82,12 +77,6 @@ test("ANSI styling preserves the exact visible composition", () => {
 	expect(stripAnsi(colored)).toBe(plain);
 });
 
-test("the output gate is interactive-only", () => {
-	expect(shouldPrintStartupMark({ isTTY: true })).toBe(true);
-	expect(shouldPrintStartupMark({ isTTY: false })).toBe(false);
-	expect(shouldPrintStartupMark({})).toBe(false);
-});
-
 test("print writes once and respects NO_COLOR and TERM=dumb", () => {
 	for (const environment of [{ NO_COLOR: "" }, { TERM: "dumb" }]) {
 		const writes: string[] = [];
@@ -105,16 +94,11 @@ test("print writes once and respects NO_COLOR and TERM=dumb", () => {
 	}
 });
 
-test("print omits the mark from redirected output", () => {
+test("print omits the mark when the output is not a TTY", () => {
 	const writes: string[] = [];
-	const output: StartupMarkOutput = {
-		isTTY: false,
-		columns: 80,
-		write(chunk) {
-			writes.push(chunk);
-		},
-	};
-
-	expect(printStartupMark(HOST_READY, output, {})).toBe(false);
+	for (const properties of [{ isTTY: false }, {}]) {
+		const output = { ...properties, write: (chunk: string) => writes.push(chunk) };
+		expect(printStartupMark(HOST_READY, output, {})).toBe(false);
+	}
 	expect(writes).toEqual([]);
 });

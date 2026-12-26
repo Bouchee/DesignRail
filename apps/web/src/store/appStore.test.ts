@@ -4976,8 +4976,6 @@ test("skills badge: a skill-dir change flags the loaded session; reload clears i
 	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
 	expect(isStale("ws1", "a")).toBe(true);
 
-	expect(isStale("ws1", "a")).toBe(true);
-
 	s().markSkillsSynced("a", selectWorkspaceTick(s(), "ws1"));
 	expect(isStale("ws1", "a")).toBe(false);
 

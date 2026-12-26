@@ -14,7 +14,7 @@ import {
 } from "./fixtures/chatScroll";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
-import { seedWorkspaceSession } from "./fixtures/sessions";
+import { seedWorkspaceSession, waitForIndexedSession } from "./fixtures/sessions";
 import { interceptAppWire, textStreamReplay } from "./fixtures/streamReplay";
 
 const BASE_TS = 1_701_300_000_000;
@@ -658,7 +658,7 @@ test("a history jump focuses the message it revealed", async ({ page }) => {
 	await openFixtureProject(page);
 	const session = seedTallChat("keyboard jump", 5);
 	try {
-		await page.waitForTimeout(2_100);
+		await waitForIndexedSession(session);
 		await page.reload();
 		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
 		await enterDefaultWorkspace(page);

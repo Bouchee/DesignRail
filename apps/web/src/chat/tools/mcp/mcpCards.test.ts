@@ -153,6 +153,7 @@ describe("MCP card", () => {
 		);
 		expect(html.match(/<img /g)).toHaveLength(1);
 		expect(html.match(/data-testid="tool-result-image-thumbnail"/g)).toHaveLength(1);
+		expect(html).toContain('data-testid="tool-mcp"');
 		expect(html.indexOf('data-testid="tool-mcp"')).toBeLessThan(
 			html.indexOf('data-testid="tool-result-images"'),
 		);

@@ -11,8 +11,7 @@ describe("mermaidFence", () => {
 
 	test("puts the title as a heading before the fence", () => {
 		const out = mermaidFence("Flow", "graph LR; A-->B");
-		expect(out).toContain("Flow");
-		expect(out.indexOf("Flow")).toBeLessThan(out.indexOf("```mermaid"));
+		expect(out).toStartWith("### Flow\n\n```mermaid\n");
 	});
 
 	test("trims surrounding whitespace from the source", () => {
@@ -35,9 +34,9 @@ describe("comparisonMarkdown", () => {
 
 	test("marks only the recommended option", () => {
 		const out = comparisonMarkdown(undefined, options);
-		const marker = "✅ Recommended";
-		expect(out.split(marker).length - 1).toBe(1);
-		expect(out.indexOf(marker)).toBeGreaterThan(out.indexOf("Option A"));
+		expect(out.split("\n").filter((line) => line.includes("✅ Recommended"))).toEqual([
+			"### Option B — ✅ Recommended",
+		]);
 	});
 
 	test("lists pros and cons as bullets", () => {
@@ -55,8 +54,7 @@ describe("comparisonMarkdown", () => {
 
 	test("puts the title as a heading before the first option", () => {
 		const out = comparisonMarkdown("Choices", options);
-		expect(out).toContain("Choices");
-		expect(out.indexOf("Choices")).toBeLessThan(out.indexOf("Option A"));
+		expect(out).toStartWith("## Choices\n\n### Option A\n");
 	});
 });
 

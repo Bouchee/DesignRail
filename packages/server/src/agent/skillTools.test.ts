@@ -81,9 +81,7 @@ test("workspace instructions preserve ancestor order and reject symbolic links a
 	writeFileSync(join(root, "AGENTS.md"), "Parent rules");
 	writeFileSync(join(options.cwd, "AGENTS.md"), "Workspace rules");
 	const instructions = workspaceInstructions(options.cwd);
-	expect(instructions.indexOf("Parent rules")).toBeLessThan(
-		instructions.indexOf("Workspace rules"),
-	);
+	expect(instructions).toMatch(/Parent rules[\s\S]*Workspace rules/);
 	rmSync(join(options.cwd, "AGENTS.md"));
 	symlinkSync(join(root, "AGENTS.md"), join(options.cwd, "AGENTS.md"));
 	expect(() => workspaceInstructions(options.cwd)).toThrow("symbolic links");

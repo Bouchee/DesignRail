@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createTcpServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -272,6 +272,31 @@ test("a bind failure releases ownership before the next startup", async () => {
 		);
 	}
 });
+
+test("a current socket subscribes to every broadcast channel at open", async () => {
+	using serve = spyOn(Bun, "serve");
+	const host = await boot({
+		port: 0,
+		host: "localhost",
+		portMode: "exact",
+		hostUpdate: { intervalMs: 60_000, check: async () => null, run: async () => {} },
+	});
+	const result = serve.mock.results.at(-1);
+	if (result?.type !== "return") throw new Error("Missing host server");
+	const collector = await collectSocket(host.port, "subscriptions");
+	await collector.waitForFrame((frame) => frame.channel === WS_CHANNELS.serverWelcome);
+	const direct = new Set<string>([
+		WS_CHANNELS.serverWelcome,
+		WS_CHANNELS.terminalData,
+		WS_CHANNELS.terminalExit,
+		WS_CHANNELS.terminalDetached,
+		WS_CHANNELS.searchTextResults,
+	]);
+	for (const channel of Object.values(WS_CHANNELS)) {
+		expect(result.value.subscriberCount(channel), channel).toBe(direct.has(channel) ? 0 : 1);
+	}
+});
+
 test("welcome omits closed projects whose folders are gone", async () => {
 	const dir = process.env.THINKRAIL_DATA_DIR;
 	if (!dir) throw new Error("missing fixture data directory");

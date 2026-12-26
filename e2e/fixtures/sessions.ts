@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { expect } from "@playwright/test";
 import type { SessionState, Workspace } from "@thinkrail/contracts";
 import { sessionDirFor, writeFixtureSession } from "@thinkrail/server/history-test-fixtures";
 import { E2E_DATA_DIR } from "./paths";
+import { E2eWire } from "./wire";
 
 export const E2E_EXTERNAL_CWD = "/tmp/thinkrail-e2e-external";
 
@@ -38,11 +40,28 @@ export function pendingToolFixtureState(toolCallId: string): SessionState {
 	};
 }
 
-export function seedExternalCwdSessions(dataDirectory: string = E2E_DATA_DIR): void {
+export async function waitForIndexedSession({ id }: { id: string }): Promise<void> {
+	const wire = await E2eWire.connect();
+	try {
+		await expect
+			.poll(async () => {
+				const result = await wire.request("history.search", {
+					query: "",
+					scope: { kind: "chat", sessionId: id },
+					limit: 1,
+				});
+				return result.prompts[0]?.sessionId;
+			})
+			.toBe(id);
+	} finally {
+		wire.close();
+	}
+}
+
+export function seedExternalCwdSessions(dataDirectory: string = E2E_DATA_DIR) {
 	const dir = sessionDirFor(dataDirectory);
 
-	writeFixtureSession(dir, {
-		id: "e2e-fixture-deploy-docs",
+	const docs = writeFixtureSession(dir, {
 		cwd: E2E_EXTERNAL_CWD,
 		messages: [
 			{ role: "user", text: "deploy the docs site", timestamp: BASE_TS },
@@ -65,6 +84,7 @@ export function seedExternalCwdSessions(dataDirectory: string = E2E_DATA_DIR): v
 		cwd: E2E_EXTERNAL_CWD,
 		messages: [{ role: "user", text: "update dependency pins", timestamp: BASE_TS + 10_000 }],
 	});
+	return docs;
 }
 
 export function seedWorkspaceSession(

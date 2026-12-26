@@ -207,7 +207,7 @@ describe("outputRecorder", () => {
 			recorder.restore("previous run\r\n");
 			recorder.push("this run\r\n");
 			const text = body(recorder.snapshot());
-			expect(text.indexOf("previous run")).toBeLessThan(text.indexOf("this run"));
+			expect(text).toBe("previous run\r\nthis run\r\n");
 		});
 
 		test("keeps mode sequences out of the body rather than copying a snapshot verbatim", () => {

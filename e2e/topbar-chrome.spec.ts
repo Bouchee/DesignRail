@@ -47,6 +47,11 @@ async function expectUsableHeader(
 	await expect(header).toHaveCSS("height", "40px");
 	await expect(header).toHaveCSS("-webkit-app-region", dragRegion);
 	await expect(actions).toHaveCSS("-webkit-app-region", "no-drag");
+	await expect(
+		header.locator(
+			'button:not([data-testid="topbar-actions"] *, [data-testid="scope-context"] *, [data-testid="window-controls"] *)',
+		),
+	).toHaveCount(0);
 	const headerBox = await bounds(header);
 	const actionsBox = await bounds(actions);
 	const logoBox = await bounds(page.getByTestId("brand-logo"));

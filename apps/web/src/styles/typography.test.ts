@@ -400,6 +400,7 @@ describe("generated CSS", () => {
 	it("emits the semantic classes inside @layer components, so utilities can override them", () => {
 		const layerStart = GENERATED.indexOf("@layer components {");
 		expect(layerStart, "the semantic classes must be layered").toBeGreaterThan(-1);
+		expect(GENERATED).toContain(":root {");
 		expect(GENERATED.indexOf(":root {")).toBeLessThan(layerStart);
 		for (const { group, name, prose } of allStyles(typography)) {
 			if (prose) continue;

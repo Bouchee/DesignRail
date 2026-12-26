@@ -6,6 +6,7 @@ import {
 	Agent,
 	type AgentOutputType,
 	getGlobalTraceProvider,
+	MaxTurnsExceededError,
 	NoopTrace,
 	RunContext,
 	Runner,
@@ -418,14 +419,11 @@ if (process.env.DESIGNRAIL_DIAGNOSTICS_CASES === "1") {
 						rules: [{ name: "deny", stages: ["userInput"], literal: "deny" }],
 					}),
 				);
-			write(join(cwd, "fixture.txt"), "fixture");
 			const model = new ScriptedModel(
 				outcome === "error"
 					? [modelError(new Error(`private provider error ${TOKEN}`))]
 					: outcome === "length"
-						? Array.from({ length: 51 }, (_, i) =>
-								call("read", { path: "fixture.txt" }, `read-${i}`),
-							)
+						? [modelError(new MaxTurnsExceededError("Turn limit reached"))]
 						: [done()],
 			);
 			configureAgentModelFactory(() => model);

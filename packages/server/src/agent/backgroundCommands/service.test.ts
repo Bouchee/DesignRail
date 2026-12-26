@@ -182,9 +182,9 @@ test("streaming snapshots are non-consuming UTF-8-safe bounded tails, not byte c
 	for (let offset = 0; offset < bytes.length; offset += 97)
 		emit(bytes.subarray(offset, offset + 97));
 	expect(changes).toBe(1);
-	expect(handle.output?.text).toBe("🦊".repeat(12800));
-	expect(handle.output?.truncated).toBe(true);
-	expect(handle.output).toEqual(handle.output);
+	const snapshot = handle.output;
+	expect(snapshot).toEqual({ text: "🦊".repeat(12800), truncated: true });
+	expect(handle.output).toEqual(snapshot);
 	emit(Buffer.from(`${"界".repeat(20000)}z`));
 	expect(handle.output?.text).toBe(`${"界".repeat(17066)}z`);
 	expect(handle.output?.text).not.toContain("�");

@@ -4,7 +4,7 @@ import * as wireTransport from "../transport/wireTransport";
 import { promptWorkspaceChat } from "./openChat";
 
 const initial = useAppStore.getInitialState();
-const requests: string[] = [];
+const requests: { method: string; params: unknown }[] = [];
 let restore = () => {};
 
 beforeEach(() => {
@@ -14,8 +14,8 @@ beforeEach(() => {
 	store.openChatSession("workspace", "chat", null, "off");
 	store.openChatSession("other-workspace", "other-chat", null, "off");
 	const transport = {
-		request: async (method: string) => {
-			requests.push(method);
+		request: async (method: string, params: unknown) => {
+			requests.push({ method, params });
 			return {};
 		},
 	} as unknown as ReturnType<typeof wireTransport.getTransport>;
@@ -61,6 +61,8 @@ test("a busy chat with no draft keeps the incoming prompt available for later ed
 test("an idle chat still receives an ordinary prompt and retains its separate draft", async () => {
 	useAppStore.getState().setChatDraft("chat", "User's unfinished notes");
 	await promptWorkspaceChat("workspace", "chat", "Incoming action prompt");
-	expect(requests).toEqual(["session.prompt"]);
+	expect(requests).toEqual([
+		{ method: "session.prompt", params: { sessionId: "chat", text: "Incoming action prompt" } },
+	]);
 	expect(useAppStore.getState().sessions.chat?.draft).toBe("User's unfinished notes");
 });

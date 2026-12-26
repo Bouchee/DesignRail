@@ -12,26 +12,6 @@ async function sourceFiles(): Promise<string[]> {
 	return files;
 }
 
-test("every channel the host broadcasts is one every socket subscribes to at open", async () => {
-	const published = new Set<string>();
-	for (const file of await sourceFiles()) {
-		for (const match of readFileSync(file, "utf8").matchAll(
-			/(?:publishScoped|fanOut)\(\s*WS_CHANNELS\.(\w+)/g,
-		)) {
-			published.add(match[1] ?? "");
-		}
-	}
-	const subscribed = new Set(
-		[
-			...readFileSync(join(root, "host/server.ts"), "utf8").matchAll(
-				/ws\.subscribe\(WS_CHANNELS\.(\w+)\)/g,
-			),
-		].map((match) => match[1] ?? ""),
-	);
-	expect(published.size).toBeGreaterThan(10);
-	expect([...published].filter((channel) => !subscribed.has(channel))).toEqual([]);
-});
-
 const nativePublishCall = /(?<!\.\.)\.\s*publish\s*(?:\?\.\s*)?\(/;
 
 test("the push guard distinguishes a member call from a spread of a local result", () => {

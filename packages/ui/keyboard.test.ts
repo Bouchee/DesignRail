@@ -211,6 +211,7 @@ const SOURCE_ROOTS = [
 		.filter((path) => existsSync(path)),
 ];
 
+const IME_CALL = /\bisImeComposing\s*\(/;
 const KEY_HANDLER = /onKeyDown|onKeyUp|addEventListener\(\s*["']key(?:down|up)/;
 const TEXT_FIELD = /<input\b|<textarea\b|<Textarea\b|HTMLInputElement|HTMLTextAreaElement/;
 
@@ -251,10 +252,10 @@ describe("text-field key handlers yield to an active IME", () => {
 		source: readFileSync(path, "utf8"),
 	}));
 
-	test("a file that handles keys on a text field checks isImeComposing", () => {
+	test("text-field key handling files call the IME guard", () => {
 		const offenders = files
 			.filter(({ path, source }) => handlesTextFieldKeys(source) && !(path in UNGUARDED_BY_DESIGN))
-			.filter(({ source }) => !source.includes("isImeComposing"))
+			.filter(({ source }) => !IME_CALL.test(source))
 			.map(({ path }) => path);
 		expect(offenders).toEqual([]);
 	});
@@ -262,7 +263,7 @@ describe("text-field key handlers yield to an active IME", () => {
 	test("every allow-listed file still handles text-field keys without the guard", () => {
 		const stale = Object.keys(UNGUARDED_BY_DESIGN).filter((path) => {
 			const file = files.find((candidate) => candidate.path === path);
-			return !file || !handlesTextFieldKeys(file.source) || file.source.includes("isImeComposing");
+			return !file || !handlesTextFieldKeys(file.source) || IME_CALL.test(file.source);
 		});
 		expect(stale).toEqual([]);
 	});

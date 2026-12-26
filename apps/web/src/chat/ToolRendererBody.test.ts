@@ -129,6 +129,7 @@ describe("tool result images", () => {
 		expect(markup).toContain("Captured two frames");
 		expect(markup).not.toContain("&quot;mimeType&quot;");
 		expect(markup.match(/data-testid="tool-result-image-thumbnail"/g)).toHaveLength(2);
+		expect(markup).toContain("data:image/png;base64,Zmlyc3Q=");
 		expect(markup.indexOf("data:image/png;base64,Zmlyc3Q=")).toBeLessThan(
 			markup.indexOf("data:image/jpeg;base64,c2Vjb25k"),
 		);

@@ -53,7 +53,7 @@ decorated window never gains a drag strip. Padding was deliberately not used for
 name only canonical steps, and a CSS `padding-left: max(…)` would need a gate exemption. The header is
 `select-none`; its whole trailing action cluster (`topbar-actions`) is `window-no-drag`, so any button
 placed inside it — the Update affordance, quota Retry, Settings — is excluded from dragging by
-construction; `Shell.tsx` itself places no other button in the header (`topbarChrome.test.ts` gates this).
+construction. `e2e/topbar-chrome.spec.ts` checks the placement of rendered header buttons.
 The location strip ([[submodule-web-shell-location-bar]]) is the one deliberate exception: its pills,
 chips, and Remote / Pull request split buttons each carry `window-no-drag` while their captions and hairlines stay draggable, so a user can still
 grab the strip between controls. Plain text such as the connection label stays draggable. The one other button group is
