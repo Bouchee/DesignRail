@@ -408,7 +408,7 @@ if (process.env.DESIGNRAIL_DIAGNOSTICS_CASES === "1") {
 		child.assertComplete();
 	});
 
-	for (const outcome of ["error", "guardrail", "length"] as const)
+	for (const outcome of ["error", "guardrail"] as const)
 		test(`LA4: public run ${outcome} closes open lifecycle items once`, async () => {
 			if (outcome === "guardrail")
 				write(
@@ -418,15 +418,8 @@ if (process.env.DESIGNRAIL_DIAGNOSTICS_CASES === "1") {
 						rules: [{ name: "deny", stages: ["userInput"], literal: "deny" }],
 					}),
 				);
-			write(join(cwd, "fixture.txt"), "fixture");
 			const model = new ScriptedModel(
-				outcome === "error"
-					? [modelError(new Error(`private provider error ${TOKEN}`))]
-					: outcome === "length"
-						? Array.from({ length: 51 }, (_, i) =>
-								call("read", { path: "fixture.txt" }, `read-${i}`),
-							)
-						: [done()],
+				outcome === "error" ? [modelError(new Error(`private provider error ${TOKEN}`))] : [done()],
 			);
 			configureAgentModelFactory(() => model);
 			const session = await createSession({ cwd, workspaceId: "workspace" });

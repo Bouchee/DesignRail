@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, applyDiff, RunContext, tool, Usage } from "@openai/agents";
+import { Agent, applyDiff, RunContext, Runner, tool, Usage } from "@openai/agents";
 import { UnixLocalSandboxClient, UnixLocalSandboxSession } from "@openai/agents/sandbox/local";
 import {
 	assistantMessage,
@@ -183,24 +183,26 @@ test("the third consecutive failure gives the model a recovery hint and permits 
 	model.assertComplete();
 });
 
-test("a root SDK run completes more than twenty sequential tool rounds", async () => {
+test("a root SDK run passes the unlimited turn policy to the runner and completes a tool call", async () => {
 	writeFileSync(join(worktree, "fixture.txt"), "fixture bytes");
 	const model = new ScriptedModel([
-		...Array.from({ length: 21 }, (_, index) =>
-			modelResponse([functionCall("read", { path: "fixture.txt" }, { callId: `read-${index}` })]),
-		),
+		modelResponse([functionCall("read", { path: "fixture.txt" }, { callId: "read" })]),
 		done(),
 	]);
 	configureAgentModelFactory(() => model);
 	const { sessionId } = await createSession({ cwd: worktree, workspaceId: "workspace" });
-	await promptSession(sessionId, "Read the fixture in twenty-one sequential rounds, then finish.");
-	expect(model.calls).toHaveLength(22);
+	const run = spyOn(Runner.prototype, "run");
+	try {
+		await promptSession(sessionId, "Read fixture.txt, then finish.");
+		expect(run.mock.calls[0]?.[2]?.maxTurns).toBe(null);
+	} finally {
+		run.mockRestore();
+	}
+	model.assertComplete();
 	expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
-	expect(
-		readSessionRecord(sessionId)?.messages.filter(
-			(message) => message.role === "toolResult" && message.toolName === "read" && !message.isError,
-		),
-	).toHaveLength(21);
+	expect(readSessionRecord(sessionId)?.messages).toContainEqual(
+		expect.objectContaining({ role: "toolResult", toolName: "read", isError: false }),
+	);
 });
 
 const httpFailure = (status: number, headers: Record<string, string> = {}) =>
