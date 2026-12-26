@@ -374,12 +374,13 @@ describe("deriveRows live trailing run", () => {
 		const activity = rows[1];
 		if (activity?.kind !== "activity") throw new Error("expected activity row");
 		expect(activity.live).toBe(true);
-		expect(activity.steps.map((step) => step.kind)).toEqual(["thinking", "thinking"]);
 		expect(
-			activity.steps.every(
-				(step) => step.kind === "thinking" && step.tools.every((tool) => tool.streaming),
+			activity.steps.map((step) =>
+				step.kind === "thinking"
+					? step.tools.map(({ toolCallId, streaming }) => ({ toolCallId, streaming }))
+					: step.kind,
 			),
-		).toBe(true);
+		).toEqual([[{ toolCallId: "t1", streaming: true }], [{ toolCallId: "t2", streaming: true }]]);
 	});
 
 	test("the run stops being live the moment answer text starts (auto-collapse trigger)", () => {

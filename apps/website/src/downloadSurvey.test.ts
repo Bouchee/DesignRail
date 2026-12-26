@@ -107,7 +107,20 @@ describe("download survey", () => {
 
 	test("asks for tools in two columns and limits dissatisfaction to three", () => {
 		expect(tools.columns).toBe(true);
-		expect(tools.choices).toHaveLength(11);
+		expect(tools.choices.map((choice) => choice.id).sort()).toEqual([
+			"claude_code",
+			"codex",
+			"copilot",
+			"cursor",
+			"jetbrains",
+			"orca",
+			"other",
+			"pi",
+			"t3_code",
+			"vscode",
+			"zed",
+		]);
+		expect(tools.choices.find((choice) => choice.id === "other")?.custom).toBe(true);
 		expect(dissatisfaction.max).toBe(3);
 		expect(email.action).toBe("Finish");
 		expect(email.email).toBe(true);

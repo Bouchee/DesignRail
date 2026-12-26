@@ -212,17 +212,16 @@ describe("guardOversizedImages", () => {
 	});
 
 	test("applies the stricter 2000px cap once the context carries more than 20 images", () => {
-		const small = image(pngBytes(100, 100));
+		const small = Array.from({ length: MANY_IMAGE_THRESHOLD }, (_, i) =>
+			image(pngBytes(100 + i, 100)),
+		);
 		const big = image(pngBytes(2100, 1000));
-		const messages: TranscriptMessage[] = [
-			toolResult(Array.from({ length: MANY_IMAGE_THRESHOLD }, () => small)),
-			user([big]),
-		];
+		const messages: TranscriptMessage[] = [toolResult([...small]), user([big])];
 		const guarded = guardOversizedImages(messages);
 		expect(guarded).toBeDefined();
-		const tr = guardedContent(guarded, 0);
-		expect(tr.every((b) => b.type === "image")).toBe(true);
+		expect(guardedContent(guarded, 0)).toEqual(small);
 		const u = guardedContent(guarded, 1);
+		expect(u).toHaveLength(1);
 		expect(u[0]?.type).toBe("text");
 		expect(u[0]?.text).toContain(`${MANY_IMAGE_EDGE_LIMIT}px`);
 	});
@@ -350,20 +349,19 @@ describe("guardOversizedImages", () => {
 	});
 
 	test("re-evaluates the count-aware cap as it strips: largest-first, only down to the threshold", () => {
-		const small = image(pngBytes(500, 500));
+		const small = Array.from({ length: 18 }, (_, i) => image(pngBytes(500 + i, 500)));
+		const retained = [image(pngBytes(2500, 100)), image(pngBytes(2400, 100))];
 		const messages: TranscriptMessage[] = [
-			toolResult(Array.from({ length: 18 }, () => small)),
-			user([image(pngBytes(2600, 100)), image(pngBytes(2500, 100)), image(pngBytes(2400, 100))]),
+			toolResult([...small]),
+			user([image(pngBytes(2600, 100)), ...retained]),
 		];
 		const guarded = guardOversizedImages(messages);
 		expect(guarded).toBeDefined();
-		const tr = guardedContent(guarded, 0);
-		expect(tr.every((b) => b.type === "image")).toBe(true);
+		expect(guardedContent(guarded, 0)).toEqual(small);
 		const u = guardedContent(guarded, 1);
 		expect(u[0]?.type).toBe("text");
 		expect(u[0]?.text).toContain("2600×100");
-		expect(u[1]?.type).toBe("image");
-		expect(u[2]?.type).toBe("image");
+		expect(u.slice(1)).toEqual(retained);
 	});
 
 	test("does not mutate the input messages", () => {

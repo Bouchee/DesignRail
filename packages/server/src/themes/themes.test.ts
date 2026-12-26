@@ -62,6 +62,7 @@ test("the watcher creates the folder and nudges once per burst", async () => {
 	const stop = watchUserThemes({ dir, onChange: () => nudges++, intervalMs: poll });
 	try {
 		expect(existsSync(dir)).toBe(true);
+		writeFileSync(join(dir, "settings.json"), "{}");
 		await Bun.sleep(poll * 2);
 		expect(nudges).toBe(0);
 		writeFileSync(join(dir, "ocean.theme.json"), "{}");

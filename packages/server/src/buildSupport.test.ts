@@ -1,12 +1,20 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import { resolveBuildRuntimeSources } from "./buildSupport";
 
 test("runtime source manifest covers the launcher artifact surface", () => {
 	const sources = resolveBuildRuntimeSources();
-	expect(sources.skillRoots.filter(({ route }) => route === "host")).toHaveLength(4);
-	expect(sources.skillRoots.every(({ route }) => route === "host")).toBe(true);
+	expect(
+		sources.skillRoots
+			.map(({ source, route }) => [basename(dirname(source)), basename(source), route])
+			.sort(),
+	).toEqual([
+		["server", "skills", "host"],
+		["spec-graph", "skills", "host"],
+		["todos", "skills", "host"],
+		["workflow", "skills", "host"],
+	]);
 	expect(sources.skillRoots.every(({ source }) => existsSync(source))).toBe(true);
 	expect(
 		Object.fromEntries(

@@ -53,7 +53,12 @@ function fixture(globalConfig: unknown, projectConfig?: unknown) {
 	return { agentDir, cwd };
 }
 
-const PARITY_CASES: { name: string; global: unknown; project?: unknown }[] = [
+const PARITY_CASES: {
+	name: string;
+	global: { mcpServers: object; autoEnableCodemode?: unknown } | string | undefined;
+	project?: unknown;
+	expectedGlobal?: Record<string, unknown>;
+}[] = [
 	{
 		name: "valid stdio and http servers with env, headers and oauth",
 		global: {
@@ -148,6 +153,7 @@ const PARITY_CASES: { name: string; global: unknown; project?: unknown }[] = [
 	},
 	{
 		name: "BOM-prefixed global definitions and project overrides",
+		expectedGlobal: { docs: { url: "https://docs.example/mcp" } },
 		global: '\uFEFF{"mcpServers":{"docs":{"url":"https://docs.example/mcp"}}}',
 		project: '\uFEFF{"mcpServers":{"docs":{"enabled":false}}}',
 	},
@@ -158,11 +164,15 @@ const PARITY_CASES: { name: string; global: unknown; project?: unknown }[] = [
 	{ name: "no files at all", global: undefined },
 ];
 
-test("configuration cases retain diagnostics and never admit untrusted project entries", () => {
-	for (const { global: globalConfig, project } of PARITY_CASES) {
+test("untrusted projects cannot add or replace global configuration entries", () => {
+	for (const { global: globalConfig, project, expectedGlobal } of PARITY_CASES) {
 		const { agentDir, cwd } = fixture(globalConfig, project);
 		const untrusted = loadMcpConfigFiles({ agentDir, cwd, projectTrusted: false });
-		expect(untrusted.entries.every((entry) => entry.scope === "global")).toBe(true);
+		const entries =
+			expectedGlobal ?? (typeof globalConfig === "object" ? globalConfig.mcpServers : {});
+		expect(untrusted.entries.map(({ name, scope, raw }) => [name, scope, raw])).toEqual(
+			Object.entries(entries).map(([name, raw]) => [name, "global", raw]),
+		);
 		expect(untrusted.projectConfig).toBeUndefined();
 	}
 });

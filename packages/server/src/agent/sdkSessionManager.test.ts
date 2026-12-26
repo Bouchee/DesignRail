@@ -624,7 +624,7 @@ test.skipIf(process.platform === "win32")(
 		setSessionSandbox(sessionId, true);
 		setSessionSandboxMemory(sessionId, true);
 		await promptSession(sessionId, "Retain the fixture bore");
-		expect(model.calls).toHaveLength(5);
+		expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
 		const first = readSessionRecord(sessionId);
 		expect(first?.sandboxArchive?.data).toBeTruthy();
 		expect(first?.effects["memory-read-raw"]?.result).toContain(summary);
@@ -633,8 +633,13 @@ test.skipIf(process.platform === "win32")(
 		await removeSession(sessionId);
 		writeFileSync(join(worktree, "current.txt"), "newer worktree text");
 		expect(await ensureSessionAttached(sessionId, "workspace", worktree)).toBe(true);
+		expect(getSessionState(sessionId).sandboxMemory).toBe(true);
+		expect(readSessionRecord(sessionId)?.sandboxArchive).toEqual(first?.sandboxArchive);
 		await promptSession(sessionId, "Read the saved fact");
-		expect(model.calls).toHaveLength(7);
+		expect(getSessionState(sessionId).completion?.outcome).toBe("succeeded");
+		expect(getSessionState(sessionId).completion?.completionId).not.toBe(
+			first?.state.completion?.completionId,
+		);
 		expect(readSessionRecord(sessionId)?.sandboxArchive).toEqual(first?.sandboxArchive);
 		expect(readFileSync(join(worktree, "current.txt"), "utf8")).toBe("newer worktree text");
 		await promptSession(sessionId, "Try to use a tool outside the memory policy");

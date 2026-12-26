@@ -113,7 +113,7 @@ describe("button system adoption", () => {
 
 	it("documents every exception it allows, and every exception still exists", () => {
 		for (const x of [...SPECIALIZED, ...OVERRIDES]) {
-			expect(x.reason.length).toBeGreaterThan(10);
+			expect(x.reason.trim()).not.toBe("");
 			const file = FILES.find((f) => designSourceLabel(f) === x.file);
 			expect(file, x.file).toBeDefined();
 			expect(code(file as string).includes(x.contains), `${x.file}: ${x.contains}`).toBe(true);

@@ -2,19 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { fitWithin, MAX_ATTACHMENT_EDGE } from "./imageAttachment";
 
 describe("fitWithin", () => {
-	test("returns the input unchanged when both edges are within the limit", () => {
-		expect(fitWithin(800, 600, 1568)).toEqual({ width: 800, height: 600 });
-		expect(fitWithin(1568, 1568, 1568)).toEqual({ width: 1568, height: 1568 });
-	});
-
-	test("scales a landscape image down to the long edge, preserving aspect", () => {
-		expect(fitWithin(3136, 1568, 1568)).toEqual({ width: 1568, height: 784 });
-		expect(fitWithin(4000, 3000, 1568)).toEqual({ width: 1568, height: 1176 });
-	});
-
-	test("scales a portrait image down to the long edge, preserving aspect", () => {
-		expect(fitWithin(1568, 3136, 1568)).toEqual({ width: 784, height: 1568 });
-		expect(fitWithin(3000, 4000, 1568)).toEqual({ width: 1176, height: 1568 });
+	test.each([
+		[800, 600, 800, 600],
+		[1568, 1568, 1568, 1568],
+		[3136, 1568, 1568, 784],
+		[4000, 3000, 1568, 1176],
+		[1568, 3136, 784, 1568],
+		[3000, 4000, 1176, 1568],
+	])("fits %d×%d within 1568 without upscaling", (w, h, width, height) => {
+		expect(fitWithin(w, h, 1568)).toEqual({ width, height });
 	});
 
 	test("rounds fractional results to whole pixels", () => {

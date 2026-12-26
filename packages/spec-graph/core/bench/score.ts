@@ -11,11 +11,13 @@ export interface BenchQuestion {
 	readonly path: string;
 	readonly heading: string;
 	readonly why?: string;
+	readonly live?: { readonly path?: string; readonly heading: string };
 }
 
 export interface BenchRow {
 	readonly question: BenchQuestion;
 	readonly rank: number | null;
+	readonly targetPresent: boolean;
 	readonly top: readonly SpecSectionHit[];
 }
 
@@ -26,13 +28,6 @@ export interface BenchReport {
 
 export const BENCH_TOP = 3;
 
-function isTarget(hit: SpecSectionHit, question: BenchQuestion): boolean {
-	const heading = cleanInline(question.heading);
-	return (
-		hit.path === question.path && (hit.heading === heading || hit.heading.endsWith(` › ${heading}`))
-	);
-}
-
 export function scoreQuestions(
 	entries: readonly SpecContentEntry[],
 	questions: readonly BenchQuestion[],
@@ -41,8 +36,15 @@ export function scoreQuestions(
 	const index = indexSections(entries);
 	const rows = questions.map((question): BenchRow => {
 		const { hits } = searchSpecs(index, question.query, { limit: 20 });
-		const at = hits.findIndex((hit) => isTarget(hit, question));
-		return { question, rank: at === -1 ? null : at + 1, top: hits.slice(0, top) };
+		const heading = cleanInline(question.heading);
+		const matches = (title: string) => title === heading || title.endsWith(` › ${heading}`);
+		const at = hits.findIndex((hit) => hit.path === question.path && matches(hit.heading));
+		const targetPresent =
+			at !== -1 ||
+			!!index.files
+				.get(question.path)
+				?.sections.some((section) => matches(section.headings.join(" › ")));
+		return { question, rank: at === -1 ? null : at + 1, targetPresent, top: hits.slice(0, top) };
 	});
 	return { rows, found: rows.filter((row) => row.rank !== null && row.rank <= top).length };
 }
@@ -50,10 +52,11 @@ export function scoreQuestions(
 export function formatReport(report: BenchReport, top = BENCH_TOP): string {
 	const lines = report.rows.map((row) => {
 		const mark = row.rank !== null && row.rank <= top ? "✓" : "✗";
-		const rank = row.rank === null ? ">20" : `#${row.rank}`;
+		const rank = !row.targetPresent ? "missing target" : row.rank === null ? ">20" : `#${row.rank}`;
 		const best = row.top[0];
 		const got = best ? `${best.path} › ${best.heading || best.title}` : "(no hits)";
 		return `${mark} ${rank.padEnd(4)} ${row.question.query}\n      want ${row.question.path} › ${row.question.heading}\n      got  ${got}`;
 	});
-	return `${lines.join("\n")}\n${report.found}/${report.rows.length} in the top ${top}`;
+	const present = report.rows.filter((row) => row.targetPresent).length;
+	return `${lines.join("\n")}\nTarget coverage ${present}/${report.rows.length}\n${report.found}/${report.rows.length} in the top ${top}`;
 }

@@ -151,13 +151,13 @@ for (const choice of [MCP_CONFIRM_ONCE, MCP_CONFIRM_CHAT, MCP_CONFIRM_ALWAYS]) {
 			done(),
 		]);
 		configureAgentModelFactory(() => model);
-		let choices = 0;
+		const choices: Extract<ExtUiRequest, { kind: "select" }>[] = [];
 		setExtUiPublisher((request) => {
 			if (request.kind !== "select") return;
 			if (!request.runId || request.revision === undefined || !request.toolCallId)
 				throw new Error("MCP selection lacks ownership");
-			if (choices === 0) expect(existsSync(join(root, "note.txt"))).toBe(false);
-			choices++;
+			if (choices.length === 0) expect(existsSync(join(root, "note.txt"))).toBe(false);
+			choices.push(request);
 			resolveExtUi({
 				id: request.id,
 				sessionId: request.sessionId,
@@ -169,7 +169,9 @@ for (const choice of [MCP_CONFIRM_ONCE, MCP_CONFIRM_CHAT, MCP_CONFIRM_ALWAYS]) {
 		});
 		await promptSession(sessionId, "Write both notes through MCP.");
 		expect(readFileSync(join(root, "note.txt"), "utf8")).toBe("second");
-		expect(choices).toBe(choice === MCP_CONFIRM_ONCE ? 2 : 1);
+		expect(choices.map((c) => c.toolCallId)).toEqual(
+			choice === MCP_CONFIRM_ONCE ? ["first", "second"] : ["first"],
+		);
 		const record = readSessionRecord(sessionId);
 		expect(record?.effects.first?.status).toBe("completed");
 		expect(record?.effects.second?.status).toBe("completed");
@@ -180,9 +182,15 @@ for (const choice of [MCP_CONFIRM_ONCE, MCP_CONFIRM_CHAT, MCP_CONFIRM_ALWAYS]) {
 			server: "docs",
 			thinkrail: { blocks: [{ kind: "text" }] },
 		});
-		expect(
-			Object.values(record?.decisions ?? {}).every((decision) => decision.selection === choice),
-		).toBe(true);
+		expect(Object.keys(record?.decisions ?? {})).toHaveLength(choices.length);
+		for (const { id, runId, revision, toolCallId } of choices)
+			expect(record?.decisions[id]).toMatchObject({
+				runId,
+				revision,
+				toolCallId,
+				selection: choice,
+				value: true,
+			});
 		if (choice === MCP_CONFIRM_ALWAYS)
 			expect(policy?.mcpToolGrants?.docs?.tools).toEqual(["mcp__docs__write_note"]);
 	});

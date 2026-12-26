@@ -14,15 +14,14 @@ test.skipIf(process.platform === "win32")(
 					process.execPath,
 					"-e",
 					`const { createShellOperations } = await import(${JSON.stringify(`${import.meta.dir}/operations.ts`)});
-					void createShellOperations({}).exec(${JSON.stringify(`(sleep 1; touch '${effect}') & sleep 30`)}, ${JSON.stringify(directory)}, { onData: () => {} });
-					setTimeout(() => console.log("ready"), 200);
-					setInterval(() => {}, 1000);`,
+					await createShellOperations({}).exec(${JSON.stringify(`(echo started; sleep 1; touch '${effect}') & sleep 30`)}, ${JSON.stringify(directory)}, { onData: data => process.stdout.write(data) });`,
 				],
 				{ stdout: "pipe", stderr: "inherit" },
 			);
-			await host.stdout.getReader().read();
+			const ack = await host.stdout.getReader().read();
 			host.kill("SIGKILL");
 			await host.exited;
+			expect(new TextDecoder().decode(ack.value).trim()).toBe("started");
 			await Bun.sleep(2_000);
 			expect(existsSync(effect)).toBe(false);
 		} finally {

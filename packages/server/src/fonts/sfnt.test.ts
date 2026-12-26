@@ -50,12 +50,13 @@ describe.each(FORMATS)("%s", (format) => {
 		expect(readFontFace(buildTestFont(format, { fixedPitch: true })).monospace).toBe(true);
 	});
 
-	test("a collection flavor is reported as an unsupported collection", () => {
-		if (format === "ttf" || format === "otf") return;
-		expect(failure(buildTestFont(format, { collectionFlavor: true })).code).toBe(
-			"unsupported-collection",
-		);
-	});
+	if (format === "woff" || format === "woff2") {
+		test("a collection flavor is reported as an unsupported collection", () => {
+			expect(failure(buildTestFont(format, { collectionFlavor: true })).code).toBe(
+				"unsupported-collection",
+			);
+		});
+	}
 
 	test("every truncation either still reads the same face or is an invalid font", () => {
 		const font = buildTestFont(format, { typographicFamily: "Cut", fixedPitch: true });

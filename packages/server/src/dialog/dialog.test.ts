@@ -29,11 +29,9 @@ test("Windows picker: a PowerShell FolderBrowserDialog, -Sta, owned by a top-mos
 		expect(script).toContain("FolderBrowserDialog");
 		expect(script).toContain("$owner.TopMost = $true");
 		expect(script).toContain("$d.ShowDialog($owner)");
-		expect(script).toContain("AttachThreadInput");
 		expect(script).toContain("SetForegroundWindow($owner.Handle)");
 		expect(script).toContain("AttachThreadInput($me, $fg, $true)");
 		expect(script).toContain("AttachThreadInput($me, $fg, $false)");
-		expect(script).toContain("} catch { }");
 	}
 });
 

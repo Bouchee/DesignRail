@@ -36,15 +36,12 @@ describe("listAvailableEditors", () => {
 		]);
 	});
 
-	test("JetBrains: no single binary — the first installed launcher in priority order wins, labeled for its product", async () => {
-		expect(await listAvailableEditors(whichOnly("pycharm", "goland"))).toEqual([
-			{ id: "jetbrains", label: "PyCharm", kind: "gui" },
-		]);
-	});
-
-	test("JetBrains: idea outranks webstorm when both are installed", async () => {
-		expect(await listAvailableEditors(whichOnly("webstorm", "idea"))).toEqual([
-			{ id: "jetbrains", label: "IntelliJ IDEA", kind: "gui" },
+	test.each([
+		{ installed: ["pycharm", "goland"], label: "PyCharm" },
+		{ installed: ["webstorm", "idea"], label: "IntelliJ IDEA" },
+	])("JetBrains prioritizes $label among installed launchers", async ({ installed, label }) => {
+		expect(await listAvailableEditors(whichOnly(...installed))).toEqual([
+			{ id: "jetbrains", label, kind: "gui" },
 		]);
 	});
 });

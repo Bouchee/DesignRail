@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { ackSend } from "./ackSend";
 
 test("a rejection inside the window rethrows (the client must see a refused send)", async () => {
@@ -16,7 +16,23 @@ test("a still-running turn is acked at the window; its later rejection is swallo
 	const run = new Promise<void>((_, reject) => {
 		rejectRun = reject;
 	});
-	await ackSend(run, 20);
+	jest.useFakeTimers();
+	try {
+		let acked = false;
+		const ack = ackSend(run, 20).then(() => {
+			acked = true;
+		});
+		jest.advanceTimersByTime(19);
+		await new Promise<void>((resolve) => process.nextTick(resolve));
+		expect(acked).toBe(false);
+		jest.advanceTimersByTime(1);
+		await new Promise<void>((resolve) => process.nextTick(resolve));
+		expect(acked).toBe(true);
+		await ack;
+	} finally {
+		jest.useRealTimers();
+	}
+
 	rejectRun(new Error("late turn fault"));
-	await new Promise((r) => setTimeout(r, 10));
+	await Bun.sleep(0);
 });

@@ -337,23 +337,16 @@ describe("file URLs", () => {
 		expect(links("see file://server/share/x.txt")).toEqual([]);
 		expect(links("file://server/share/x.txt:3")).toEqual([]);
 	});
-
-	test("a malformed escape is not a link", () => {
-		expect(links("file:///home/me/a%E0%A4%A.ts")).toEqual([]);
-	});
 });
 
 describe("not links", () => {
-	test("numbers, times and versions", () => {
-		expect(links("12:30:45 v1.2.3 1.5 node@20.1.0 2024/01/02 3/4")).toEqual([]);
-	});
-
-	test("a lone slash or tilde", () => {
-		expect(links("/ ~ ./ ../ -- -->")).toEqual([]);
-	});
-
-	test("words without a separator or extension", () => {
-		expect(links("error  Something failed  no-undef")).toEqual([]);
+	test.each([
+		"file:///home/me/a%E0%A4%A.ts",
+		"12:30:45 v1.2.3 1.5 node@20.1.0 2024/01/02 3/4",
+		"/ ~ ./ ../ -- -->",
+		"error  Something failed  no-undef",
+	])("ignores %s", (line) => {
+		expect(links(line)).toEqual([]);
 	});
 
 	test("an empty line", () => {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Resvg } from "@resvg/resvg-js";
 import { PROVIDER_GLYPH_SLUGS, readGlyphPaths, renderGlyphsModule } from "./providerGlyphs";
 
 describe("provider glyph pipeline", () => {
@@ -9,15 +10,28 @@ describe("provider glyph pipeline", () => {
 		for (const slug of new Set(Object.values(PROVIDER_GLYPH_SLUGS))) {
 			const paths = readGlyphPaths(slug);
 			expect(paths.length).toBeGreaterThan(0);
-			for (const path of paths) expect(path.d.length).toBeGreaterThan(10);
+			for (const { d } of paths) {
+				const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill-rule="evenodd" d="${d}"/></svg>`;
+				expect(
+					new Resvg(svg, { font: { loadSystemFonts: false } }).render().pixels.some((v) => v !== 0),
+					slug,
+				).toBe(true);
+			}
 		}
 	});
 
-	test("the rendered module is sorted by provider id and shares one glyph per slug", () => {
-		const out = renderGlyphsModule({ b: "x", a: "x", c: "y" }, (slug) => [{ d: `M${slug}` }]);
-		expect(out).toContain('const glyph_x: readonly ProviderGlyphPath[] = [{"d":"Mx"}];');
-		expect(out).toContain('"a": glyph_x,\n\t"b": glyph_x,\n\t"c": glyph_y,');
-		expect(out.startsWith("// GENERATED")).toBe(true);
+	test("the rendered module is sorted by provider id and shares one glyph per slug", async () => {
+		const out = renderGlyphsModule({ b: "x", a: "x", c: "y" }, (slug) => [
+			{ d: slug === "x" ? "M0 0H1V1Z" : "M0 0H2V2Z" },
+		]);
+		const js = new Bun.Transpiler({ loader: "ts" }).transformSync(out);
+		const { PROVIDER_GLYPHS: glyphs } = await import(
+			`data:text/javascript,${encodeURIComponent(js)}`
+		);
+		expect(Object.keys(glyphs)).toEqual(["a", "b", "c"]);
+		expect(glyphs.a).toBe(glyphs.b);
+		expect(glyphs.a).toEqual([{ d: "M0 0H1V1Z" }]);
+		expect(glyphs.c).toEqual([{ d: "M0 0H2V2Z" }]);
 	});
 
 	test("coloured, oddly sized or non-path svgs are rejected rather than silently flattened", () => {

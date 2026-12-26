@@ -1226,7 +1226,12 @@ test("userSim + judge reply parsing", () => {
 		rubric,
 	);
 	expect(parsed.map((i) => i.verdict)).toEqual(["pass", "fail"]);
-	expect(parseJudgeReply("no json here", rubric).every((i) => i.verdict === "unclear")).toBe(true);
+	expect(
+		parseJudgeReply("no json here", rubric).map(({ statement, verdict }) => ({
+			statement,
+			verdict,
+		})),
+	).toEqual(rubric.map((statement) => ({ statement, verdict: "unclear" })));
 });
 
 test("presets: fixture snapshot filter drops only the .git directory", () => {

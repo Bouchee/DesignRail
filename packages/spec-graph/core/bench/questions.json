@@ -4,6 +4,10 @@
 			"query": "rename chat title",
 			"path": "packages/server/src/agent/SPEC.md",
 			"heading": "Session titles",
+			"live": {
+				"path": "packages/server/src/host/SPEC.md",
+				"heading": "Preserved agent-facing application services"
+			},
 			"why": "How renaming a chat is persisted on the host and whether an agent title can overwrite a manual one."
 		},
 		{
@@ -32,6 +36,7 @@
 		},
 		{
 			"query": "continue_in_workspace summary max length",
+			"live": { "path": "packages/contracts/SPEC.md", "heading": "Contents" },
 			"path": "packages/server/src/agent/SPEC.md",
 			"heading": "Continue in workspace",
 			"why": "How the continue_in_workspace tool bounds the handoff summary the agent writes."
@@ -40,6 +45,7 @@
 			"query": "when does stopping a subagent return RESOURCE_UNAVAILABLE",
 			"path": "packages/server/src/agent/SPEC.md",
 			"heading": "Chat Resources integration",
+			"live": { "path": "packages/contracts/SPEC.md", "heading": "Chat Resources" },
 			"why": "Which validation failures make a chat-resource control such as subagent stop answer RESOURCE_UNAVAILABLE."
 		},
 		{
@@ -80,6 +86,7 @@
 		},
 		{
 			"query": "embedding search",
+			"live": { "path": "packages/spec-graph/core/SPEC.md", "heading": "Ranked section search" },
 			"path": "packages/spec-graph/SPEC.md",
 			"heading": "Non-goals",
 			"why": "Whether semantic or embedding-based spec search is in scope."
@@ -118,6 +125,7 @@
 			"query": "does uninstalling delete my worktrees",
 			"path": "apps/cli/SPEC.md",
 			"heading": "Uninstall (`thinkrail uninstall`)",
+			"live": { "heading": "Uninstall (`DesignRail uninstall`)" },
 			"why": "Whether thinkrail uninstall removes the data dir holding workspace worktrees."
 		}
 	],
@@ -136,6 +144,7 @@
 		},
 		{
 			"query": "find docs by meaning instead of keywords",
+			"live": { "path": "packages/spec-graph/core/SPEC.md", "heading": "Ranked section search" },
 			"path": "packages/spec-graph/SPEC.md",
 			"heading": "Non-goals",
 			"why": "Whether specs can be searched semantically rather than by exact words."
@@ -148,6 +157,10 @@
 		},
 		{
 			"query": "move a scratch conversation into a real repo branch",
+			"live": {
+				"path": "packages/server/src/host/SPEC.md",
+				"heading": "Preserved agent-facing application services"
+			},
 			"path": "packages/server/src/agent/SPEC.md",
 			"heading": "Continue in workspace",
 			"why": "How a chat without a project is carried over into a real workspace."

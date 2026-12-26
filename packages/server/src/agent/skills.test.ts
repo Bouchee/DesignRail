@@ -158,8 +158,11 @@ test("resource roots on ancestors are gated and HOME .agents remains personal", 
 		["ancestor", "untrusted"],
 	]);
 	expect(
-		entries(false, "granted").entries.every(({ catalog }) => catalog.decision === "load"),
-	).toBe(true);
+		entries(false, "granted").entries.map(({ catalog }) => [catalog.name, catalog.decision]),
+	).toEqual([
+		["personal", "load"],
+		["ancestor", "load"],
+	]);
 });
 
 test("a symlink cannot add outside content or turn an admitted Skill into an outside read", () => {

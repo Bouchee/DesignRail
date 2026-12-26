@@ -27,10 +27,8 @@ test("the question → section benchmark finds the expected section in the top t
 	const entries = frozenCorpus();
 	const asked: readonly BenchQuestion[] = questions.questions;
 	expect(asked.length).toBe(20);
-	for (const question of asked) {
-		expect(entries.some((entry) => entry.path === question.path)).toBe(true);
-	}
 	const report = scoreQuestions(entries, asked);
+	expect(report.rows.filter((row) => !row.targetPresent).map((row) => row.question)).toEqual([]);
 	if (report.found < REQUIRED) console.log(formatReport(report));
 	expect(report.found).toBeGreaterThanOrEqual(REQUIRED);
 }, 30_000);

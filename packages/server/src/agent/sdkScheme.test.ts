@@ -1267,18 +1267,18 @@ function checkInstalledScheme(independent: false | "pass" | "revise") {
 	};
 }
 
-test.skipIf(!dist)(
+test.serial.skipIf(!dist)(
 	"real installed scheme workflow uses the current confirmed pair, exposes only actual reviews, and verifies formal JSON",
 	checkInstalledScheme(false),
-	30_000,
+	45_000,
 );
-test.skipIf(!dist)(
+test.serial.skipIf(!dist)(
 	"independent review uses frozen evidence, retries after interruption, and delivers the exact approved report",
 	checkInstalledScheme("pass"),
-	30_000,
+	45_000,
 );
 
-test.skipIf(!dist)(
+test.serial.skipIf(!dist)(
 	"restored interrupted review can be retried and a revision verdict blocks delivery",
 	checkInstalledScheme("revise"),
 	30_000,

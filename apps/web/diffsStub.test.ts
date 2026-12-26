@@ -10,10 +10,15 @@ function resolve(source: string, importer: string | undefined) {
 	return Reflect.apply(resolveId, {}, [source, importer, {}]);
 }
 
-test("Shiki imports from the diffs package resolve to the stub", () => {
-	for (const source of ["shiki/core", "shiki/langs", "shiki/wasm"]) {
-		expect(resolve(source, DIFFS)).toBe("\0diffs-stub");
-	}
+test.each([
+	"shiki/core",
+	"shiki/langs",
+	"shiki/wasm",
+	"@pierre/highlights/themes",
+	"@pierre/highlights/themes/loader",
+	"@pierre/theming/themes",
+])("diffs resolves %s to the stub", (source) => {
+	expect(resolve(source, DIFFS)).toBe("\0diffs-stub");
 });
 
 test("a Windows install path of the diffs package resolves to the stub", () => {
@@ -21,16 +26,6 @@ test("a Windows install path of the diffs package resolves to the stub", () => {
 		"C:\\repo\\node_modules\\.bun\\@pierre+diffs@1.6.4\\node_modules\\@pierre\\diffs\\dist\\worker\\worker.js";
 	expect(resolve("shiki/core", windows)).toBe("\0diffs-stub");
 	expect(resolve("@pierre/theming/themes", windows)).toBe("\0diffs-stub");
-});
-
-test("theme catalogs imported by the diffs package resolve to the stub", () => {
-	for (const source of [
-		"@pierre/highlights/themes",
-		"@pierre/highlights/themes/loader",
-		"@pierre/theming/themes",
-	]) {
-		expect(resolve(source, DIFFS)).toBe("\0diffs-stub");
-	}
 });
 
 test("the highlighter and app imports of a theme file keep real resolution", () => {

@@ -29,9 +29,13 @@ describe("notification prompt snooze", () => {
 		storage = memoryStorage();
 	});
 
-	test("no snooze by default", () => {
-		expect(isPromptSnoozed(now, storage)).toBe(false);
-	});
+	test.each([null, "not-a-number", String(now)])(
+		"no active snooze for stored value %j",
+		(until) => {
+			if (until !== null) storage.setItem("thinkrail.notifications.snoozeUntil", until);
+			expect(isPromptSnoozed(now, storage)).toBe(false);
+		},
+	);
 
 	test("snooze suppresses within the window and expires after", () => {
 		snoozePrompt(now, storage);
@@ -44,16 +48,6 @@ describe("notification prompt snooze", () => {
 		snoozePrompt(now, storage);
 		clearPromptSnooze(storage);
 		expect(isPromptSnoozed(now + day, storage)).toBe(false);
-	});
-
-	test("a malformed stored value is treated as not snoozed", () => {
-		storage.setItem("thinkrail.notifications.snoozeUntil", "not-a-number");
-		expect(isPromptSnoozed(now, storage)).toBe(false);
-	});
-
-	test("an expired boundary value (exactly now) is not snoozed", () => {
-		storage.setItem("thinkrail.notifications.snoozeUntil", String(now));
-		expect(isPromptSnoozed(now, storage)).toBe(false);
 	});
 
 	test("a null storage degrades to never-snoozed without throwing", () => {

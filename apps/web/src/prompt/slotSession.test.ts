@@ -105,11 +105,14 @@ test("$$1 is a literal $ immediately followed by a live $1 slot — pi has no es
 	expect(text.slice(slots[0]?.start, slots[0]?.end)).toBe("⟨arg1⟩");
 });
 
-test("$0 and $ARGUMENTS get DISTINCT groups — $0 is its own positional slot, never an all-args alias", () => {
-	const { slots } = parseTemplateSlots("arg0=$0 all=$ARGUMENTS");
-	expect(slots).toHaveLength(2);
-	expect(slots[0]?.group).not.toBe(slots[1]?.group);
-});
+test.each(["arg0=$0 all=$ARGUMENTS", `x=\${@:2} y=\${@:3}`, `x=\${@:2} y=\${@:2:3}`])(
+	"different arguments in %s get distinct groups",
+	(template) => {
+		const { slots } = parseTemplateSlots(template);
+		expect(slots).toHaveLength(2);
+		expect(slots[0]?.group).not.toBe(slots[1]?.group);
+	},
+);
 
 test(`$@, $ARGUMENTS, and \${@:1} share one group — pi clamps N <= 1 to the same 'from the start' value`, () => {
 	const { text, slots } = parseTemplateSlots(`a=$@ b=$ARGUMENTS c=\${@:1}`);
@@ -126,18 +129,6 @@ test(`\${@:2} repeated shares one group, same as any repeated placeholder`, () =
 	const { slots } = parseTemplateSlots(`x=\${@:2} y=\${@:2}`);
 	expect(slots).toHaveLength(2);
 	expect(slots[0]?.group).toBe(slots[1]?.group);
-});
-
-test(`\${@:2} and \${@:3} get DISTINCT groups — a different start position is a different value`, () => {
-	const { slots } = parseTemplateSlots(`x=\${@:2} y=\${@:3}`);
-	expect(slots).toHaveLength(2);
-	expect(slots[0]?.group).not.toBe(slots[1]?.group);
-});
-
-test(`\${@:2} and \${@:2:3} get DISTINCT groups too — a length limit always makes its own class`, () => {
-	const { slots } = parseTemplateSlots(`x=\${@:2} y=\${@:2:3}`);
-	expect(slots).toHaveLength(2);
-	expect(slots[0]?.group).not.toBe(slots[1]?.group);
 });
 
 test("docs example: 'Create a React component named $1 with features: $@'", () => {
@@ -163,19 +154,12 @@ test("marker text uses the Nth argumentHint word, stripped of []-brackets", () =
 	expect(slots).toHaveLength(2);
 });
 
-test("a $N beyond the hint's word count falls back to argN", () => {
-	const { text } = parseTemplateSlots("$1 $2", "[file]");
-	expect(text).toBe("⟨file⟩ ⟨arg2⟩");
-});
-
-test("a blank/whitespace-only argumentHint behaves like no hint at all", () => {
-	const { text } = parseTemplateSlots("$1", "   ");
-	expect(text).toBe("⟨arg1⟩");
-});
-
-test("a hint word that strips down to nothing (a bare bracket pair) falls back to argN too", () => {
-	const { text } = parseTemplateSlots("$1", "[]");
-	expect(text).toBe("⟨arg1⟩");
+test.each([
+	["$1 $2", "[file]", "⟨file⟩ ⟨arg2⟩"],
+	["$1", "   ", "⟨arg1⟩"],
+	["$1", "[]", "⟨arg1⟩"],
+])("missing names in %s with hint %j fall back to argN", (template, hint, expected) => {
+	expect(parseTemplateSlots(template, hint).text).toBe(expected);
 });
 
 test("stripUntouchedSlots removes an unfilled marker and collapses the doubled whitespace it leaves", () => {
@@ -213,29 +197,14 @@ const slot = (start: number, end: number): TemplateSlot => ({
 	filled: false,
 });
 
-test("shiftSlots: an edit before a slot shifts it, leaving its length unchanged", () => {
-	const [shifted] = shiftSlots([slot(5, 8)], 0, 0, 3);
-	expect(shifted).toEqual({ start: 8, end: 11, group: 1, filled: false });
-});
-
-test("shiftSlots: an edit inside a slot grows it by the inserted length", () => {
-	const [shifted] = shiftSlots([slot(5, 8)], 6, 0, 4);
-	expect(shifted).toEqual({ start: 5, end: 12, group: 1, filled: false });
-});
-
-test("shiftSlots: an edit after a slot leaves it untouched", () => {
-	const [shifted] = shiftSlots([slot(5, 8)], 10, 0, 5);
-	expect(shifted).toEqual({ start: 5, end: 8, group: 1, filled: false });
-});
-
-test("shiftSlots: typing over a fully-selected marker resizes the slot to the typed text", () => {
-	const [shifted] = shiftSlots([slot(5, 11)], 5, 6, 9);
-	expect(shifted).toEqual({ start: 5, end: 14, group: 1, filled: false });
-});
-
-test("shiftSlots: a deletion before a slot shifts it left", () => {
-	const [shifted] = shiftSlots([slot(5, 8)], 0, 2, 0);
-	expect(shifted).toEqual({ start: 3, end: 6, group: 1, filled: false });
+test.each([
+	["insert before", 8, 0, 0, 3, 8, 11],
+	["insert inside", 8, 6, 0, 4, 5, 12],
+	["insert after", 8, 10, 0, 5, 5, 8],
+	["replace marker", 11, 5, 6, 9, 5, 14],
+	["delete before", 8, 0, 2, 0, 3, 6],
+] as const)("shiftSlots: %s", (_, end, at, removed, inserted, startAfter, endAfter) => {
+	expect(shiftSlots([slot(5, end)], at, removed, inserted)).toEqual([slot(startAfter, endAfter)]);
 });
 
 test("shiftSlots does not mutate its input", () => {
@@ -353,7 +322,9 @@ test("mirrorAllGroups: when two siblings are independently EDITED with different
 	const slots = [gslot(2, 3, 0, true, true), gslot(6, 7, 0, true, true)];
 	const { value: next, slots: nextSlots } = mirrorAllGroups(value, slots);
 	expect(next).toBe("a=X b=X");
-	expect(nextSlots.every((s) => s.filled)).toBe(true);
+	expect(nextSlots).toEqual([gslot(2, 3, 0, true, true), gslot(6, 7, 0, true, true)]);
+	const edited = applyTemplateSlotEdit(next, "a=X b=XY", 8, { slots: nextSlots, activeIndex: 1 });
+	expect(edited?.slots).toEqual([gslot(2, 3, 0, true, true), gslot(6, 8, 0, true, true)]);
 });
 
 test(`parseTemplateSlots marks a \${N:-default} filled but NOT edited`, () => {
@@ -471,6 +442,5 @@ test("highlightSegments: a multi-word slot's text stays in one segment", () => {
 		{ text: mid, state: "filled" },
 		{ text: after, state: "plain" },
 	]);
-	expect(segs).toHaveLength(3);
 	expect(segText(segs)).toBe(value);
 });

@@ -80,6 +80,7 @@ test("the watcher creates the folder and nudges once per burst", async () => {
 	const stop = watchLocalLocales({ dir, onChange: () => nudges++, intervalMs: POLL });
 	try {
 		expect(existsSync(dir)).toBe(true);
+		writeFileSync(join(dir, "notes.txt"), "{}");
 		await Bun.sleep(POLL * 2);
 		expect(nudges).toBe(0);
 		writeFileSync(join(dir, "de.json"), "{}");

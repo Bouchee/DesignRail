@@ -248,16 +248,17 @@ test("real SDK apply_patch and visualize publish parent-owned artifacts and rest
 		),
 	).toMatchObject({ state: "live", firstSeenAt: stamp, sessionId });
 	expect(nudges).toContain(workspace.id);
-	expect(
-		first.messages
+	const receipts = (turn: typeof first) =>
+		turn.messages
 			.filter((item) => item.role === "toolResult")
-			.every((item) => item.role === "toolResult" && !item.isError),
-	).toBe(true);
-	expect(
-		second.messages
-			.filter((item) => item.role === "toolResult")
-			.every((item) => item.role === "toolResult" && !item.isError),
-	).toBe(true);
+			.map(({ toolCallId, isError }) => [toolCallId, isError]);
+	const initialReceipts = [
+		["create", false],
+		["diagram", false],
+		["comparison", false],
+	];
+	expect(receipts(first)).toEqual(initialReceipts);
+	expect(receipts(second)).toEqual([...initialReceipts, ["update", false], ["output", false]]);
 	scripted.assertComplete();
 }, 30000);
 
